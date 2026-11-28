@@ -4506,7 +4506,7 @@ function saveCheckpoint() {
   if (round <= 0 || endlessMode || tutorial) return;
   putSlot(curSlot, { round, cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
-                              skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 2, bag: bag.map(b => Object.assign({}, b)) });
+                              skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 3, bag: bag.map(b => Object.assign({}, b)) });
 }
 /* three save slots. The run you're playing saves itself into its slot at every new wave and door;
    CONTINUE picks up the newest one, LOAD GAME shows all three. */
@@ -4533,7 +4533,7 @@ function continueRun() {
   resetGame();
   learned = new Set((cp.skills || []).concat(BASE_SKILLS)); passives = cp.pas || {}; level = cp.lvl || 1; xp = cp.xp || 0; pendingPicks = cp.pts || 0;
   let refund = false;
-  const v2 = cp.webv === 2;
+  const v2 = cp.webv === 3;                                 // (3: the braided subclass tree; anything older gets its points back)
   if (ngPlus && !v2) {                                      // a NEW GAME+ save from an older tree: the full tree, plus the ABSURD picks it had
     learned = new Set((cp.skills || []).concat(BASE_SKILLS)); passives = {}; ngWebBase();
     Object.keys(ABSURD).forEach(id => { if (learned.has(id) && WEBI['ab_' + id]) webSet.add('ab_' + id); });
@@ -5271,7 +5271,8 @@ function playerHit(e, mv) {
   const kick = mv.kick || KICKS[CLS].includes(mv.name) ? 1 + perk('kick') : 1;          // steel-toes
   const gearK = (mv.punch || (!mv.step && mv.name === 'l1') ? 1 + perk('jab') : 1) * (mv.step === 'elbow' || mv.step === 'knee' ? 1 + perk('clinch') : 1) * (mv.name === 'heavy' ? 1 + perk('heavyK') : 1) * (/^air/.test(mv.name) ? 1 + perk('airK') : 1)
               * (e.st === 'air' ? 1 + perk('juggleK') : 1) * (p0.pkT > 0 ? 1 + perk('pkK') : 1) * (p0.wkT > 0 ? 1 + perk('wkK') : 1) * (e.brokenT > 0 ? 1.5 : 1);
-  const after = p0.afterT > 0 && passives.afterimage ? 1.4 : 1; if (after > 1) { p0.afterT = 0; say(e.x, e.y - 60, 'AFTERIMAGE', '#c5e1a5'); logEv('afterimage'); }
+  const mom = passives.sub_sprint && classTime - (p0.lastRun || -99) < 30 ? 1.3 : 1;
+  const after = (p0.afterT > 0 && passives.afterimage ? 1.4 : 1) * mom; if (after > 1) { p0.afterT = 0; say(e.x, e.y - 60, 'AFTERIMAGE', '#c5e1a5'); logEv('afterimage'); }
   const mult = comboMult() * C().dmg * classK(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1);
   if (!p0.furyT) {                                    // hits fill the fury meter
     p0.fury = Math.min(100, p0.fury + (mv.dmg > 12 ? 7 : 3.6) * (1 + perk('furyK')));
@@ -5317,8 +5318,10 @@ function playerHit(e, mv) {
   }
   const sx = e.x - dir * 8, sy = e.y - e.h * 0.55 - e.airY;
 
-  if (mv.launch) {
-    e.airY = 1; e.airV = 6.3; e.setState('air'); e.poise = -1;
+  const flyer = passives.cap_acro && p0.airY > 0 && !(e.t && e.t.boss) && e.st !== 'air' && e.st !== 'down' && !e.held;
+  if (mv.launch || flyer) {
+    if (flyer && !mv.launch) logEv('highflyer');
+    e.airY = 1; e.airV = flyer && !mv.launch ? 4.6 : 6.3; e.setState('air'); e.poise = -1;
     A.launch(); ring(sx, sy, '#ffd23f', 6, 26);
     say(e.x, sy - 14, 'LAUNCH', '#ffd23f');
   } else if (mv.juggle && e.st === 'air') {
@@ -5411,6 +5414,15 @@ function breakOut(e) {
   logEv('breakout');
 }
 
+function deadliftWave(p, x, y) {                              // DEADLIFT
+  enemies.forEach(o => {
+    if (o.dead || o.crowd || o.finLock || o.t.bike) return;
+    if (Math.hypot(o.x - x, (o.y - y) * 2) > 58) return;
+    o.hp -= 8; o.flash = 6;
+    if (o.hp <= 0) killEnemy(o); else if (!o.t.boss && o.st !== 'down') { knockDown(o); o.vx = (sgn(o.x - x) || p.face) * 4; }
+  });
+  ring(x, y, '#ff5252', 6, 58); dust(x, y, 12, 0); shake = Math.max(shake, 6); say(x, y - 74, 'DEADLIFT', '#ff5252'); logEv('deadlift');
+}
 function knockDown(e) {
   if (e.bark) e.bark = null;
   e.setState('down', 72);
@@ -5522,7 +5534,8 @@ function hitPlayer(e, mv) {
       if (keystone('k_second')) { p.hp = Math.min(p.maxhp, p.hp + 8); say(p.x, p.y - 84, '+8', '#8bc34a'); }
       if (perk('parryHeal')) { p.hp = Math.min(p.maxhp, p.hp + perk('parryHeal')); say(p.x, p.y - 72, '+' + perk('parryHeal'), '#8bc34a'); }
       p.super = Math.min(p.maxsuper, p.super + 26 * (1 + perk('superK')));
-      p.stam = Math.min(p.maxstam, p.stam + 12);
+      p.stam = Math.min(p.maxstam, p.stam + 12 + (passives.sub_endure ? 25 : 0));
+      if (passives.cap_endure) { p.hp = Math.min(p.maxhp, p.hp + 6); say(p.x, p.y - 84, '+6', '#8bc34a'); }
       if (e.t && e.t.boss) bossPip(e, 'PARRY');                       // bosses shrug it off - unless you keep it up
       else if (e.setState) {                                           // everyone else: stunned, or on the floor
         if ((mv.dmg || 0) >= 12 || mv.knockdown) { e.setState('down', 70); say(e.x, e.y - 50, 'FLOORED', '#4fc3f7'); }
@@ -5552,7 +5565,8 @@ function hitPlayer(e, mv) {
     hitStop = 3; shake = 2.5;
     burst(p.x + sgn(e.x - p.x) * 12, p.y - 32, 6, '#9fd0ff', 1.8);
     say(p.x, p.y - 56, 'BLOCK', '#9fd0ff');
-    if (p.stam <= 0) {
+    if (p.stam <= 0 && passives.cap_endure) { p.stam = 0; p.setState('blockstun', 10); say(p.x, p.y - 62, 'UNBREAKABLE', '#5c9dff'); logEv('unbreakable'); }   // the guard holds anyway
+    else if (p.stam <= 0) {
       p.stam = 0; p.blocking = false;
       p.setState('gassed', 62);
       say(p.x, p.y - 62, 'GUARD BROKEN', '#ff5252', true);
@@ -5611,6 +5625,7 @@ function hitPlayer(e, mv) {
   const pulled = p.baseZ > (e.baseZ || 0) + 4 && p.under && !stand;
   if (p.st === 'pinned') { p.iframes = 26; }                   // still held: the hit lands but he can't go anywhere
   else if ((mv.knockdown || wasAir || pulled) && !stand) { p.setState('down', 70); A.down(); }
+  else if (passives.cap_mass && dmg < 10) { say(p.x, p.y - 66, 'SHRUGGED', '#ffb74d'); logEv('shrug'); }   // LIVING WALL: keep coming
   else p.setState('hurt', 14);
   if (pulled) {                                    // grabbed by the ankle and dragged off whatever he was standing on
     const u = p.under;
@@ -5681,6 +5696,16 @@ function updatePlayer() {
   }
   const regen = ((p.st === 'idle' || p.st === 'walk') ? 0.62 : 0.2) * C().stamRegen * (1 + perk('stam'));
   if (p.st === 'run' && perk('draft')) p.super = Math.min(p.maxsuper, p.super + 0.14);
+  if (p.st === 'run') {
+    p.lastRun = classTime;                                     // SPRINTER: hits straight out of a run carry momentum
+    if (passives.cap_sprint) enemies.forEach(e => {            // SLIPSTREAM: run into them and they go over
+      if (e.dead || e.crowd || e.finLock || e.t.bike || e.st === 'down' || e.st === 'air' || (e.slipT || 0) > classTime) return;
+      if (Math.abs(e.x - p.x) < 15 && Math.abs(e.y - p.y) < 9 && sgn(e.x - p.x) === p.face) {
+        e.slipT = classTime + 60; e.hp -= 6; e.flash = 6; say(e.x, e.y - 50, 'BOWLED', '#4dd0b4'); logEv('slipstream'); dust(e.x, e.y, 6, p.face);
+        if (e.hp <= 0) killEnemy(e); else if (!e.t.boss) { knockDown(e); e.vx = p.face * 5; }
+      }
+    });
+  }
   if (p.st !== 'block') p.stam = Math.min(p.maxstam, p.stam + regen);
   else p.stam = Math.min(p.maxstam, p.stam + 0.06);
 
@@ -6188,6 +6213,7 @@ function resolvePlayerAttack(mv) {
     p.hitLanded = true;
     p.canCancel = true;
     playerHit(e, mv);
+    if (passives.cap_power && /heavy|charge/.test(mv.name || '') && !p.hitSet.lifted) { p.hitSet.lifted = true; deadliftWave(p, e.x, e.y); }
     if (mv.wpn) weaponAfter(e, mv);
   });
 }
@@ -6228,6 +6254,10 @@ function checkPerfect(p, how) {
   witchT = Math.round((absurd('bullet') ? 300 : 100) * (1 + perk('witchK')));
   p.iframes = Math.max(p.iframes, 24);
   say(p.x, p.y - 70, 'PERFECT DODGE', '#9fd0ff', true); startZen(p);
+  if (how === 'dodge' && passives.sub_zen) { p.hp = Math.min(p.maxhp, p.hp + 5); p.stam = Math.min(p.maxstam, p.stam + 25); say(p.x, p.y - 84, '+5 ZEN', '#b39ddb'); }
+  if (how === 'dodge' && passives.cap_zen) t.forEach(e => {                          // EMPTY MIND: the dodge hits back by itself
+    if (e.dead) return; e.hp -= 20; e.flash = 10; say(e.x, e.y - 62, 'EMPTY MIND', '#b39ddb', true); ring(e.x, e.y - 24, '#b39ddb', 5, 34); logEv('emptymind');
+    if (e.hp <= 0) killEnemy(e); else if (!e.t.boss) knockDown(e); });
   if (keystone('k_second')) p.hp = Math.min(p.maxhp, p.hp + 8);
   p.super = Math.min(p.maxsuper, p.super + 14 * (1 + perk('superK')));
   ring(p.x, p.y - 20, '#9fd0ff', 6, 70); flashScreen = 5;
@@ -8506,8 +8536,30 @@ const PASSIVES = {
   ironguard:  { n: 'IRON GUARD',   fx: { chip: 1 },                  desc: 'blocked hits do no damage at all - not even a scratch.' },
   // BODYBUILDER: the iron body - always healing a little, always a little harder to hurt
   ironbody:   { n: 'IRON BODY',    fx: { regen: 0.5, tough: 0.08 },  desc: 'your body heals itself all the time (1 health every 2 seconds) and you take 8% less damage.' },
-  titan:      { n: 'TITAN',        fx: { regen: 0.5, tough: 0.05 },  desc: 'more regen and 5% less damage - and the regen doubles when nothing has hit you for 4 seconds.' }
+  titan:      { n: 'TITAN',        fx: { regen: 0.5, tough: 0.05 },  desc: 'more regen and 5% less damage - and the regen doubles when nothing has hit you for 4 seconds.' },
+  // SUBCLASSES: two per class, braided through its branch. The emblem picks one (and locks the other); the capstone is its payoff.
+  sub_zen:    { n: 'ZEN',          fx: { witchK: 0.2 },                desc: 'perfect dodges heal 5 and give back 25 stamina, and the slow-mo lasts longer.' },
+  cap_zen:    { n: 'EMPTY MIND',   fx: {},                             desc: 'a perfect dodge strikes back on its own: whoever swung takes 20 and hits the floor.' },
+  sub_acro:   { n: 'ACROBAT',      fx: { airK: 0.25, speed: 0.05 },    desc: '+25% damage in the air and 5% more speed.' },
+  cap_acro:   { n: 'HIGH FLYER',   fx: {},                             desc: 'anyone you hit while you are in the air goes up with you. juggle them.' },
+  sub_endure: { n: 'ENDURANCE',    fx: { blockCost: -0.2, parry: 2 },  desc: 'blocking costs 20% less, the parry window is wider, and every parry gives back 25 stamina.' },
+  cap_endure: { n: 'UNBREAKABLE',  fx: {},                             desc: 'your guard never breaks, and perfect parries heal 6.' },
+  sub_sprint: { n: 'SPRINTER',     fx: { speed: 0.08 },                desc: '8% more speed, and hits thrown straight out of a run do 30% more (momentum).' },
+  cap_sprint: { n: 'SLIPSTREAM',   fx: {},                             desc: 'running into people bowls them over.' },
+  sub_mass:   { n: 'MASS MONSTER', fx: { hp: 15, regen: 0.4, tough: 0.05 }, desc: '+15 max health, more health regen and 5% less damage.' },
+  cap_mass:   { n: 'LIVING WALL',  fx: {},                             desc: "hits under 10 damage don't stagger you. you just keep coming." },
+  sub_power:  { n: 'POWERLIFTER',  fx: { heavyK: 0.3 },                desc: '+30% heavy damage.' },
+  cap_power:  { n: 'DEADLIFT',     fx: {},                             desc: 'every heavy that lands sends out a shockwave that floors anyone close.' }
 };
+const SUBS = {
+  zen:    { cls: 'yoga', n: 'ZEN',          col: '#b39ddb', tag: 'COUNTERS & CALM' },
+  acro:   { cls: 'yoga', n: 'ACROBAT',      col: '#f06292', tag: 'UP IN THE AIR' },
+  endure: { cls: 'cyc',  n: 'ENDURANCE',    col: '#5c9dff', tag: 'GUARD & STAMINA' },
+  sprint: { cls: 'cyc',  n: 'SPRINTER',     col: '#4dd0b4', tag: 'SPEED & MOMENTUM' },
+  mass:   { cls: 'bb',   n: 'MASS MONSTER', col: '#ffb74d', tag: 'THE TANK' },
+  power:  { cls: 'bb',   n: 'POWERLIFTER',  col: '#ff5252', tag: 'BIG HITS' }
+};
+function subOf() { for (const id of webSet) { const n = WEBI[id]; if (n && n.role === 'emblem') return n.sub; } return null; }
 const ABSURD = {
   gigafist:  { n: 'GIGA FIST',       desc: 'every third hit lets off a shockwave.' },
   meteor:    { n: 'METEOR',          desc: 'every slam is DEATH FROM ABOVE, from any height, twice as big.' },
@@ -8583,8 +8635,8 @@ const TREE = [
   ['dash', 3, 2, 1, ['dodge']], ['heart', 3, 0, 2, ['weapons']], ['whistle', 3, 1, 2, ['skin']], ['sprint', 3, 2, 2, ['dash']], ['cardio', 3, 2, 3, ['sprint']]
 ];
 /*WEB_DATA*/
-const WEB = [{"id":"core","x":0,"y":0,"t":"o","br":"core","fx":{"dmg":0.05,"hp":5,"stam":0.05,"speed":0.05}},{"id":"yoga_t0","x":0.0,"y":-58.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick1_n","x":26.0,"y":-58.0,"t":"n","br":"yoga","role":"style","skill":"kick1"},{"id":"yoga_t1","x":0.0,"y":-92.0,"t":"n","br":"yoga","role":"dodge","skill":"lightfeet"},{"id":"yoga_t2","x":0.0,"y":-126.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick2_n","x":26.0,"y":-126.0,"t":"n","br":"yoga","role":"style","skill":"kick2","req":"kick1"},{"id":"yoga_t3","x":0.0,"y":-160.0,"t":"n","br":"yoga","role":"dodge","skill":"slowdodge"},{"id":"yoga_t4","x":0.0,"y":-194.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"legs_n","x":26.0,"y":-194.0,"t":"n","br":"yoga","role":"style","skill":"legs","req":"kick2"},{"id":"yoga_t5","x":0.0,"y":-228.0,"t":"s","br":"yoga","role":"dodge","fx":{"witchK":0.3}},{"id":"yoga_t6","x":0.0,"y":-262.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick3_n","x":26.0,"y":-262.0,"t":"n","br":"yoga","role":"style","skill":"kick3","req":"legs"},{"id":"yoga_t7","x":0.0,"y":-296.0,"t":"n","br":"yoga","role":"dodge","skill":"ghost"},{"id":"yoga_t8","x":0.0,"y":-330.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"yoga_t9","x":0.0,"y":-364.0,"t":"n","br":"yoga","role":"dodge","skill":"afterimage"},{"id":"k_wind","x":0.0,"y":-406.0,"t":"k","br":"yoga","name":"SECOND WIND","desc":"once per area, dropping under 30% health heals 30 and refills stamina. -15 max health.","fx":{"hp":-15}},{"id":"yoga_x0","x":-34.2,"y":-137.1,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08}},{"id":"yoga_x1","x":-64.7,"y":-147.0,"t":"n","br":"yoga","role":"side","skill":"parkour"},{"id":"yoga_x2","x":-95.1,"y":-156.9,"t":"n","br":"yoga","role":"side","skill":"hang"},{"id":"yoga_x3","x":-125.5,"y":-166.8,"t":"s","br":"yoga","role":"side","fx":{"speed":0.04}},{"id":"yoga_x4","x":-156.0,"y":-176.7,"t":"n","br":"yoga","role":"side","skill":"wallkick","req":"parkour"},{"id":"yoga_x5","x":-186.4,"y":-186.6,"t":"n","br":"yoga","role":"side","skill":"dfa"},{"id":"yoga_x6","x":-216.8,"y":-196.5,"t":"n","br":"yoga","role":"side","skill":"cutter"},{"id":"k_berserk","x":-254.9,"y":-208.8,"t":"k","br":"yoga","name":"BERSERKER","desc":"fury fills twice as fast and hits 25% harder. blocking costs double stamina.","fx":{"furyK":1,"blockCost":1}},{"id":"cyc_t0","x":50.2,"y":29.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix1_n","x":63.2,"y":6.5,"t":"n","br":"cyc","role":"style","skill":"mix1"},{"id":"cyc_t1","x":79.7,"y":46.0,"t":"n","br":"cyc","role":"block","skill":"steady"},{"id":"cyc_t2","x":109.1,"y":63.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix2_n","x":122.1,"y":40.5,"t":"n","br":"cyc","role":"style","skill":"mix2","req":"mix1"},{"id":"cyc_t3","x":138.6,"y":80.0,"t":"s","br":"cyc","role":"block","fx":{"parry":2}},{"id":"cyc_t4","x":168.0,"y":97.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"flow_n","x":181.0,"y":74.5,"t":"n","br":"cyc","role":"style","skill":"flow","req":"mix2"},{"id":"cyc_t5","x":197.5,"y":114.0,"t":"n","br":"cyc","role":"block","skill":"spiked"},{"id":"cyc_t6","x":226.9,"y":131.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix3_n","x":239.9,"y":108.5,"t":"n","br":"cyc","role":"style","skill":"mix3","req":"flow"},{"id":"cyc_t7","x":256.3,"y":148.0,"t":"s","br":"cyc","role":"block","fx":{"blockCost":-0.15}},{"id":"cyc_t8","x":285.8,"y":165.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"cyc_t9","x":315.2,"y":182.0,"t":"n","br":"cyc","role":"block","skill":"ironguard"},{"id":"k_second","x":351.6,"y":203.0,"t":"k","br":"cyc","name":"UNTOUCHABLE","desc":"a much wider parry window, and perfect parries and dodges heal 8. normal blocks let 30% through.","fx":{"parry":4}},{"id":"cyc_x0","x":101.6,"y":98.2,"t":"s","br":"cyc","role":"side","fx":{"stam":0.1}},{"id":"cyc_x1","x":95.0,"y":129.5,"t":"n","br":"cyc","role":"side","skill":"cardio"},{"id":"cyc_x2","x":88.3,"y":160.8,"t":"n","br":"cyc","role":"side","skill":"sprint"},{"id":"cyc_x3","x":81.7,"y":192.1,"t":"s","br":"cyc","role":"side","fx":{"speed":0.04}},{"id":"cyc_x4","x":75.0,"y":223.4,"t":"n","br":"cyc","role":"side","skill":"dash"},{"id":"cyc_x5","x":68.3,"y":254.7,"t":"n","br":"cyc","role":"side","skill":"weapons"},{"id":"cyc_x6","x":61.7,"y":286.0,"t":"n","br":"cyc","role":"side","skill":"whistle"},{"id":"k_brawl","x":53.4,"y":325.1,"t":"k","br":"cyc","name":"BRAWLER'S INSTINCT","desc":"every third hit of a combo staggers them. combos cost 30% more stamina.","fx":{}},{"id":"bb_t0","x":-50.2,"y":29.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box1_n","x":-37.2,"y":51.5,"t":"n","br":"bb","role":"style","skill":"box1"},{"id":"bb_t1","x":-79.7,"y":46.0,"t":"n","br":"bb","role":"iron","skill":"ironbody"},{"id":"bb_t2","x":-109.1,"y":63.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box2_n","x":-96.1,"y":85.5,"t":"n","br":"bb","role":"style","skill":"box2","req":"box1"},{"id":"bb_t3","x":-138.6,"y":80.0,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25,"tough":0.02}},{"id":"bb_t4","x":-168.0,"y":97.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"handspd_n","x":-155.0,"y":119.5,"t":"n","br":"bb","role":"style","skill":"handspd","req":"box2"},{"id":"bb_t5","x":-197.5,"y":114.0,"t":"n","br":"bb","role":"iron","skill":"skin"},{"id":"bb_t6","x":-226.9,"y":131.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box3_n","x":-213.9,"y":153.5,"t":"n","br":"bb","role":"style","skill":"box3","req":"handspd"},{"id":"bb_t7","x":-256.3,"y":148.0,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25,"tough":0.02}},{"id":"bb_t8","x":-285.8,"y":165.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"bb_t9","x":-315.2,"y":182.0,"t":"n","br":"bb","role":"iron","skill":"titan","req":"ironbody"},{"id":"k_iron","x":-351.6,"y":203.0,"t":"k","br":"bb","name":"IRON WILL","desc":"nothing knocks you down. you can not dodge.","fx":{"tough":0.05}},{"id":"bb_x0","x":-135.9,"y":38.9,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08}},{"id":"bb_x1","x":-159.6,"y":17.5,"t":"n","br":"bb","role":"side","skill":"protein"},{"id":"bb_x2","x":-183.4,"y":-3.9,"t":"n","br":"bb","role":"side","skill":"charge"},{"id":"bb_x3","x":-207.2,"y":-25.3,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08}},{"id":"bb_x4","x":-231.0,"y":-46.7,"t":"n","br":"bb","role":"side","skill":"launch"},{"id":"bb_x5","x":-254.8,"y":-68.1,"t":"n","br":"bb","role":"side","skill":"quake","req":"charge"},{"id":"bb_x6","x":-278.5,"y":-89.6,"t":"n","br":"bb","role":"side","skill":"temper"},{"id":"bb_x7","x":-302.3,"y":-111.0,"t":"n","br":"bb","role":"side","skill":"heart"},{"id":"k_glass","x":-332.0,"y":-137.7,"t":"k","br":"bb","name":"GLASS JAW","desc":"+40% damage. you take 25% more.","fx":{"dmg":0.4,"tough":-0.25}},{"id":"ab_gigafist","x":0.0,"y":170.0,"t":"a","br":"ab","skill":"gigafist"},{"id":"ab_stylengine","x":0.0,"y":210.0,"t":"a","br":"ab","skill":"stylengine"},{"id":"ab_tornado","x":0.0,"y":250.0,"t":"a","br":"ab","skill":"tornado"},{"id":"ab_vampire","x":0.0,"y":290.0,"t":"a","br":"ab","skill":"vampire"},{"id":"ab_magnet","x":-147.2,"y":-85.0,"t":"a","br":"ab","skill":"magnet"},{"id":"ab_explode","x":-181.9,"y":-105.0,"t":"a","br":"ab","skill":"explode"},{"id":"ab_wmaster","x":-216.5,"y":-125.0,"t":"a","br":"ab","skill":"wmaster"},{"id":"ab_ironskin","x":-251.1,"y":-145.0,"t":"a","br":"ab","skill":"ironskin"},{"id":"ab_djump","x":147.2,"y":-85.0,"t":"a","br":"ab","skill":"djump"},{"id":"ab_bullet","x":181.9,"y":-105.0,"t":"a","br":"ab","skill":"bullet"},{"id":"ab_meteor","x":216.5,"y":-125.0,"t":"a","br":"ab","skill":"meteor"},{"id":"ab_fengine","x":251.1,"y":-145.0,"t":"a","br":"ab","skill":"fengine"}];
-const WEB_LINKS = [["ab_bullet","ab_djump"],["ab_bullet","ab_meteor"],["ab_djump","core"],["ab_explode","ab_magnet"],["ab_explode","ab_wmaster"],["ab_fengine","ab_meteor"],["ab_gigafist","ab_stylengine"],["ab_gigafist","core"],["ab_ironskin","ab_wmaster"],["ab_magnet","core"],["ab_stylengine","ab_tornado"],["ab_tornado","ab_vampire"],["bb_t0","bb_t1"],["bb_t0","box1_n"],["bb_t0","core"],["bb_t1","bb_t2"],["bb_t2","bb_t3"],["bb_t2","bb_x0"],["bb_t2","box2_n"],["bb_t3","bb_t4"],["bb_t4","bb_t5"],["bb_t4","handspd_n"],["bb_t5","bb_t6"],["bb_t6","bb_t7"],["bb_t6","box3_n"],["bb_t7","bb_t8"],["bb_t8","bb_t9"],["bb_t9","k_iron"],["bb_x0","bb_x1"],["bb_x1","bb_x2"],["bb_x2","bb_x3"],["bb_x3","bb_x4"],["bb_x4","bb_x5"],["bb_x5","bb_x6"],["bb_x6","bb_x7"],["bb_x7","k_glass"],["core","cyc_t0"],["core","yoga_t0"],["cyc_t0","cyc_t1"],["cyc_t0","mix1_n"],["cyc_t1","cyc_t2"],["cyc_t2","cyc_t3"],["cyc_t2","cyc_x0"],["cyc_t2","mix2_n"],["cyc_t3","cyc_t4"],["cyc_t4","cyc_t5"],["cyc_t4","flow_n"],["cyc_t5","cyc_t6"],["cyc_t6","cyc_t7"],["cyc_t6","mix3_n"],["cyc_t7","cyc_t8"],["cyc_t8","cyc_t9"],["cyc_t9","k_second"],["cyc_x0","cyc_x1"],["cyc_x1","cyc_x2"],["cyc_x2","cyc_x3"],["cyc_x3","cyc_x4"],["cyc_x4","cyc_x5"],["cyc_x5","cyc_x6"],["cyc_x6","k_brawl"],["k_berserk","yoga_x6"],["k_wind","yoga_t9"],["kick1_n","yoga_t0"],["kick2_n","yoga_t2"],["kick3_n","yoga_t6"],["legs_n","yoga_t4"],["yoga_t0","yoga_t1"],["yoga_t1","yoga_t2"],["yoga_t2","yoga_t3"],["yoga_t2","yoga_x0"],["yoga_t3","yoga_t4"],["yoga_t4","yoga_t5"],["yoga_t5","yoga_t6"],["yoga_t6","yoga_t7"],["yoga_t7","yoga_t8"],["yoga_t8","yoga_t9"],["yoga_x0","yoga_x1"],["yoga_x1","yoga_x2"],["yoga_x2","yoga_x3"],["yoga_x3","yoga_x4"],["yoga_x4","yoga_x5"],["yoga_x5","yoga_x6"]];
+const WEB = [{"id":"core","x":0,"y":0,"t":"o","br":"core","fx":{"dmg":0.05,"hp":5,"stam":0.05,"speed":0.05}},{"id":"yoga_k0","x":0.0,"y":-58.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick1_n","x":34.0,"y":-58.0,"t":"n","br":"yoga","role":"style","skill":"kick1"},{"id":"yoga_k1","x":0.0,"y":-178.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick2_n","x":-34.0,"y":-178.0,"t":"n","br":"yoga","role":"style","skill":"kick2","req":"kick1"},{"id":"yoga_k2","x":0.0,"y":-298.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"legs_n","x":34.0,"y":-298.0,"t":"n","br":"yoga","role":"style","skill":"legs","req":"kick2"},{"id":"yoga_k3","x":0.0,"y":-418.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick3_n","x":-34.0,"y":-418.0,"t":"n","br":"yoga","role":"style","skill":"kick3","req":"legs"},{"id":"yoga_zen0","x":21.2,"y":-88.0,"t":"n","br":"yoga","role":"dodge","skill":"lightfeet","sub":"zen"},{"id":"yoga_zen1","x":30.0,"y":-118.0,"t":"s","br":"yoga","role":"dodge","fx":{"witchK":0.3},"sub":"zen"},{"id":"yoga_zen2","x":21.2,"y":-148.0,"t":"n","br":"yoga","role":"dodge","skill":"slowdodge","sub":"zen"},{"id":"yoga_zen3","x":-21.2,"y":-208.0,"t":"s","br":"yoga","role":"dodge","fx":{"dodgeCost":0.1},"sub":"zen"},{"id":"yoga_zen4","x":-30.0,"y":-238.0,"t":"n","br":"yoga","role":"dodge","skill":"ghost","sub":"zen"},{"id":"yoga_zen5","x":-21.2,"y":-268.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04},"sub":"zen"},{"id":"yoga_zen6","x":21.2,"y":-328.0,"t":"n","br":"yoga","role":"dodge","skill":"afterimage","sub":"zen"},{"id":"yoga_zen7","x":30.0,"y":-358.0,"t":"s","br":"yoga","role":"dodge","fx":{"witchK":0.2},"sub":"zen"},{"id":"yoga_zen8","x":21.2,"y":-388.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04},"sub":"zen"},{"id":"yoga_zen_emblem","x":58.0,"y":-118.0,"t":"n","br":"yoga","role":"emblem","skill":"sub_zen","sub":"zen"},{"id":"yoga_zen_cap","x":58.0,"y":-358.0,"t":"n","br":"yoga","role":"cap","skill":"cap_zen","req":"sub_zen","sub":"zen"},{"id":"yoga_acro0","x":-21.2,"y":-88.0,"t":"n","br":"yoga","role":"side","skill":"parkour","sub":"acro"},{"id":"yoga_acro1","x":-30.0,"y":-118.0,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08},"sub":"acro"},{"id":"yoga_acro2","x":-21.2,"y":-148.0,"t":"n","br":"yoga","role":"side","skill":"hang","sub":"acro"},{"id":"yoga_acro3","x":21.2,"y":-208.0,"t":"s","br":"yoga","role":"side","fx":{"speed":0.04},"sub":"acro"},{"id":"yoga_acro4","x":30.0,"y":-238.0,"t":"n","br":"yoga","role":"side","skill":"wallkick","req":"parkour","sub":"acro"},{"id":"yoga_acro5","x":21.2,"y":-268.0,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08},"sub":"acro"},{"id":"yoga_acro6","x":-21.2,"y":-328.0,"t":"n","br":"yoga","role":"side","skill":"dfa","sub":"acro"},{"id":"yoga_acro7","x":-30.0,"y":-358.0,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08},"sub":"acro"},{"id":"yoga_acro8","x":-21.2,"y":-388.0,"t":"n","br":"yoga","role":"side","skill":"cutter","sub":"acro"},{"id":"yoga_acro_emblem","x":-58.0,"y":-118.0,"t":"n","br":"yoga","role":"emblem","skill":"sub_acro","sub":"acro"},{"id":"yoga_acro_cap","x":-58.0,"y":-358.0,"t":"n","br":"yoga","role":"cap","skill":"cap_acro","req":"sub_acro","sub":"acro"},{"id":"k_wind","x":30.0,"y":-464.0,"t":"k","br":"yoga","sub":"zen","name":"SECOND WIND","desc":"once per area, dropping under 30% health heals 30 and refills stamina. -15 max health.","fx":{"hp":-15}},{"id":"k_berserk","x":-30.0,"y":-464.0,"t":"k","br":"yoga","sub":"acro","name":"BERSERKER","desc":"fury fills twice as fast and hits 25% harder. blocking costs double stamina.","fx":{"furyK":1,"blockCost":1}},{"id":"cyc_k0","x":50.2,"y":29.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix1_n","x":33.2,"y":58.4,"t":"n","br":"cyc","role":"style","skill":"mix1"},{"id":"cyc_k1","x":154.2,"y":89.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix2_n","x":171.2,"y":59.6,"t":"n","br":"cyc","role":"style","skill":"mix2","req":"mix1"},{"id":"cyc_k2","x":258.1,"y":149.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"flow_n","x":241.1,"y":178.4,"t":"n","br":"cyc","role":"style","skill":"flow","req":"mix2"},{"id":"cyc_k3","x":362.0,"y":209.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix3_n","x":379.0,"y":179.6,"t":"n","br":"cyc","role":"style","skill":"mix3","req":"flow"},{"id":"cyc_endure0","x":65.6,"y":62.4,"t":"n","br":"cyc","role":"block","skill":"steady","sub":"endure"},{"id":"cyc_endure1","x":87.2,"y":85.0,"t":"s","br":"cyc","role":"block","fx":{"parry":2},"sub":"endure"},{"id":"cyc_endure2","x":117.6,"y":92.4,"t":"n","br":"cyc","role":"block","skill":"spiked","sub":"endure"},{"id":"cyc_endure3","x":190.7,"y":85.6,"t":"s","br":"cyc","role":"block","fx":{"blockCost":-0.15},"sub":"endure"},{"id":"cyc_endure4","x":221.1,"y":93.0,"t":"n","br":"cyc","role":"block","skill":"ironguard","sub":"endure"},{"id":"cyc_endure5","x":242.7,"y":115.6,"t":"s","br":"cyc","role":"block","fx":{"stam":0.1},"sub":"endure"},{"id":"cyc_endure6","x":273.4,"y":182.4,"t":"n","br":"cyc","role":"block","skill":"cardio","sub":"endure"},{"id":"cyc_endure7","x":295.0,"y":205.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04},"sub":"endure"},{"id":"cyc_endure8","x":325.4,"y":212.4,"t":"s","br":"cyc","role":"block","fx":{"parry":1},"sub":"endure"},{"id":"cyc_endure_emblem","x":73.2,"y":109.2,"t":"n","br":"cyc","role":"emblem","skill":"sub_endure","sub":"endure"},{"id":"cyc_endure_cap","x":281.0,"y":229.2,"t":"n","br":"cyc","role":"cap","skill":"cap_endure","req":"sub_endure","sub":"endure"},{"id":"cyc_sprint0","x":86.8,"y":25.6,"t":"n","br":"cyc","role":"side","skill":"sprint","sub":"sprint"},{"id":"cyc_sprint1","x":117.2,"y":33.0,"t":"s","br":"cyc","role":"side","fx":{"speed":0.04},"sub":"sprint"},{"id":"cyc_sprint2","x":138.8,"y":55.6,"t":"n","br":"cyc","role":"side","skill":"dash","sub":"sprint"},{"id":"cyc_sprint3","x":169.5,"y":122.4,"t":"s","br":"cyc","role":"side","fx":{"stam":0.08},"sub":"sprint"},{"id":"cyc_sprint4","x":191.1,"y":145.0,"t":"n","br":"cyc","role":"side","skill":"weapons","sub":"sprint"},{"id":"cyc_sprint5","x":221.5,"y":152.4,"t":"s","br":"cyc","role":"side","fx":{"speed":0.04},"sub":"sprint"},{"id":"cyc_sprint6","x":294.7,"y":145.6,"t":"n","br":"cyc","role":"side","skill":"whistle","sub":"sprint"},{"id":"cyc_sprint7","x":325.0,"y":153.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04},"sub":"sprint"},{"id":"cyc_sprint8","x":346.6,"y":175.6,"t":"s","br":"cyc","role":"side","fx":{"speed":0.03},"sub":"sprint"},{"id":"cyc_sprint_emblem","x":131.2,"y":8.8,"t":"n","br":"cyc","role":"emblem","skill":"sub_sprint","sub":"sprint"},{"id":"cyc_sprint_cap","x":339.0,"y":128.8,"t":"n","br":"cyc","role":"cap","skill":"cap_sprint","req":"sub_sprint","sub":"sprint"},{"id":"k_second","x":386.8,"y":258.0,"t":"k","br":"cyc","sub":"endure","name":"UNTOUCHABLE","desc":"a much wider parry window, and perfect parries and dodges heal 8. normal blocks let 30% through.","fx":{"parry":4}},{"id":"k_brawl","x":416.8,"y":206.0,"t":"k","br":"cyc","sub":"sprint","name":"BRAWLER'S INSTINCT","desc":"every third hit of a combo staggers them. combos cost 30% more stamina.","fx":{}},{"id":"bb_k0","x":-50.2,"y":29.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box1_n","x":-67.2,"y":-0.4,"t":"n","br":"bb","role":"style","skill":"box1"},{"id":"bb_k1","x":-154.2,"y":89.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box2_n","x":-137.2,"y":118.4,"t":"n","br":"bb","role":"style","skill":"box2","req":"box1"},{"id":"bb_k2","x":-258.1,"y":149.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"handspd_n","x":-275.1,"y":119.6,"t":"n","br":"bb","role":"style","skill":"handspd","req":"box2"},{"id":"bb_k3","x":-362.0,"y":209.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box3_n","x":-345.0,"y":238.4,"t":"n","br":"bb","role":"style","skill":"box3","req":"handspd"},{"id":"bb_mass0","x":-86.8,"y":25.6,"t":"n","br":"bb","role":"iron","skill":"ironbody","sub":"mass"},{"id":"bb_mass1","x":-117.2,"y":33.0,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25,"tough":0.02},"sub":"mass"},{"id":"bb_mass2","x":-138.8,"y":55.6,"t":"n","br":"bb","role":"iron","skill":"skin","sub":"mass"},{"id":"bb_mass3","x":-169.5,"y":122.4,"t":"s","br":"bb","role":"iron","fx":{"hp":6},"sub":"mass"},{"id":"bb_mass4","x":-191.1,"y":145.0,"t":"n","br":"bb","role":"iron","skill":"titan","req":"ironbody","sub":"mass"},{"id":"bb_mass5","x":-221.5,"y":152.4,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25,"tough":0.02},"sub":"mass"},{"id":"bb_mass6","x":-294.7,"y":145.6,"t":"n","br":"bb","role":"iron","skill":"heart","sub":"mass"},{"id":"bb_mass7","x":-325.0,"y":153.0,"t":"s","br":"bb","role":"iron","fx":{"tough":0.03},"sub":"mass"},{"id":"bb_mass8","x":-346.6,"y":175.6,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25},"sub":"mass"},{"id":"bb_mass_emblem","x":-131.2,"y":8.8,"t":"n","br":"bb","role":"emblem","skill":"sub_mass","sub":"mass"},{"id":"bb_mass_cap","x":-339.0,"y":128.8,"t":"n","br":"bb","role":"cap","skill":"cap_mass","req":"sub_mass","sub":"mass"},{"id":"bb_power0","x":-65.6,"y":62.4,"t":"n","br":"bb","role":"side","skill":"protein","sub":"power"},{"id":"bb_power1","x":-87.2,"y":85.0,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08},"sub":"power"},{"id":"bb_power2","x":-117.6,"y":92.4,"t":"n","br":"bb","role":"side","skill":"charge","sub":"power"},{"id":"bb_power3","x":-190.7,"y":85.6,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08},"sub":"power"},{"id":"bb_power4","x":-221.1,"y":93.0,"t":"n","br":"bb","role":"side","skill":"launch","sub":"power"},{"id":"bb_power5","x":-242.7,"y":115.6,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04},"sub":"power"},{"id":"bb_power6","x":-273.4,"y":182.4,"t":"n","br":"bb","role":"side","skill":"quake","req":"charge","sub":"power"},{"id":"bb_power7","x":-295.0,"y":205.0,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08},"sub":"power"},{"id":"bb_power8","x":-325.4,"y":212.4,"t":"n","br":"bb","role":"side","skill":"temper","sub":"power"},{"id":"bb_power_emblem","x":-73.2,"y":109.2,"t":"n","br":"bb","role":"emblem","skill":"sub_power","sub":"power"},{"id":"bb_power_cap","x":-281.0,"y":229.2,"t":"n","br":"bb","role":"cap","skill":"cap_power","req":"sub_power","sub":"power"},{"id":"k_iron","x":-416.8,"y":206.0,"t":"k","br":"bb","sub":"mass","name":"IRON WILL","desc":"nothing knocks you down. you can not dodge.","fx":{"tough":0.05}},{"id":"k_glass","x":-386.8,"y":258.0,"t":"k","br":"bb","sub":"power","name":"GLASS JAW","desc":"+40% damage. you take 25% more.","fx":{"dmg":0.4,"tough":-0.25}},{"id":"ab_gigafist","x":0.0,"y":180.0,"t":"a","br":"ab","skill":"gigafist"},{"id":"ab_stylengine","x":0.0,"y":222.0,"t":"a","br":"ab","skill":"stylengine"},{"id":"ab_tornado","x":0.0,"y":264.0,"t":"a","br":"ab","skill":"tornado"},{"id":"ab_vampire","x":0.0,"y":306.0,"t":"a","br":"ab","skill":"vampire"},{"id":"ab_magnet","x":-155.9,"y":-90.0,"t":"a","br":"ab","skill":"magnet"},{"id":"ab_explode","x":-192.3,"y":-111.0,"t":"a","br":"ab","skill":"explode"},{"id":"ab_wmaster","x":-228.6,"y":-132.0,"t":"a","br":"ab","skill":"wmaster"},{"id":"ab_ironskin","x":-265.0,"y":-153.0,"t":"a","br":"ab","skill":"ironskin"},{"id":"ab_djump","x":155.9,"y":-90.0,"t":"a","br":"ab","skill":"djump"},{"id":"ab_bullet","x":192.3,"y":-111.0,"t":"a","br":"ab","skill":"bullet"},{"id":"ab_meteor","x":228.6,"y":-132.0,"t":"a","br":"ab","skill":"meteor"},{"id":"ab_fengine","x":265.0,"y":-153.0,"t":"a","br":"ab","skill":"fengine"}];
+const WEB_LINKS = [["ab_bullet","ab_djump"],["ab_bullet","ab_meteor"],["ab_djump","core"],["ab_explode","ab_magnet"],["ab_explode","ab_wmaster"],["ab_fengine","ab_meteor"],["ab_gigafist","ab_stylengine"],["ab_gigafist","core"],["ab_ironskin","ab_wmaster"],["ab_magnet","core"],["ab_stylengine","ab_tornado"],["ab_tornado","ab_vampire"],["bb_k0","bb_mass0"],["bb_k0","bb_power0"],["bb_k0","box1_n"],["bb_k0","core"],["bb_k1","bb_mass2"],["bb_k1","bb_mass3"],["bb_k1","bb_power2"],["bb_k1","bb_power3"],["bb_k1","box2_n"],["bb_k2","bb_mass5"],["bb_k2","bb_mass6"],["bb_k2","bb_power5"],["bb_k2","bb_power6"],["bb_k2","handspd_n"],["bb_k3","bb_mass8"],["bb_k3","bb_power8"],["bb_k3","box3_n"],["bb_k3","k_glass"],["bb_k3","k_iron"],["bb_mass0","bb_mass1"],["bb_mass1","bb_mass2"],["bb_mass1","bb_mass_emblem"],["bb_mass3","bb_mass4"],["bb_mass4","bb_mass5"],["bb_mass6","bb_mass7"],["bb_mass7","bb_mass8"],["bb_mass7","bb_mass_cap"],["bb_power0","bb_power1"],["bb_power1","bb_power2"],["bb_power1","bb_power_emblem"],["bb_power3","bb_power4"],["bb_power4","bb_power5"],["bb_power6","bb_power7"],["bb_power7","bb_power8"],["bb_power7","bb_power_cap"],["core","cyc_k0"],["core","yoga_k0"],["cyc_endure0","cyc_endure1"],["cyc_endure0","cyc_k0"],["cyc_endure1","cyc_endure2"],["cyc_endure1","cyc_endure_emblem"],["cyc_endure2","cyc_k1"],["cyc_endure3","cyc_endure4"],["cyc_endure3","cyc_k1"],["cyc_endure4","cyc_endure5"],["cyc_endure5","cyc_k2"],["cyc_endure6","cyc_endure7"],["cyc_endure6","cyc_k2"],["cyc_endure7","cyc_endure8"],["cyc_endure7","cyc_endure_cap"],["cyc_endure8","cyc_k3"],["cyc_k0","cyc_sprint0"],["cyc_k0","mix1_n"],["cyc_k1","cyc_sprint2"],["cyc_k1","cyc_sprint3"],["cyc_k1","mix2_n"],["cyc_k2","cyc_sprint5"],["cyc_k2","cyc_sprint6"],["cyc_k2","flow_n"],["cyc_k3","cyc_sprint8"],["cyc_k3","k_brawl"],["cyc_k3","k_second"],["cyc_k3","mix3_n"],["cyc_sprint0","cyc_sprint1"],["cyc_sprint1","cyc_sprint2"],["cyc_sprint1","cyc_sprint_emblem"],["cyc_sprint3","cyc_sprint4"],["cyc_sprint4","cyc_sprint5"],["cyc_sprint6","cyc_sprint7"],["cyc_sprint7","cyc_sprint8"],["cyc_sprint7","cyc_sprint_cap"],["k_berserk","yoga_k3"],["k_wind","yoga_k3"],["kick1_n","yoga_k0"],["kick2_n","yoga_k1"],["kick3_n","yoga_k3"],["legs_n","yoga_k2"],["yoga_acro0","yoga_acro1"],["yoga_acro0","yoga_k0"],["yoga_acro1","yoga_acro2"],["yoga_acro1","yoga_acro_emblem"],["yoga_acro2","yoga_k1"],["yoga_acro3","yoga_acro4"],["yoga_acro3","yoga_k1"],["yoga_acro4","yoga_acro5"],["yoga_acro5","yoga_k2"],["yoga_acro6","yoga_acro7"],["yoga_acro6","yoga_k2"],["yoga_acro7","yoga_acro8"],["yoga_acro7","yoga_acro_cap"],["yoga_acro8","yoga_k3"],["yoga_k0","yoga_zen0"],["yoga_k1","yoga_zen2"],["yoga_k1","yoga_zen3"],["yoga_k2","yoga_zen5"],["yoga_k2","yoga_zen6"],["yoga_k3","yoga_zen8"],["yoga_zen0","yoga_zen1"],["yoga_zen1","yoga_zen2"],["yoga_zen1","yoga_zen_emblem"],["yoga_zen3","yoga_zen4"],["yoga_zen4","yoga_zen5"],["yoga_zen6","yoga_zen7"],["yoga_zen7","yoga_zen8"],["yoga_zen7","yoga_zen_cap"]];
 /*END_WEB_DATA*/
 /* ======================= THE SKILL WEB =======================
    One constellation for everyone, each class starting on its own side of it (yoga by KICKS,
@@ -8609,7 +8661,10 @@ const webStart = () => 'core';
 const webPref = (n, from) => Math.hypot(n.x - from.x, n.y - from.y) + (n.br !== CLS && n.br !== 'core' ? 400 : 0);   // your own branch first
 const keystone = id => progression() && webSet.has(id);
 const webHasSkill = sk => learned.has(sk) || !!passives[sk];
-function webLocked(n) { return n.t === 'n' && STYLE_OF[n.skill] && styleOf() && styleOf() !== STYLE_OF[n.skill]; }
+function webLocked(n) {
+  if (n.role === 'emblem' || n.role === 'cap') { if (SUBS[n.sub].cls !== CLS) return true; const s = subOf(); return !!s && s !== n.sub; }
+  return n.t === 'n' && STYLE_OF[n.skill] && styleOf() && styleOf() !== STYLE_OF[n.skill];
+}
 function webReady(n) {
   if (!webVis(n) || webSet.has(n.id)) return false;
   if (n.id === 'core') return true;                                          // everyone's first point
@@ -8618,13 +8673,13 @@ function webReady(n) {
   return !webLocked(n);
 }
 const BR = {                                                // the three branches: colour, name, what's on the trunk
-  yoga: { col: '#d59cf0', name: 'YOGA',        theme: 'DODGE',     side: 'AIR',       deg: -90 },
-  cyc:  { col: '#42a5f5', name: 'SPINNING',    theme: 'BLOCK',     side: 'ENDURANCE', deg: 30 },
-  bb:   { col: '#ff5a4e', name: 'BODYBUILDER', theme: 'IRON BODY', side: 'HEAVY',     deg: 150 },
+  yoga: { col: '#d59cf0', name: 'YOGA',        theme: 'ZEN',          side: 'ACROBAT',     deg: -90 },
+  cyc:  { col: '#42a5f5', name: 'SPINNING',    theme: 'ENDURANCE',    side: 'SPRINTER',    deg: 30 },
+  bb:   { col: '#ff5a4e', name: 'BODYBUILDER', theme: 'MASS MONSTER', side: 'POWERLIFTER', deg: 150 },
   core: { col: '#ffffff', name: 'CORE' }, ab: { col: '#ff4fa3', name: 'ABSURD' }
 };
 const BR_CLS = { yoga: 'yoga', cyc: 'cyc', bb: 'bb' };
-const ROLE_KIND = { dodge: 'DODGE UPGRADE', block: 'BLOCK UPGRADE', iron: 'IRON BODY', style: 'FIGHTING STYLE', attack: 'ATTACK', side: '' };
+const ROLE_KIND = { dodge: 'DODGE UPGRADE', block: 'BLOCK UPGRADE', iron: 'IRON BODY', style: 'FIGHTING STYLE', attack: 'ATTACK', side: '', emblem: 'SUBCLASS', cap: 'CAPSTONE' };
 const FXL = { jab: 'PUNCH DAMAGE', kick: 'KICK DAMAGE', dmg: 'DAMAGE', stam: 'STAMINA REGEN', clinch: 'ELBOWS & KNEES', heavyK: 'HEAVY DAMAGE',
               furyK: 'FURY GAIN', airK: 'AIR DAMAGE', speed: 'SPEED', witchK: 'PERFECT-DODGE SLOW-MO' };
 function fxLabel(k, v) {
@@ -8644,7 +8699,12 @@ function webInfo(n) {                                     // name / kind / what 
   if (n.t === 'o') return { name: 'CORE', kind: 'WHERE EVERYONE STARTS', desc: '+5% damage, health, stamina and speed. then pick a branch: every class can go anywhere, your own class glows.' };
   if (n.t === 'k') return { name: n.name, kind: 'KEYSTONE' + tag, desc: n.desc };
   if (n.t === 'a') { const d = ABSURD[n.skill], sy = SYNERGIES.filter(q => q[0] === n.skill || q[1] === n.skill).map(q => q[2]); return { name: d.n, kind: 'ABSURD', desc: d.desc + (sy.length ? ' combos: ' + sy.join(', ') : '') }; }
-  if (n.t === 'n') { const d = nodeDef(n.skill); return { name: d.n, kind: (ROLE_KIND[n.role] || (SKILLS[n.skill] ? 'NEW MOVE' : 'UPGRADE')) + tag, desc: d.desc, how: d.how }; }
+  if (n.role === 'emblem' || n.role === 'cap') {
+    const S_ = SUBS[n.sub], d = nodeDef(n.skill), other = Object.keys(SUBS).find(k => k !== n.sub && SUBS[k].cls === S_.cls);
+    return { name: d.n, kind: n.role === 'emblem' ? CLASSES[S_.cls].name + ' SUBCLASS  -  ' + S_.tag : S_.n + ' CAPSTONE',
+      desc: d.desc + (n.role === 'emblem' ? ' (pick ' + S_.n + ' or ' + SUBS[other].n + ': one per run. the rest of both strands stays open.)' : '') };
+  }
+  if (n.t === 'n') { const d = nodeDef(n.skill); return { name: d.n, kind: (n.sub ? SUBS[n.sub].n + ' - ' : '') + (ROLE_KIND[n.role] || (SKILLS[n.skill] ? 'NEW MOVE' : 'UPGRADE')) + tag, desc: d.desc, how: d.how }; }
   const k = webK(n), parts = Object.entries(n.fx).map(([key, v]) => fxLabel(key, v * k));
   return { name: parts.join('  '), kind: (ROLE_KIND[n.role] || 'SMALL') + (mine ? '  -  YOUR CLASS: +50%' : ''), desc: mine ? 'your own class: small nodes in this branch count 50% more for you.' : 'a step along the branch.' };
 }
@@ -8686,7 +8746,9 @@ const SKILL_GLYPH = { heart: 'heart', protein: 'bell', charge: 'bell', launch: '
                       hang: 'wing', parkour: 'wing', wallkick: 'wing', dfa: 'wing', cutter: 'wing',
                       skin: 'shield', dodge: 'arrow', dash: 'arrow', sprint: 'arrow', whistle: 'flame', weapons: 'sword', cardio: 'bolt',
                       lightfeet: 'arrow', slowdodge: 'clock', ghost: 'wing', afterimage: 'star', steady: 'shield', spiked: 'shield', ironguard: 'shield',
-                      ironbody: 'heart', titan: 'heart' };
+                      ironbody: 'heart', titan: 'heart',
+                      sub_zen: 'clock', cap_zen: 'clock', sub_acro: 'wing', cap_acro: 'wing', sub_endure: 'shield', cap_endure: 'shield',
+                      sub_sprint: 'arrow', cap_sprint: 'arrow', sub_mass: 'heart', cap_mass: 'heart', sub_power: 'bell', cap_power: 'bell' };
 const CLASS_GLYPH = { yoga: 'lotus', bb: 'barbell', cyc: 'wheel' };
 const ABS_GLYPH = { gigafist: 'fist', stylengine: 'star', tornado: 'wheel', vampire: 'heart', magnet: 'arrow', explode: 'flame',
                     wmaster: 'sword', ironskin: 'shield', djump: 'wing', bullet: 'clock', meteor: 'bolt', fengine: 'flame' };
@@ -8717,7 +8779,7 @@ function webPathFrom(seeds, target) {
       if (seen.has(nb)) continue;
       const n = WEBI[nb];
       const reqOk = !n.req || webHasSkill(n.req) || (() => { for (let c = id; c && !seeds.includes(c); c = prev[c]) if (WEBI[c].skill === n.req) return true; return seeds.some(sd => WEBI[sd].skill === n.req); })();   // (or what it needs comes earlier on the way)
-      if (!webVis(n) || (nb !== target.id && (n.t === 'k' || n.t === 'a' || webLocked(n) || !reqOk || n.role === 'style'))) continue;   // walk along the trunks, not through moves you can't take
+      if (!webVis(n) || (nb !== target.id && (n.t === 'k' || n.t === 'a' || webLocked(n) || !reqOk || n.role === 'style' || n.role === 'emblem' || n.role === 'cap'))) continue;   // walk along the trunks, not through moves you can't take
       seen.add(nb); prev[nb] = id;
       if (nb === target.id) { const path = []; let c = nb; while (c && !seeds.includes(c)) { path.unshift(c); c = prev[c]; } return path; }
       q.push(nb);
@@ -8815,11 +8877,13 @@ function glowSprite(col) {                                   // a soft round glo
 }
 const glow = (col, x, y, r, a) => { ctx.globalAlpha = a; ctx.drawImage(glowSprite(col), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; };
 const WEB_STARS = Array.from({ length: 110 }, (_, i) => ({ x: (i * 97.13) % 1, y: (i * 61.71 + i * i * 0.013) % 1, s: i % 7 === 0 ? 2 : 1, tw: i * 1.7, d: 0.15 + (i % 5) * 0.08 }));
-const nodeCol = n => n.t === 'k' ? '#ffd23f' : n.t === 'a' ? '#ff4fa3' : n.role === 'style' && STYLE_OF[n.skill] ? STYLES[STYLE_OF[n.skill]].col : (BR[n.br] || BR.core).col;
+const nodeCol = n => n.t === 'k' ? '#ffd23f' : n.t === 'a' ? '#ff4fa3' : n.role === 'style' && STYLE_OF[n.skill] ? STYLES[STYLE_OF[n.skill]].col : n.sub ? SUBS[n.sub].col : (BR[n.br] || BR.core).col;
 const lighten = (hex, k) => { const v = parseInt(hex.slice(1), 16), f = c => Math.round(c + (255 - c) * k); return '#' + [f(v >> 16), f((v >> 8) & 255), f(v & 255)].map(c => c.toString(16).padStart(2, '0')).join(''); };
 function nodeShape(n, x, y, r) {                             // circles for steps, diamonds for upgrades, hexes for moves, a star for keystones
   ctx.beginPath();
-  if (n.t === 'k') { for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, rr = i % 2 ? r * 0.62 : r * 1.12; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } }
+  if (n.role === 'emblem') { ctx.moveTo(x - r * 1.2, y - r * 1.1); ctx.lineTo(x + r * 1.2, y - r * 1.1); ctx.lineTo(x + r * 1.2, y + r * 0.2); ctx.lineTo(x, y + r * 1.4); ctx.lineTo(x - r * 1.2, y + r * 0.2); }   // a crest
+  else if (n.role === 'cap') { ctx.moveTo(x - r * 1.2, y + r); ctx.lineTo(x - r * 1.2, y - r * 0.4); ctx.lineTo(x - r * 0.6, y); ctx.lineTo(x, y - r * 1.2); ctx.lineTo(x + r * 0.6, y); ctx.lineTo(x + r * 1.2, y - r * 0.4); ctx.lineTo(x + r * 1.2, y + r); }   // a crown
+  else if (n.t === 'k') { for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, rr = i % 2 ? r * 0.62 : r * 1.12; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } }
   else if (n.t === 'n' && (n.role === 'dodge' || n.role === 'block' || n.role === 'iron')) { ctx.moveTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.2, y); ctx.lineTo(x, y + r * 1.2); ctx.lineTo(x - r * 1.2, y); }
   else if (n.t === 'n' || n.t === 'a') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; ctx.lineTo(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05); } }
   else ctx.arc(x, y, r, 0, 7);
@@ -8881,7 +8945,7 @@ function webDraw() {
     if (!webVis(n)) return;
     const [x, y] = webScr(c, n); if (x < V.x - 24 || x > V.x + V.w + 24 || y < V.y - 24 || y > V.y + V.h + 24) return;
     const got = webSet.has(n.id), ready = webReady(n), locked = webLocked(n), col = nodeCol(n), mine = BR_CLS[n.br] === CLS;
-    const r = (n.t === 's' ? 4 : n.t === 'n' || n.t === 'a' ? 7 : n.t === 'o' ? 11 : 9) * sc;
+    const r = (n.t === 's' ? 4 : n.role === 'emblem' || n.role === 'cap' ? 9 : n.t === 'n' || n.t === 'a' ? 7 : n.t === 'o' ? 11 : 9) * sc;
     const breathe = 0.5 + 0.5 * Math.sin(t * 0.12 + i);
     if (got) glow(col, x, y, r * 3.2, n.t === 's' ? 0.35 : 0.55);
     else if (ready && pendingPicks) glow(col, x, y, r * (2.6 + breathe), 0.25 + 0.25 * breathe);
@@ -8900,22 +8964,25 @@ function webDraw() {
     const g = nodeGlyph(n);
     if (g && (n.t !== 's' || z >= 0.7)) drawGlyph(g, x, y, n.t === 's' ? 1 : Math.max(1, Math.round(r / 4)), got ? '#14101f' : col);
     ctx.globalAlpha = 1;
-    if ((n.t === 'n' || n.t === 'k' || n.t === 'a' || n.t === 'o') && (z >= 0.75 || i === c.sel || n.t === 'o')) {
+    if ((n.t === 'n' || n.t === 'k' || n.t === 'a' || n.t === 'o') && n.role !== 'emblem' && (z >= 0.75 || i === c.sel || n.t === 'o')) {
       const info = webInfo(n); ctx.font = (n.t === 'k' || n.t === 'o' ? 'bold ' : '') + '6px monospace'; ctx.textAlign = 'center';
       ctx.fillStyle = got ? '#fff' : ready ? lighten(col, 0.5) : '#6e6590'; ctx.fillText(info.name, x, y + r + 8);
     }
+    if (n.role === 'emblem' && (z >= 0.5 || i === c.sel)) { const S_ = SUBS[n.sub];
+      ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = locked ? '#5a5070' : S_.col; ctx.fillText(S_.n, x, y - r - 12);
+      ctx.font = '5px monospace'; ctx.fillStyle = locked ? '#4a4060' : lighten(S_.col, 0.4); ctx.fillText(locked ? (SUBS[n.sub].cls !== CLS ? CLASSES[SUBS[n.sub].cls].name + ' ONLY' : 'NOT YOUR PATH') : S_.tag, x, y - r - 5); }
     if (n.t === 'o' && !got && pendingPicks) { ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.globalAlpha = 0.6 + 0.4 * breathe; ctx.fillText('START HERE', x, y - r - 8); ctx.globalAlpha = 1; }
   });
   // the branches name themselves: near the core, and big past the end of each trunk
   ['yoga', 'cyc', 'bb'].forEach(b => {
     const B = BR[b], mine = b === CLS, a = B.deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-    const ta = ({ yoga: -128, cyc: 66, bb: 186 })[b] * Math.PI / 180, dd = Math.max(42 * z, 34), x = cx0 + Math.cos(ta) * dd, y = cy0 + Math.sin(ta) * dd;   // in the free gap beside each branch's root
+    const ta = ({ yoga: -122, cyc: 2, bb: 118 })[b] * Math.PI / 180, dd = Math.max(42 * z, 34), x = cx0 + Math.cos(ta) * dd, y = cy0 + Math.sin(ta) * dd;   // in the free gap beside each branch's root
     drawGlyph(CLASS_GLYPH[b], x, y - 3, 1, B.col);
     ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = B.col; ctx.fillText(B.name, x, y + 8);
     const [tx, ty0] = webScr(c, { x: ca * 440, y: sa * 440 }), ty = ty0 + 16 + 6 * z;     // under the keystone at the tip
     ctx.globalAlpha = mine ? 0.95 : 0.55; ctx.font = 'bold ' + Math.round(Math.max(9, Math.min(15, 13 * z))) + 'px monospace'; ctx.fillStyle = B.col;
     ctx.fillText(B.name, tx, ty); ctx.font = 'bold 7px monospace'; ctx.fillStyle = lighten(B.col, 0.4);
-    ctx.fillText(B.theme + '  +  ' + B.side + (mine ? '   - YOUR CLASS' : ''), tx, ty + 10); ctx.globalAlpha = 1;
+    ctx.fillText(B.theme + '  or  ' + B.side + (mine ? (subOf() ? '   - YOU: ' + SUBS[subOf()].n : '   - YOUR CLASS: PICK ONE') : ''), tx, ty + 10); ctx.globalAlpha = 1;
   });
   // the burst when you learn something
   (c.fx || []).forEach(f => {
@@ -8934,7 +9001,8 @@ function webDraw() {
   ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = ngPlus ? '#ff4fa3' : '#d1c4e9'; ctx.fillText(ngPlus ? 'NG+ TREE' : 'SKILL TREE', 10, 20);
   ctx.font = 'bold 8px monospace'; ctx.fillStyle = pendingPicks ? '#ffd23f' : '#6b6388';
   ctx.fillText('LEVEL ' + level + '   ' + (pendingPicks ? pendingPicks + ' POINT' + (pendingPicks > 1 ? 'S' : '') + ' TO SPEND' : 'no points - keep fighting'), 100, 20);
-  if (styleOf()) { ctx.fillStyle = STYLES[styleOf()].col; ctx.fillText('STYLE: ' + STYLES[styleOf()].n, 300, 20); }
+  if (styleOf()) { ctx.fillStyle = STYLES[styleOf()].col; ctx.fillText('STYLE: ' + STYLES[styleOf()].n, 250, 20); }
+  if (subOf()) { ctx.fillStyle = SUBS[subOf()].col; ctx.fillText(SUBS[subOf()].n, 340, 20); }
   const d = treeDone();
   ctx.fillStyle = '#3a3150'; ctx.fillRect(d.x, d.y, d.w, d.h); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace';
   ctx.fillText(touch ? 'DONE' : 'DONE [' + btn('k') + ']', d.x + d.w / 2, d.y + 11);
@@ -8953,7 +9021,7 @@ function webDraw() {
   ctx.textAlign = 'right'; ctx.font = 'bold 7px monospace';
   ctx.fillStyle = got ? '#8bc34a' : ready && pendingPicks ? '#ffd23f' : '#6b6388';
   const wayTxt = way ? way.length + ' POINT' + (way.length > 1 ? 'S' : '') + ' AWAY' + (pendingPicks ? (touch ? ' - TAP AGAIN TO GO' : ' - [' + btn(' ') + '] TO GO') + (pendingPicks < way.length ? ' (' + pendingPicks + ' STEP' + (pendingPicks > 1 ? 'S' : '') + ' NOW)' : '') : '') : null;
-  ctx.fillText(got ? 'LEARNED' : webLocked(sel) ? 'NOT YOUR STYLE' : sel.req && !webHasSkill(sel.req) && ready ? 'NEEDS ' + nodeDef(sel.req).n
+  ctx.fillText(got ? 'LEARNED' : webLocked(sel) ? (sel.sub && (sel.role === 'emblem' || sel.role === 'cap') ? (SUBS[sel.sub].cls !== CLS ? CLASSES[SUBS[sel.sub].cls].name + ' ONLY' : 'YOU PICKED ' + SUBS[subOf()].n) : 'NOT YOUR STYLE') : sel.req && !webHasSkill(sel.req) && ready ? 'NEEDS ' + nodeDef(sel.req).n
     : !ready ? (wayTxt || 'OUT OF REACH') : pendingPicks ? (touch ? 'TAP AGAIN TO LEARN' : 'LEARN [' + btn(' ') + ']') : 'NO POINTS', LW - 14, y0 + 44);
   ctx.textAlign = 'left';
 }
@@ -11444,7 +11512,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202611281434', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202611282056', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (!/^\d{12}$/.test(BUILD) || Date.now() - buildAsked < 60000) return;
@@ -11806,6 +11874,7 @@ function boot() {
     die: () => { player.hp = 0; },
     setHP: n => { player.hp = n; return player.maxhp; },
     perkV: k => perk(k), maxHP: () => player.maxhp,
+    pas: id => { passives[id] = 1; }, sub: () => subOf(), setStam: v => { player.stam = v; },
     lowhp: () => [lowHPk(), !!tutorial, state, !!VIG],
     feats: () => ({ done: Object.keys(FEAT.done), st: FEAT.st, toasts: TOASTS.map(t => t.a), mods: MODS }),
     featGive: id => featDone(id),
