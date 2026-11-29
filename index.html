@@ -139,7 +139,8 @@ function lcFont(v) {
   Object.defineProperty(CanvasRenderingContext2D.prototype, 'font', { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, lcFont(v)); } }); }
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
-let DC = ctx;                                   // where fighters' bodies are painted: usually the screen
+let DC = ctx;
+let CLEAN_SHOT = false;                         // test hook: no HUD, for store art                                   // where fighters' bodies are painted: usually the screen
 ctx.imageSmoothingEnabled = false;
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -148,6 +149,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const sgn = v => v < 0 ? -1 : 1;
 
 /* ============================== SETTINGS (saved) ============================== */
+const DESKTOP = typeof window !== 'undefined' && !!window.LCDesk;      // the Steam / desktop build (an Electron window)
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function saveJSON(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
 const SET = Object.assign({ music: 7, sfx: 8, gore: true, shake: true, flash: true, diff: 1 }, loadJSON('lastclass.settings') || {});
@@ -3375,7 +3377,7 @@ function sigWave(p, x, y, r, dmg, dir0, word, col) {   // everyone else close by
 const SIG = { bb: 'olympia', yoga: 'lotus', cyc: 'tour' };
 Object.assign(FIN_MOVES, {
   // BODYBUILDER: lifts them overhead, two strict reps, jumps and powerbombs them; the floor shockwave floors the room
-  olympia: { hit: 62, name: 'MR. OLYMPIA', len: 88, sig: true, step(p, e, t, d) {
+  olympia: { hit: 62, name: 'PEAK PHYSIQUE', len: 88, sig: true, step(p, e, t, d) {
     if (t < 8) { p.finFr = 'grab'; holdVictim(p, e, lerpN(e.x - p.x, d * 12, 0.4), 0, 0, 'hurt'); return; }
     if (t < 24) { const k = ease((t - 8) / 16); p.finFr = k < 0.5 ? 'carry0' : 'carry1'; holdVictim(p, e, d * lerpN(12, 2, k), 8 + k * 32, d * k * Math.PI / 2, 'hurt'); return; }
     if (t < 40) {                                       // two reps, nice and strict
@@ -3389,7 +3391,7 @@ Object.assign(FIN_MOVES, {
     if (t < 62) { const k = (t - 52) / 10; p.finFr = 'slam'; p.finDy = 36 * (1 - k * k); holdVictim(p, e, d * 12, (40 + 36) * (1 - k * k), d * Math.PI, 'hurt'); speedT = 6; return; }
     if (t === 62) {
       p.finDy = 0; holdVictim(p, e, d * 12, 0, d * Math.PI, 'hurt');
-      finImpact(p, e, { name: 'MR. OLYMPIA', vx: d * 2, vz: 3, slam: true, quake: 4, shake: 22, crater: true, bossDmg: 80 });
+      finImpact(p, e, { name: 'PEAK PHYSIQUE', vx: d * 2, vz: 3, slam: true, quake: 4, shake: 22, crater: true, bossDmg: 80 });
       sigWave(p, p.x + d * 12, p.y, 140, 32, d, 'SHOCKWAVE');
     }
     p.finDy = 0; p.finFr = t < 70 ? 'slam' : t < 76 ? 'landR' : (t >> 3) % 2 ? 'taunt1' : 'taunt0';   // and a flex for the crowd
@@ -4015,7 +4017,7 @@ const ELITES = {
              near: [['jab', 'jab'], ['jab', 'jab', 'jab'], ['jab', 'hopback']],
              far: [['dashin', 'jab', 'jab'], ['dashin', 'jab']],
              tag: 'three jabs, no rest, no mercy' },
-  dinoX:   { base: 'dino', spr: 'dino_x', hue: 205, keep: [], label: 'CROSSFIT CROC',
+  dinoX:   { base: 'dino', spr: 'dino_x', hue: 205, keep: [], label: 'KETTLEBELL CROC',
              hp: 72, speed: 0.62, poise: 8, score: 450, windK: 0.82, dmgK: 1.2,
              near: [['bite', 'bite'], ['bite', 'sweep'], ['sweep', 'bite']],
              far: [['charge'], ['charge', 'bite']],
@@ -7660,7 +7662,7 @@ let titleSel = 0, titlePage = null;        // titlePage: null = the main list, o
 function titleItems() {
   if (titlePage) return ['SLOT 1', 'SLOT 2', 'SLOT 3', 'BACK'];
   return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME'], anySave() ? ['LOAD GAME'] : [], loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : [],
-                                                ['ENDLESS', 'TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES']);
+                                                ['ENDLESS', 'TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'].concat(DESKTOP ? ['QUIT'] : []));
 }
 function startNewIn(i) {
   curSlot = i; putSlot(i, null);
@@ -7689,9 +7691,10 @@ function titleChoose(it) {
   else if (it === 'SETTINGS') openMenu('settings', 'title');
   else if (it === 'CONTROLS') openMenu('controls', 'title');
   else if (it === 'CHALLENGES') openMenu('feats', 'title');
+  else if (it === 'QUIT' && DESKTOP) window.LCDesk.quit();
 }
 function updateTitle() {
-  if (SPLASH.t > 0) {                                  // 'a game by Martinius' first; any key or tap skips it
+  if (SPLASH.t > 0) {                                  // 'a game by NutG' first; any key or tap skips it
     SPLASH.t--; if (tapGo || startPressed()) SPLASH.t = Math.min(SPLASH.t, 12);
     tapGo = false; clearEdges(); menuQ.length = 0; titleIn = 0; return;
   }
@@ -7744,7 +7747,8 @@ function setAdjust(it, d) {
     SET.diff = d ? clamp(SET.diff + d, 0, 2) : (SET.diff + 1) % 3;
   }
   else if (it === 'FULLSCREEN') {
-    try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) {}
+    if (DESKTOP) window.LCDesk.toggleFullscreen();
+    else try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) {}
   }
   saveSet();
 }
@@ -7810,7 +7814,7 @@ function drawMenu() {
     else if (it === 'PAD POSITION') val = SET.padPos === 'low' ? 'LOW' : SET.padPos === 'mid' ? 'MIDDLE' : 'FLOATING';
     else if (it === 'PAD SIZE') val = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' }[SET.padSize || 'm'];
     else if (it === 'DIFFICULTY') val = '< ' + DIFF().n + ' >';
-    else if (it === 'FULLSCREEN') val = on(!!document.fullscreenElement);
+    else if (it === 'FULLSCREEN') val = on(DESKTOP ? window.LCDesk.isFullscreen() : !!document.fullscreenElement);
     else if (it === 'CONTROLS') val = '>';
     ctx.fillStyle = sel ? '#1b1630' : '#ffd23f'; if (val) ctx.fillText(val, r.x + r.w - 8, r.y + 10);
     ctx.restore();
@@ -9639,7 +9643,7 @@ const SCENES = {
       { throw: 'b', at: 'you', item: 'bottle' },
       { say: 'b', s: 'refill my water. it is literally your job.' },
       { say: 'you', s: 'i am... not... a waiter.', anger: 2 },
-      { say: 's1', s: 'ugh, this is SO boring. can we just do zumba instead?' },
+      { say: 's1', s: 'ugh, this is SO boring. can we just do aerobics instead?' },
       { fx: 'flash' }, { sfx: 'click' }, { sfx: 'laugh' },
       { say: 's2', s: "LOL he's SWEATING. that's going in my story." },
       { say: 'd', s: "i want a refund. i haven't paid yet, but i still want one." },
@@ -10195,8 +10199,8 @@ function drawWake() {
 
 const CREDITS = [
   ['LAST CLASS', 0], ['', 0],
-  ['a game by', 2], ['MARTINIUS', 1], ['', 0],
-  ['characters drawn by Martinius', 2],
+  ['a game by', 2], ['NutG', 1], ['', 0],
+  ['characters drawn by NutG', 2],
   ['THE INSTRUCTOR', 3], ['SPIN FANATIC', 3], ['LIZARD IN LYCRA', 3], ['SQUAT QUEEN', 3], ['THE 6AM REGULAR', 3],
   ['DIRTY BULKER', 3], ['LEGDAY PETE', 3], ['JAMAL THE BULLY', 3], ['CREEPY CLARK', 3], ["THE WIFE'S YOGA INSTRUCTOR", 3], ['', 0],
   ['the wife', 2], ['drawn by Claude', 3], ['', 0],
@@ -11056,9 +11060,9 @@ function render() {
       ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH);
     }
     drawAtmosFront();
-    if (state !== 'scene') { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); }
-    if (worldEv) drawWorldEvent();
-    if (banner && state !== 'over' && state !== 'win') drawBanner();
+    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); }
+    if (worldEv && !CLEAN_SHOT) drawWorldEvent();
+    if (banner && state !== 'over' && state !== 'win' && !CLEAN_SHOT) drawBanner();
   }
   if (state === 'clear' && clear) drawClear();
   if (state === 'stage') drawStageCard();
@@ -11358,6 +11362,7 @@ const MODS_DEF = [
 ];
 let FEAT = Object.assign({ done: {}, st: {}, items: [], won: [] }, loadJSON('lastclass.feats', {}) || {});
 let MODS = loadJSON('lastclass.mods', {}) || {};
+if (typeof window !== 'undefined' && window.LCSteam) Object.keys(FEAT.done).forEach(id => window.LCSteam.unlock(id));   // anything earned before Steam knew about it
 const featHas = id => !!FEAT.done[id];
 const modOn = id => !!MODS[id] && featHas((MODS_DEF.find(m => m.id === id) || {}).feat);
 const featLive = () => !tutorial;
@@ -11365,6 +11370,7 @@ const FT = { run: { parryRow: 0, furyKo: 0, stageStart: 0 } };
 const TOASTS = [];
 function featDone(id) {
   if (FEAT.done[id] || !featLive()) return;
+  if (window.LCSteam) window.LCSteam.unlock(id);          // the matching Steam achievement
   const f = FEATS.find(q => q.id === id); if (!f) return;
   FEAT.done[id] = Date.now(); saveJSON('lastclass.feats', FEAT);
   const rw = f.item ? 'UNLOCKED: ' + ITEMS[f.item].name + ' can now drop' : f.mod ? 'UNLOCKED: ' + MODS_DEF.find(m => m.id === f.mod).n + ' (title: CHALLENGES)' : '';
@@ -11492,7 +11498,7 @@ function drawSplash() {
   ctx.fillStyle = `rgba(10,7,18,${a})`; ctx.fillRect(0, 0, LW, LH);
   ctx.save(); ctx.globalAlpha = a * Math.min(1, t / 16); ctx.textAlign = 'center';
   ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#7a7096'; ctx.fillText('A GAME BY', LW / 2, 116);
-  bigText('MARTINIUS', LW / 2, 146, 30, '#ffd23f', { grad: '#fff6c8' });
+  bigText('NutG', LW / 2, 146, 30, '#ffd23f', { grad: '#fff6c8' });
   ctx.fillStyle = '#ff6b35'; const w = Math.min(120, t * 4); ctx.fillRect(LW / 2 - w / 2, 154, w, 2);
   ctx.restore(); ctx.textAlign = 'left';
 }
@@ -11693,7 +11699,7 @@ function drawBanner() {
   ctx.globalAlpha = 1; ctx.textAlign = 'left';
 }
 
-/* the title: a background (Martinius's picture once it's in, the gym until then), the name
+/* the title: a background (NutG's picture once it's in, the gym until then), the name
    top left, and a plain list under it. Everything else lives in CONTROLS. */
 const TITLE_BG = (() => { const im = new Image(); im.onload = () => { im.ok = true; }; if (typeof TITLE_ART !== 'undefined') im.src = TITLE_ART; return im; })();
 function slotLine(cp) {
@@ -11704,9 +11710,10 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202611282250', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202611292329', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
+  if (DESKTOP) return;                                   // Steam updates the desktop build itself
   if (!/^\d{12}$/.test(BUILD) || Date.now() - buildAsked < 60000) return;
   buildAsked = Date.now();
   try {
@@ -12070,6 +12077,8 @@ function boot() {
     lowhp: () => [lowHPk(), !!tutorial, state, !!VIG],
     feats: () => ({ done: Object.keys(FEAT.done), st: FEAT.st, toasts: TOASTS.map(t => t.a), mods: MODS }),
     featGive: id => featDone(id),
+    titleItems: () => titleItems(),
+    clean: v => { CLEAN_SHOT = !!v; },
     modSet: (id, v) => { MODS[id] = v; },
     toTitle: () => { if (paused) togglePause(); endlessMode = false; tutorial = null; state = 'title'; stateT = 30; titleSel = 0; },
     logEv: k => logEv(k),
