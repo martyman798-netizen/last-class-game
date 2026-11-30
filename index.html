@@ -4742,8 +4742,9 @@ function saveBest() {
 /* -------- class select ------- */
 let selIdx = 1;
 const cardRect = i => ({ x: 14 + i * 154, y: 32, w: 144, h: 220 });
-function moveSel(d) { selIdx = (selIdx + CLASS_KEYS.length + d) % CLASS_KEYS.length; A.tele(); stateT = 20; }
+function moveSel(d) { selIdx = (selIdx + CLASS_KEYS.length + d) % CLASS_KEYS.length; A.tele(); stateT = 20; if (eve && eve.mirror) eve.swap = 12; }
 function chooseClass() {
+  if (eve && eve.mirror) { eveChose(); return; }        // picked at the mirror: the morning goes on
   CLS = CLASS_KEYS[selIdx];
   A.rank(); resetGame(); if (!scene && !eve) { state = 'play'; stateT = 0; }
 }
@@ -4764,6 +4765,11 @@ function updateSelect() {
   clearEdges();
 }
 function selectTap(x, y) {
+  if (eve && eve.mirror) {                             // at the mirror: the outfit tabs, or the card to go
+    for (let i = 0; i < 3; i++) { const r = mirTab(i); if (x >= r.x && x <= r.x + r.w && y >= r.y - 4 && y <= r.y + r.h + 4) { if (selIdx === i) chooseClass(); else { selIdx = i; A.tele(); eve.swap = 12; } return; } }
+    const r = mirCard(); if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) chooseClass();
+    return;
+  }
   for (let i = 0; i < 3; i++) {
     const r = cardRect(i);
     if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { if (selIdx === i) chooseClass(); else { selIdx = i; A.tele(); } return; }
@@ -7777,6 +7783,7 @@ function startNewIn(i) {
   curSlot = i; putSlot(i, null);
   ngPlus = titlePage.ng; titlePage = null; titleSel = 0;
   tutorial = null; endlessMode = false; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); eveDone = false;
+  if (!ngPlus && storyOn()) startEve(() => { resetGame(); if (!scene) { state = 'play'; stateT = 0; } });
 }
 function titleChoose(it) {
   A.init(); A.resume(); A.rank();
@@ -10168,7 +10175,6 @@ function sceneCamera() {                                     // called inside re
 /* a story scene at the start of a round: hold the wave, play it, then the cast fights or leaves */
 function playStory(id) {
   const def = SCENES[id]; if (!def) return;
-  if (id === 'gym' && !ngPlus && !eveDone && round === 0) { startEve(() => playStory('gym')); return; }   // the night before comes first
   const q = spawnQ; spawnQ = [];
   enemies = enemies.filter(e => e.dead && e.t.boss);
   startScene(def, sc => {
@@ -10312,59 +10318,87 @@ function drawWake() {
   ctx.textAlign = 'left';
 }
 
-/* ======================= THE NIGHT BEFORE =======================
-   The opening, before the very first class: their bedroom, late, the bedside lamp on. He packs his
-   gym bag for the fortieth time; she's in bed. Nerves, a pep talk, the lucky whistle into the bag.
-   Lamp off. The clock runs through the night, dawn comes up, 07:00, the alarm - and he's up, bag on
-   his shoulder, out of the door. A title card, and then the gym. (The same room the game ends in.) */
+/* ======================= THE NIGHT BEFORE, AND THE MORNING =======================
+   The opening, before the very first class. Their bedroom, late, the bedside lamp on: he packs his gym
+   bag for the fortieth time, she's in bed. Nerves, a pep talk, the lucky whistle into the bag. Lamp off.
+   The clock runs through the night, dawn comes up, 07:00, the alarm - he's up. Wardrobe, then the
+   mirror: that's where you pick who's teaching today (the class select, his reflection in each outfit).
+   Bag on the shoulder, out of the door, the walk down the street to the gym - and in.
+   (The same bedroom the game ends in.) */
 let eve = null;
-const EVE_END = 1680;
 let eveDone = false;                                    // once per run
-function startEve(after) { eve = { t: 0, after }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
+const EVE_MIRROR = 1680, EVE_POST = 2000, EVE_WALK = 2250, EVE_WALK_LEN = 520, EVE_END = EVE_WALK + EVE_WALK_LEN;
+const EVE_BX = 150, EVE_BT = 214, EVE_BAG = 336, EVE_DOOR = 356, EVE_MIR = 290, EVE_WARD = 331;
+function startEve(after) { eve = { t: 0, after, mirror: false, swap: 0 }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
 function endEve() { const go = eve && eve.after; eve = null; eveDone = true; M.stop(); if (go) go(); }
+function eveSheet(t) {                                  // night clothes until the wardrobe; after that, today's outfit
+  if (t < 1600) return 'instructor';
+  return eve && eve.mirror ? CLASSES[CLASS_KEYS[selIdx]].sheet : C().sheet;
+}
+function eveMirror() {                                  // the class select, in front of the mirror
+  eve.t = EVE_MIRROR; eve.mirror = true; state = 'select'; stateT = 0; selIdx = Math.max(0, CLASS_KEYS.indexOf(CLS));
+  clearEdges(); eat(['space', 'enter', 'j', 'k']); menuQ.length = 0;
+}
+function eveChose() {                                   // picked: back to the scene, dressed
+  CLS = CLASS_KEYS[selIdx]; eve.mirror = false; eve.t = EVE_POST; state = 'eve'; stateT = 0; A.rank();
+}
 function eveClock(t) {                                  // what the bedside clock says
   if (t < 1000) return '22:' + String(41 + Math.min(18, Math.floor(t / 60))).padStart(2, '0');
   if (t < 1150) { const m = Math.floor(clamp((t - 1000) / 150, 0, 1) * (8 * 60 + 18)); const h = (23 + Math.floor(m / 60)) % 24; return String(h).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
-  return t < 1210 ? '06:59' : '07:00';
+  if (t < 1210) return '06:59';
+  return t < 1500 ? '07:00' : t < EVE_POST ? '07:0' + Math.min(9, 1 + ((t - 1500) / 60 | 0)) : '07:12';
 }
 function updateEve() {
   const e = eve; e.t++;
-  const t = e.t, click = () => A.tone(1300, 700, 0.03, 'square', 0.08);
+  const t = e.t, click = () => A.tone(1300, 700, 0.03, 'square', 0.08), step = () => A.tone(160, 110, 0.08, 'triangle', 0.1);
   if (t === 40) M.play('dream');
   if (t === 640) { A.tone(2400, 3200, 0.2, 'sine', 0.1); }                          // the whistle: ting
   if (t === 790) { click(); M.stop(); }                                             // lamp off
   if (t >= 1210 && t < 1290 && t % 20 === 0) { A.tone(1900, 1900, 0.08, 'square', 0.12); A.tone(1900, 1900, 0.08, 'square', 0.12, 0.1); }
   if (t === 1292) { A.tone(300, 900, 0.15, 'triangle', 0.15); shake = 4; }
   if (t === 1300) M.play('title');
-  if (t === 1462) A.tone(500, 260, 0.05, 'square', 0.08);                           // the bag, off the floor
-  if (t === 1528 || t === 1600) A.tone(160, 110, 0.08, 'triangle', 0.1);           // the door
+  if (t === 1536) step();                                                           // the wardrobe doors
+  if (t === 1566 || t === 1578 || t === 1590) A.tone(700 + (t % 7) * 40, 300, 0.06, 'sawtooth', 0.04);   // getting dressed: rustle
+  if (t === EVE_MIRROR) { eveMirror(); return; }
+  if (t === 2128) A.tone(500, 260, 0.05, 'square', 0.08);                           // the bag, off the floor
+  if (t === 2160 || t === 2226) step();                                             // the door
+  if (t === EVE_WALK + 10) M.play('gym');
+  if (t === EVE_WALK + 470) step();                                                 // the gym door
   const skip = t > 90 && startPressed();
   clearEdges(); eat(['space', 'enter', 'j', 'k']);
-  if (t > EVE_END || skip) endEve();
+  if (skip && t < EVE_MIRROR) { eveMirror(); return; }                              // skip the night: straight to the mirror
+  if (t > EVE_END || (skip && t > EVE_POST + 20)) endEve();
 }
 function drawEve() {
   const w = eve, t = w.t;
-  const BX = 150, BT = 214, BAGX = 294, DOORX = 356;
+  if (t >= EVE_WALK) { drawEveWalk(t - EVE_WALK); return; }
+  const BX = EVE_BX, BT = EVE_BT, BAGX = EVE_BAG, DOORX = EVE_DOOR, MIRX = EVE_MIR;
+  const sheet = eveSheet(t), mirror = w.mirror;
+  if (w.swap > 0) w.swap--;
   // where he is and what he's doing, beat by beat
-  const lampOn = t < 790, dark = t >= 790 && t < 1150;
+  const lampOn = t < 790;
   const inBed = t >= 805 && t < 1400, sat = t >= 1292 && t < 1400;
-  const bagGone = t >= 1462;
-  let hx = BAGX - 14, hf = -1, hfr = 'idle0', walking = false, hop = 0, gone = false;
-  if (t < 600) { hx = BAGX - 14; hf = 1; hfr = (t > 130 && t < 250) ? 'frontIdle' : 'idle0'; }                 // at the bag, packing
-  else if (t < 680) { hx = BAGX - 14; hf = 1; hfr = 'idle0'; }                                                // the whistle goes in
+  const bagGone = t >= 2128;
+  let hx = BAGX - 14, hf = 1, hfr = 'idle0', walking = false, hop = 0, gone = false;
+  if (t < 680) { hfr = (t > 130 && t < 250) ? 'frontIdle' : 'idle0'; }                                         // at the bag, packing
   else if (t < 780) { const k = (t - 680) / 100; hx = BAGX - 14 + (BX + 66 - (BAGX - 14)) * k; hf = -1; walking = true; }   // over to the bed
   else if (t < 805) { hx = BX + 66; hf = -1; }
-  else if (t >= 1400) {                                                                                        // up and out
-    const u = t - 1400;
-    if (u < 24) { hx = BX + 60; hf = 1; hop = Math.sin(u / 24 * Math.PI) * 6; hfr = 'idle0'; }
-    else if (u < 62) { hx = BX + 60 + (BAGX - 6 - BX - 60) * (u - 24) / 38; hf = 1; walking = true; }
-    else if (u < 76) { hx = BAGX - 6; hf = 1; }
-    else { hx = BAGX - 6 + (u - 76) * 1.05; hf = 1; walking = true; if (hx > DOORX + 22) gone = true; }
+  else if (t >= 1400 && t < 1424) { hx = BX + 60; hop = Math.sin((t - 1400) / 24 * Math.PI) * 6; }               // up!
+  else if (t >= 1424 && t < 1530) { hx = BX + 60 + (EVE_WARD - BX - 60) * (t - 1424) / 106; walking = true; }    // to the wardrobe
+  else if (t >= 1530 && t < 1640) { hx = EVE_WARD; hfr = 'backIdle'; }                                           // what to wear
+  else if (t >= 1640 && t < EVE_POST) { const k = clamp((t - 1640) / 40, 0, 1); hx = EVE_WARD + (MIRX - 13 - EVE_WARD) * k; hf = -1; walking = k < 1; if (k >= 1) hfr = 'backIdle'; }
+  else if (t >= EVE_POST) {
+    const u = t - EVE_POST;
+    if (u < 70) { hx = MIRX - 13; hfr = 'backIdle'; }                                                             // one more look
+    else if (u < 120) { hx = MIRX - 13 + (BAGX - 6 - MIRX + 13) * (u - 70) / 50; walking = true; }                 // to the bag
+    else if (u < 140) { hx = BAGX - 6; }
+    else { hx = BAGX - 6 + (u - 140) * 1.05; walking = true; if (hx > DOORX + 22) gone = true; }                 // out
   }
-  if (walking) hfr = 'walk' + ((t >> 3) % 4);
-  // the camera: wide on the room, in on the two of them talking, in on the bed for the night, out for the exit
-  const tgt = t < 120 ? [1.9, 250, 196] : t < 600 ? [2.5, 236, 200] : t < 805 ? [2.3, 228, 200]
-            : t < 1290 ? [3.0, 186, 206] : t < 1400 ? [3.3, 182, 206] : [2.2, 292, 198];
+  if (walking) hfr = 'walk' + ((t / 5 | 0) % 6);
+  // the camera: wide on the room, in on the two of them, in on the bed for the night, over to the wardrobe and the mirror
+  const tgt = t < 120 ? [1.9, 250, 196] : t < 680 ? [2.4, 252, 200] : t < 805 ? [2.3, 228, 200]
+            : t < 1290 ? [3.0, 186, 206] : t < 1400 ? [3.3, 182, 206] : t < 1530 ? [2.4, 262, 198]
+            : t < 1640 ? [2.9, 312, 198] : mirror || t < EVE_POST + 70 ? [3.2, 318, 192] : [2.4, 330, 198];
   if (!w.cam) w.cam = tgt.slice();
   for (let i = 0; i < 3; i++) w.cam[i] += (tgt[i] - w.cam[i]) * 0.035;
   const [ck, cx, cy] = w.cam, toScr = (x, y) => [(x - cx) * ck + LW / 2, (y - cy) * ck + LH / 2];
@@ -10387,11 +10421,33 @@ function drawEve() {
   ctx.fillStyle = '#ffd23f'; [[237, 180], [243, 175], [243, 181], [255, 173], [256, 179], [261, 178]].forEach(([x, y], i) => { if ((i + (t >> 6)) % 3) ctx.fillRect(x, y, 1, 1); });
   if (dawn < 0.4) { ctx.fillStyle = '#fff6c8'; ctx.fillRect(259, 162, 2, 2); }                    // the moon
   R(248, 158, 2, 30, '#3a3360'); R(234, 172, 30, 1, '#3a3360'); R(230, 190, 38, 2, '#4a4270');
-  // wardrobe, and the bedroom door beside it
-  R(318, 166, 26, 46, '#4e3b2e'); R(330, 168, 1, 42, '#3e2e24'); R(327, 186, 2, 4, '#8d6e63'); R(332, 186, 2, 4, '#8d6e63'); R(316, 164, 30, 3, '#5d4a3a');
-  const doorOpen = t >= 1528 && t < 1600;
+  // the full-length mirror on the wall
+  R(MIRX - 14, 154, 28, 58, '#6d4c41'); R(MIRX - 13, 155, 26, 56, '#8d6e63');
+  const gx = MIRX - 11, gy = 157, gw = 22, gh = 52;
+  { const g = ctx.createLinearGradient(gx, gy, gx + gw, gy + gh); g.addColorStop(0, dawn > 0.5 ? '#8fa6c8' : '#4a5677'); g.addColorStop(1, dawn > 0.5 ? '#56688f' : '#2c3350');
+    ctx.fillStyle = g; ctx.fillRect(gx, gy, gw, gh); }
+  // his reflection (only once he's standing at it): the front of him, in today's outfit
+  const atMirror = mirror || (t >= 1672 && t < EVE_POST + 70);
+  if (atMirror) {
+    ctx.save(); ctx.beginPath(); ctx.rect(gx, gy, gw, gh); ctx.clip();
+    ctx.globalAlpha = 0.85;
+    const bob = mirror ? Math.round(Math.sin(stateT / 14)) : 0;
+    drawCharFrame(sheet, 'frontIdle', MIRX + 4, 214 + bob, 1, null, 0, null);
+    ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(170,205,255,.16)'; ctx.fillRect(gx, gy, gw, gh);
+    ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(gx + 3, gy + 2, 2, 20); ctx.fillRect(gx + 7, gy + 2, 1, 12);   // the shine
+  // wardrobe (doors open while he picks), and the bedroom door
+  const wardOpen = t >= 1536 && t < 1650;
+  R(318, 166, 26, 46, '#4e3b2e'); R(316, 164, 30, 3, '#5d4a3a');
+  if (wardOpen) {
+    R(319, 167, 24, 44, '#1d1612'); R(320, 170, 22, 1, '#8d6e63');
+    ['#ce93d8', '#e53935', '#1e88e5', '#9e9e9e'].forEach((c, i) => { R(321 + i * 5, 171, 4, 14, c); R(322 + i * 5, 170, 2, 1, '#bdbdbd'); });
+    R(310, 167, 9, 44, '#5d4a3a'); R(343, 167, 9, 44, '#5d4a3a');
+  } else { R(330, 168, 1, 42, '#3e2e24'); R(327, 186, 2, 4, '#8d6e63'); R(332, 186, 2, 4, '#8d6e63'); }
+  const doorOpen = t >= 2160 && t < 2226;
   R(DOORX - 2, 164, 24, 48, '#3a3360');
-  if (doorOpen) { R(DOORX, 166, 20, 46, '#0b0a16'); R(DOORX, 166, 4, 46, '#6d4c41'); }
+  if (doorOpen) { R(DOORX, 166, 20, 46, '#ffe9c4'); ctx.globalAlpha = 0.5; R(DOORX, 166, 20, 46, '#ffcc80'); ctx.globalAlpha = 1; R(DOORX, 166, 4, 46, '#6d4c41'); }
   else { R(DOORX, 166, 20, 46, '#5d4037'); R(DOORX + 2, 168, 16, 18, '#6d4c41'); R(DOORX + 2, 190, 16, 18, '#6d4c41'); R(DOORX + 16, 189, 2, 2, '#ffd23f'); }
   // nightstand, lamp and clock
   R(132, 216, 14, 12, '#4e3b2e'); R(133, 221, 12, 1, '#3e2e24'); R(138, 218, 2, 1, '#8d6e63');
@@ -10405,11 +10461,11 @@ function drawEve() {
   // her, and him when he's in bed: heads on the pillows (a sprite on its side, clipped to above the duvet)
   ctx.save(); ctx.beginPath(); ctx.rect(BX + 2, BT - 30, 22, 30); ctx.clip();
   drawCharFrame('wife', 'idle0', BX + 29, BT + 21, 1, null, -Math.PI / 2, null);
-  if (inBed && !sat) drawCharFrame(playerSheet(), 'idle0', BX + 33, BT + 22, 1, null, -Math.PI / 2, null);
+  if (inBed && !sat) drawCharFrame(sheet, 'idle0', BX + 33, BT + 22, 1, null, -Math.PI / 2, null);
   ctx.restore();
   const dy = sat ? BT - 3 : BT - 6;
-  if (sat) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, LW, dy + 1); ctx.clip(); drawCharFrame(playerSheet(), 'frontIdle', BX + 22, BT + 20, 1, null, 0, null); ctx.restore(); }
-  const DX = sat ? BX + 17 : inBed ? BX + 21 : BX + 15;                  // her half of the duvet when he's still up
+  if (sat) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, LW, dy + 1); ctx.clip(); drawCharFrame(sheet, 'frontIdle', BX + 22, BT + 20, 1, null, 0, null); ctx.restore(); }
+  const DX = sat ? BX + 17 : inBed ? BX + 21 : BX + 15;                  // her half of the duvet when he's up
   R(DX, dy, BX + 55 - DX, BT + 6 - dy, '#5c6bc0'); R(DX, dy, BX + 55 - DX, 2, '#7986cb');
   ctx.fillStyle = '#3f51b5'; for (let x = DX + 4; x < BX + 52; x += 9) ctx.fillRect(x, dy + 3, 4, 1);
   R(BX + 53, dy + 1, 3, BT + 8 - dy, '#4e5bb0');
@@ -10419,11 +10475,15 @@ function drawEve() {
   if (t > 640 && t < 680) { ctx.fillStyle = '#fff'; const g = (t % 30) / 6; ctx.fillRect(BAGX + 12, 216 - g, 1, 1 + g * 2); ctx.fillRect(BAGX + 11 - g, 218, 1 + g * 2, 1); }
   // him, on his feet
   if (!inBed && !gone) {
-    if (doorOpen && hx > DOORX + 2) { ctx.save(); ctx.beginPath(); ctx.rect(-300, -200, DOORX + 20 + 300, 600); ctx.clip(); }
-    drawCharFrame(playerSheet(), hfr, hx, 227 - hop, hf, null, 0, null);
+    const clipDoor = doorOpen && hx > DOORX + 2;
+    if (clipDoor) { ctx.save(); ctx.beginPath(); ctx.rect(-300, -200, DOORX + 20 + 300, 600); ctx.clip(); }
+    drawCharFrame(sheet, hfr, hx, 227 - hop, hf, null, 0, null);
     if (bagGone) { R(hx - 7 * hf - 4, 205 - hop, 9, 6, '#263238'); R(hx - 7 * hf - 2, 203 - hop, 5, 2, '#37474f'); }   // the bag on his shoulder
-    if (doorOpen && hx > DOORX + 2) ctx.restore();
+    if (clipDoor) ctx.restore();
   }
+  // a new outfit: a little sparkle on him and in the mirror
+  if (w.swap > 0) { ctx.fillStyle = '#fff6c8'; const g = w.swap / 3;
+    [[MIRX - 2, 196], [MIRX + 3, 180], [MIRX + 9, 202], [MIRX - 8, 188]].forEach(([x, y], i) => { const s = Math.max(0, g - i); ctx.fillRect(x - s, y, 1 + s * 2, 1); ctx.fillRect(x, y - s, 1, 1 + s * 2); }); }
   // zzz
   if (inBed && !sat && t > 860 && t < 1200) { ctx.font = 'bold 5px monospace'; ctx.fillStyle = '#9fa8da'; ctx.textAlign = 'left';
     for (let i = 0; i < 3; i++) { const k = ((t + i * 40) % 120) / 120; ctx.globalAlpha = 1 - k; ctx.fillText('z', BX + 18 + k * 10 + i * 2, BT - 6 - k * 16); } ctx.globalAlpha = 1; }
@@ -10438,6 +10498,7 @@ function drawEve() {
     ctx.fillStyle = 'rgba(4,4,18,' + k.toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH);
     if (t >= 790 && t < 806) { ctx.fillStyle = 'rgba(0,0,0,' + (0.9 * (1 - Math.abs(t - 798) / 8)).toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH); }   // the click to black
   }
+  if (t >= 1556 && t < 1604) { ctx.fillStyle = 'rgba(0,0,0,' + (0.75 * Math.sin((t - 1556) / 48 * Math.PI)).toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH); }   // getting dressed: a quick cut
   // the clock face, crisp at screen size
   { const [sx, sy] = toScr(136, 213), time = eveClock(t), ff = t >= 1000 && t < 1150;
     ctx.font = 'bold ' + Math.max(6, Math.round(ck * 3)) + 'px monospace'; ctx.textAlign = 'center';
@@ -10446,32 +10507,107 @@ function drawEve() {
     if (alarm && (t >> 3) % 2) { ctx.fillStyle = '#ff3b3b'; ctx.font = 'bold 8px monospace'; ctx.fillText('BEEP BEEP', sx, sy - ck * 4); } }
   if (t >= 1292 && t < 1312) { const [sx, sy] = toScr(BX + 22, BT - 30); ctx.font = 'bold 14px monospace'; ctx.fillStyle = '#ffd23f'; ctx.textAlign = 'center'; ctx.fillText('!!', sx, sy); }
   // what's said
-  const HEAD = [hx, 186 - hop], HER = [BX + 10, BT - 12];
-  const B = (from, to, txt, at, col) => { if (t >= from && t < to) { const [sx, sy] = toScr(at[0], at[1]); wakeBubble(txt, sx, clamp(sy, 22, LH - 10), col, t - from); } };
-  B(70, 200, '(tomorrow. my very first class.)', HEAD, '#ffd23f');
-  B(200, 320, 'what if they don\'t like me?', HEAD, '#ffb74d');
-  B(330, 440, "they're going to LOVE you.", HER, '#ff80ab');
-  B(440, 560, "now come to bed. it's late, coach.", HER, '#ff80ab');
-  B(565, 680, '(...the lucky whistle. just in case.)', HEAD, '#ffd23f');
-  B(820, 920, 'night, love.', [BX + 22, BT - 14], '#ffb74d');
-  B(925, 1000, 'night.', HER, '#ff80ab');
-  B(1312, 1400, "IT'S TODAY!", [BX + 22, BT - 32], '#ffb74d');
-  B(1405, 1500, 'mmh... knock \'em dead, love.', HER, '#ff80ab');
-  B(1500, 1545, '(smile. be positive.)', [hx, 186], '#ffd23f');
-  // the title card: out to black, then the morning
-  if (t > EVE_END - 140) {
-    const k = clamp((t - (EVE_END - 140)) / 30, 0, 1);
-    ctx.fillStyle = '#000'; ctx.globalAlpha = k; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1;
-    if (t > EVE_END - 110) {
-      const a = clamp((t - (EVE_END - 110)) / 20, 0, 1) * clamp((EVE_END - t) / 20, 0, 1);
-      ctx.globalAlpha = a; ctx.textAlign = 'center';
-      bigText('DAY ONE', LW / 2, LH / 2 + 4, 30, '#ffd23f', { grad: '#fff6c8', shadow: '#6b4a00' });
-      ctx.font = '7px monospace'; ctx.fillStyle = '#9fa8da'; ctx.fillText('07:58  -  the gym', LW / 2, LH / 2 + 22);
-      ctx.globalAlpha = 1;
-    }
+  if (!mirror) {
+    const HEAD = [hx, 186 - hop], HER = [BX + 10, BT - 12];
+    const B = (from, to, txt, at, col) => { if (t >= from && t < to) { const [sx, sy] = toScr(at[0], at[1]); wakeBubble(txt, sx, clamp(sy, 22, LH - 10), col, t - from); } };
+    B(70, 200, '(tomorrow. my very first class.)', HEAD, '#ffd23f');
+    B(200, 320, 'what if they don\'t like me?', HEAD, '#ffb74d');
+    B(330, 440, "they're going to LOVE you.", HER, '#ff80ab');
+    B(440, 560, "now come to bed. it's late, coach.", HER, '#ff80ab');
+    B(565, 680, '(...the lucky whistle. just in case.)', HEAD, '#ffd23f');
+    B(820, 920, 'night, love.', [BX + 22, BT - 14], '#ffb74d');
+    B(925, 1000, 'night.', HER, '#ff80ab');
+    B(1312, 1400, "IT'S TODAY!", [BX + 22, BT - 32], '#ffb74d');
+    B(1405, 1500, 'mmh... knock \'em dead, love.', HER, '#ff80ab');
+    B(1540, 1640, '(what to wear... what to wear...)', HEAD, '#ffd23f');
+    B(EVE_POST + 6, EVE_POST + 70, '(...looking good, coach.)', [MIRX, 184], '#ffd23f');
+    B(EVE_POST + 150, EVE_POST + 220, '(smile. be positive.)', [hx, 186], '#ffd23f');
   }
+  if (t > EVE_WALK - 36) { ctx.fillStyle = '#000'; ctx.globalAlpha = clamp((t - (EVE_WALK - 36)) / 30, 0, 1); ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (t < 60) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - t / 60; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
-  if (t > 90 && t < EVE_END - 140) { ctx.font = '6px monospace'; ctx.fillStyle = '#5a5278'; ctx.textAlign = 'right'; ctx.fillText(isTouch() ? 'TAP TO SKIP' : 'ENTER TO SKIP', LW - 8, LH - 6); }
+  if (t > 90 && !mirror) { ctx.font = '6px monospace'; ctx.fillStyle = '#5a5278'; ctx.textAlign = 'right'; ctx.fillText(isTouch() ? 'TAP TO SKIP' : 'ENTER TO SKIP', LW - 8, LH - 6); }
+  ctx.textAlign = 'left';
+}
+/* the walk to work: out of their front door, down the street in the morning, into the gym */
+function drawEveWalk(u) {
+  const sheet = C().sheet;
+  // the morning sky, the sun coming up
+  ctx.fillStyle = '#7e57c2'; ctx.fillRect(0, 0, LW, LH); ctx.fillStyle = '#b388c9'; ctx.fillRect(0, 80, LW, 60); ctx.fillStyle = '#f8a5a0'; ctx.fillRect(0, 130, LW, 40); ctx.fillStyle = '#ffcc80'; ctx.fillRect(0, 160, LW, 40);
+  ctx.fillStyle = '#ffe082'; ctx.beginPath(); ctx.arc(120, 176 - u * 0.03, 20, 0, 7); ctx.fill();
+  ctx.globalAlpha = 0.2; ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(120, 176 - u * 0.03, 30, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  // the city, slowly sliding by
+  const far = -(u * 0.1) % 120, mid = -(u * 0.25) % 160;
+  ctx.fillStyle = '#8e6bbf'; for (let i = -1; i < 6; i++) { const x = far + i * 120; ctx.fillRect(x, 120, 50, 80); ctx.fillRect(x + 60, 100, 34, 100); }
+  ctx.fillStyle = '#6a4fa3'; for (let i = -1; i < 5; i++) { const x = mid + i * 160; ctx.fillRect(x, 140, 70, 60); ctx.fillRect(x + 84, 126, 46, 74); }
+  // birds
+  for (let i = 0; i < 4; i++) { const bx = (u * 1.3 + i * 22) % (LW + 80) - 40, by = 54 + i * 6 + Math.sin(u / 7 + i) * 3; ctx.fillStyle = '#4a3a78'; ctx.fillRect(bx, by, 4, 1); ctx.fillRect(bx + 1, by - 1, 2, 1); }
+  // pavement and road
+  ctx.fillStyle = '#3a3550'; ctx.fillRect(0, 200, LW, 30); ctx.fillStyle = '#4a4466'; ctx.fillRect(0, 200, LW, 2);
+  ctx.fillStyle = '#26223a'; ctx.fillRect(0, 230, LW, 40); ctx.fillStyle = '#ffd23f'; for (let x = 0; x < LW; x += 40) ctx.fillRect(x, 249, 18, 2);
+  // home, on the left: the same house as the walk back at night - the windows dark, it's morning
+  ctx.fillStyle = '#3a2f4a'; ctx.fillRect(-10, 130, 120, 70); ctx.beginPath(); ctx.moveTo(-20, 132); ctx.lineTo(50, 92); ctx.lineTo(120, 132); ctx.fill();
+  ctx.fillStyle = '#5d4037'; ctx.fillRect(44, 160, 20, 40); ctx.fillStyle = '#ffd23f'; ctx.fillRect(60, 180, 2, 2);
+  ctx.fillStyle = '#8e7cc3'; ctx.fillRect(8, 146, 22, 16); ctx.fillRect(80, 146, 22, 16);
+  ctx.fillStyle = '#4e342e'; for (let x = 120; x < 170; x += 8) ctx.fillRect(x, 186, 3, 14); ctx.fillRect(120, 188, 50, 2);
+  // the gym, on the right, its sign flickering on
+  ctx.fillStyle = '#37474f'; ctx.fillRect(360, 110, 130, 90); ctx.fillStyle = '#455a64'; ctx.fillRect(360, 110, 130, 4);
+  ctx.fillStyle = '#90caf9'; ctx.fillRect(372, 150, 26, 22); ctx.fillRect(452, 150, 26, 22);
+  ctx.fillStyle = '#263238'; ctx.fillRect(412, 160, 28, 40);
+  const gymOn = u > 60 && (u > 100 || (u >> 2) % 2);
+  if (gymOn) { ctx.globalAlpha = 0.2; ctx.fillStyle = '#4fc3f7'; ctx.fillRect(398, 120, 56, 22); ctx.globalAlpha = 1; }
+  ctx.fillStyle = gymOn ? '#4fc3f7' : '#263238'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillText('GYM', 426, 136);
+  // a car goes by; someone else heading in for the early class
+  stageCar(((u * 3 + 60) % (LW + 160)) - 80, 246, '#43a047', 1);
+  const sx = 170 + u * 0.95;
+  if (sx < 426) drawCharFrame('shades', 'walk' + ((u / 6 | 0) % 4), sx, 216, 1, null, 0, null);
+  // him: out of the front door, along the pavement, up to the gym
+  const enter = u > 440;
+  let px = Math.min(54 + u * 0.9, 412), fr = 'walk' + ((u / 5 | 0) % 6);
+  if (px >= 412 && !enter) fr = 'idle' + ((u / 18 | 0) % 2);
+  if (enter) { px = 412 + (u - 440) * 0.6; fr = 'backIdle'; }
+  if (!enter || u < 480) {
+    ctx.save(); if (enter) ctx.globalAlpha = clamp(1 - (u - 440) / 40, 0, 1);
+    if (u < 12) { ctx.beginPath(); ctx.rect(0, 0, LW, LH); ctx.clip(); }
+    drawCharFrame(sheet, fr, px, 218, 1, null, 0, null);
+    ctx.fillStyle = '#263238'; ctx.fillRect(px - 11, 194, 9, 6); ctx.fillStyle = '#37474f'; ctx.fillRect(px - 9, 192, 5, 2);   // the bag on his shoulder
+    ctx.restore();
+  }
+  const say = (from, to, txt, x, y) => { if (u >= from && u < to) stageBubble(txt, x, y, u - from); };
+  say(40, 140, '(new day. new me.)', px, 172);
+  say(170, 290, "(be nice. be positive. they'll LOVE me.)", px, 172);
+  say(370, 440, '(...here we go.)', px, 172);
+  // the title, like every other stage card
+  ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('DAY ONE', LW / 2, 22);
+  if (u > 30) {
+    const k = Math.min(1, (u - 30) / 14);
+    ctx.globalAlpha = k; ctx.font = 'bold 20px monospace'; ctx.fillStyle = '#000'; ctx.fillText('THE GYM', LW / 2 + 2, 52);
+    ctx.fillStyle = '#ff6b35'; ctx.fillText('THE GYM', LW / 2, 50);
+    ctx.font = '8px monospace'; ctx.fillStyle = '#fff6e0'; ctx.fillText('07:58. your first class. no pressure.', LW / 2, 64); ctx.globalAlpha = 1;
+  }
+  if (u < 30) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - u / 30; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
+  if (u > EVE_WALK_LEN - 40) { ctx.fillStyle = '#000'; ctx.globalAlpha = clamp((u - (EVE_WALK_LEN - 40)) / 36, 0, 1); ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
+  if (u > 40) { ctx.font = '6px monospace'; ctx.fillStyle = '#5a4a80'; ctx.textAlign = 'right'; ctx.fillText(isTouch() ? 'TAP TO SKIP' : 'ENTER TO SKIP', LW - 6, LH - 4); }
+  ctx.textAlign = 'left';
+}
+/* the class select, at the mirror: the room behind, the chosen outfit on him and in the glass, its card on the right */
+const mirTab = i => ({ x: 14 + i * 96, y: 236, w: 90, h: 18 });
+const mirCard = () => ({ x: LW - 158, y: 36, w: 144, h: 220 });
+function drawMirrorSelect() {
+  drawEve();
+  ctx.fillStyle = 'rgba(10,8,20,.35)'; ctx.fillRect(0, 0, LW, 30);
+  ctx.textAlign = 'center';
+  bigText('WHO IS TEACHING TODAY?', (LW - 158) / 2 + 4, 22, 16, '#ffd23f', { grad: '#fff6c8' });
+  drawClassCard(selIdx, mirCard(), true);
+  CLASS_KEYS.forEach((k, i) => {
+    const c = CLASSES[k], r = mirTab(i), sel = i === selIdx;
+    ctx.fillStyle = sel ? 'rgba(37,29,58,.95)' : 'rgba(20,16,31,.8)'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = sel ? c.col : '#3a3150'; ctx.fillRect(r.x, r.y + r.h - 2, r.w, 2);
+    ctx.font = 'bold 7px monospace'; ctx.fillStyle = sel ? c.col : '#8a80a8'; ctx.fillText(c.name.replace(' INSTRUCTOR', ''), r.x + r.w / 2, r.y + 11);
+  });
+  if ((stateT / 26 | 0) % 2 === 0) {
+    ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#fff';
+    ctx.fillText(isTouch() ? 'TAP AN OUTFIT, TAP AGAIN TO GO' : (GP.active ? '<  D-PAD  >     A TO GO' : '<  A / D  >     SPACE TO GO'), (LW - 158) / 2, LH - 6);
+  }
   ctx.textAlign = 'left';
 }
 
@@ -10648,46 +10784,48 @@ const SHOWREEL = {
   cyc:  ['idle0', 'idle0', 'kneeW', 'kneeM', 'kneeS', 'kneeS', 'kneeR', 'idle0', 'run0', 'run1', 'run2', 'run3',
          'flyKneeW', 'flyKneeM', 'flyKneeS', 'flyKneeS', 'flyKneeS', 'flyKneeR', 'landR']
 };
+function drawClassCard(i, r, sel) {
+  const k = CLASS_KEYS[i], c = CLASSES[k], e = uiEase('card' + k, sel), lift = Math.round(e * 3);
+  ctx.save(); ctx.translate(0, -lift);
+  if (e > 0.05) { ctx.globalAlpha = 0.25 * e; ctx.fillStyle = c.col; ctx.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); ctx.globalAlpha = 1; }
+  ctx.fillStyle = '#000'; ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+  ctx.fillStyle = sel ? '#251d3a' : '#1b1630'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.fillStyle = sel ? c.col : '#3a3150'; ctx.fillRect(r.x, r.y, r.w, sel ? 3 : 1);
+  ctx.strokeStyle = sel ? c.col : '#2e2647'; ctx.lineWidth = 1;
+  ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+  // portrait at double size; the chosen one runs through his moves
+  const reel = SHOWREEL[k], fr = sel ? reel[Math.floor(stateT / 6) % reel.length] : 'idle' + ((stateT / 20 | 0) % 2);
+  ctx.save(); ctx.translate(r.x + r.w / 2 - 6, r.y + 94); ctx.scale(2, 2);
+  drawCharFrame(c.sheet, fr, 0, 0, 1, null, 0, null);
+  ctx.restore();
+  ctx.font = 'bold 10px monospace'; ctx.fillStyle = sel ? c.col : '#b8aed0';
+  ctx.fillText(c.name, r.x + r.w / 2, r.y + 109);
+  // stat bars: big enough to read on a phone
+  let yy = r.y + 122;
+  ctx.font = 'bold 7px monospace';
+  Object.entries(c.bars).forEach(([lab, v]) => {
+    ctx.textAlign = 'left'; ctx.fillStyle = sel ? '#b8aed0' : '#6b6388'; ctx.fillText(lab, r.x + 12, yy);
+    for (let q = 0; q < 4; q++) { ctx.fillStyle = q < v ? c.col : '#3a3150'; ctx.fillRect(r.x + 62 + q * 17, yy - 6, 14, 6); }
+    yy += 10;
+  });
+  ctx.textAlign = 'center'; ctx.font = '8px monospace'; ctx.fillStyle = sel ? '#e0d8f0' : '#8a80a8';
+  c.blurb.forEach((l, q) => ctx.fillText(l, r.x + r.w / 2, yy + 3 + q * 10));
+  if (c.trait) {                                       // what only this one can do
+    yy += 3 + c.blurb.length * 10 + 6;
+    ctx.fillStyle = sel ? c.col : '#3a3150'; ctx.fillRect(r.x + 12, yy - 8, r.w - 24, 1);
+    ctx.font = 'bold 9px monospace'; ctx.fillStyle = sel ? c.col : '#8a80a8'; ctx.fillText(c.trait[0], r.x + r.w / 2, yy + 3);
+    ctx.font = '7px monospace'; ctx.fillStyle = sel ? '#fff' : '#6b6388';
+    ctx.fillText(c.trait[1], r.x + r.w / 2, yy + 14);
+  }
+  ctx.restore();
+}
 function drawSelect() {
+  if (eve && eve.mirror) { drawMirrorSelect(); return; }
   ctx.fillStyle = '#14101f'; ctx.fillRect(0, 0, LW, LH);
   for (let i = 0; i < 9; i++) { ctx.fillStyle = 'rgba(255,255,255,.018)'; ctx.fillRect(((i * 61 + classTime * 0.3) % (LW + 80)) - 40, 0, 22, LH); }   // slow light bars behind
   ctx.textAlign = 'center';
   bigText('WHO IS TEACHING TODAY?', LW / 2, 24, 20, '#ffd23f', { grad: '#fff6c8' });
-  CLASS_KEYS.forEach((k, i) => {
-    const c = CLASSES[k], r = cardRect(i), sel = i === selIdx, e = uiEase('card' + k, sel), lift = Math.round(e * 3);
-    ctx.save(); ctx.translate(0, -lift);
-    if (e > 0.05) { ctx.globalAlpha = 0.25 * e; ctx.fillStyle = c.col; ctx.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); ctx.globalAlpha = 1; }
-    ctx.fillStyle = '#000'; ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
-    ctx.fillStyle = sel ? '#251d3a' : '#1b1630'; ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.fillStyle = sel ? c.col : '#3a3150'; ctx.fillRect(r.x, r.y, r.w, sel ? 3 : 1);
-    ctx.strokeStyle = sel ? c.col : '#2e2647'; ctx.lineWidth = 1;
-    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    // portrait at double size; the chosen one runs through his moves
-    const reel = SHOWREEL[k], fr = sel ? reel[Math.floor(stateT / 6) % reel.length] : 'idle' + ((stateT / 20 | 0) % 2);
-    ctx.save(); ctx.translate(r.x + r.w / 2 - 6, r.y + 94); ctx.scale(2, 2);
-    drawCharFrame(c.sheet, fr, 0, 0, 1, null, 0, null);
-    ctx.restore();
-    ctx.font = 'bold 10px monospace'; ctx.fillStyle = sel ? c.col : '#b8aed0';
-    ctx.fillText(c.name, r.x + r.w / 2, r.y + 109);
-    // stat bars: big enough to read on a phone
-    let yy = r.y + 122;
-    ctx.font = 'bold 7px monospace';
-    Object.entries(c.bars).forEach(([lab, v]) => {
-      ctx.textAlign = 'left'; ctx.fillStyle = sel ? '#b8aed0' : '#6b6388'; ctx.fillText(lab, r.x + 12, yy);
-      for (let q = 0; q < 4; q++) { ctx.fillStyle = q < v ? c.col : '#3a3150'; ctx.fillRect(r.x + 62 + q * 17, yy - 6, 14, 6); }
-      yy += 10;
-    });
-    ctx.textAlign = 'center'; ctx.font = '8px monospace'; ctx.fillStyle = sel ? '#e0d8f0' : '#8a80a8';
-    c.blurb.forEach((l, q) => ctx.fillText(l, r.x + r.w / 2, yy + 3 + q * 10));
-    if (c.trait) {                                       // what only this one can do
-      yy += 3 + c.blurb.length * 10 + 6;
-      ctx.fillStyle = sel ? c.col : '#3a3150'; ctx.fillRect(r.x + 12, yy - 8, r.w - 24, 1);
-      ctx.font = 'bold 9px monospace'; ctx.fillStyle = sel ? c.col : '#8a80a8'; ctx.fillText(c.trait[0], r.x + r.w / 2, yy + 3);
-      ctx.font = '7px monospace'; ctx.fillStyle = sel ? '#fff' : '#6b6388';
-      ctx.fillText(c.trait[1], r.x + r.w / 2, yy + 14);
-    }
-    ctx.restore();
-  });
+  CLASS_KEYS.forEach((k, i) => drawClassCard(i, cardRect(i), i === selIdx));
   if ((stateT / 26 | 0) % 2 === 0) {
     ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff';
     ctx.fillText(isTouch() ? 'TAP A CARD, TAP AGAIN TO START' : '<  A / D  >     SPACE TO START', LW / 2, LH - 7);
@@ -11787,7 +11925,7 @@ function drawSplash() {
 const WIPE = { t: 0, last: null };
 const WIPE_ON = { title: 1, select: 1, scene: 1, play: 1, stage: 1, over: 1, win: 1, credits: 1, wake: 1, eve: 1 };
 function drawWipe() {
-  if (WIPE.last !== null && WIPE.last !== state && WIPE_ON[state] && WIPE_ON[WIPE.last] && !(WIPE.last === 'play' && ['over', 'win'].includes(state))) WIPE.t = performance.now();
+  if (WIPE.last !== null && WIPE.last !== state && WIPE_ON[state] && WIPE_ON[WIPE.last] && !(WIPE.last === 'play' && ['over', 'win'].includes(state)) && !(eve && (eve.mirror || eve.t === EVE_POST))) WIPE.t = performance.now();   // (the mirror is part of the scene: no wipe)
   if (WIPE.last !== state && state === 'title') titleIn = 0;
   WIPE.last = state;
   const k = 1 - (performance.now() - WIPE.t) / 300, S = 16;        // 0.3 s, whatever the screen's refresh rate
@@ -11991,7 +12129,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202611300014', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202611302226', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
