@@ -764,7 +764,7 @@ cv.addEventListener('pointerdown', e => {
   else if (state === 'levelup') levelUpTap(x, y);
   else if (state === 'scene' && x >= SKIP_BTN.x - 6 && y <= SKIP_BTN.y + SKIP_BTN.h + 8) sceneSkipReq = true;
   else if (state === 'over' && canRetry()) overTap(x, y);
-  else if (['scene', 'over', 'win', 'stage', 'clear', 'credits', 'wake'].includes(state)) tapGo = true;
+  else if (['scene', 'over', 'win', 'stage', 'clear', 'credits', 'wake', 'eve'].includes(state)) tapGo = true;
   else if (state === 'play' && pendingPicks > 0 && x > LVL_BADGE.x - 10 && x < LVL_BADGE.x + LVL_BADGE.w + 10 && y > LVL_BADGE.y - 10 && y < LVL_BADGE.y + LVL_BADGE.h + 10) treeReq = true;
 });
 function bagXY(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * LW, (e.clientY - r.top) / r.height * LH]; }
@@ -4129,6 +4129,28 @@ let frozen = false;                        // test hook: stop the clock and step
 let combo = 0, comboT = 0, comboBest = 0;
 let attackToken = 0;                       // how many enemies may attack at once
 let paused = false, pauseSel = 0;
+/* the finisher camera: one smooth move in when a finisher (or the last kill) starts, a steady hold
+   on both fighters for the whole move, a short linger while the body flies, one smooth move out.
+   The point it looks at is picked once and only drifts slowly, so nothing jumps mid-move. */
+const FCAM = { z: 1, x: LW / 2, y: LH / 2, on: false, hold: 0 };
+function finCamWant() {
+  const p = player;
+  if (p && p.st === 'finish' && p.fin) return { x: (p.x + p.fin.x) / 2, y: Math.min(p.y, p.fin.y) - 26 };
+  if (focus && slowMo > 6) return { x: focus.x, y: focus.y };
+  return null;
+}
+function stepFinCam() {
+  const w = state === 'play' || state === 'clear' ? finCamWant() : null;
+  if (w) {
+    if (!FCAM.on) { FCAM.on = true; if (FCAM.z < 1.05) { FCAM.x = w.x; FCAM.y = w.y; } }
+    FCAM.x += (w.x - FCAM.x) * 0.05; FCAM.y += (w.y - FCAM.y) * 0.05;
+    FCAM.hold = 28;                                   // after it ends: stay a moment to see where they land
+  } else if (FCAM.hold > 0 && state === 'play') FCAM.hold--;
+  else FCAM.on = false;
+  const tz = FCAM.on || FCAM.hold > 0 ? 2 : 1;
+  FCAM.z += (tz - FCAM.z) * (tz > FCAM.z ? 0.11 : 0.07);
+  if (Math.abs(tz - FCAM.z) < 0.004) FCAM.z = tz;
+}
 let slowMo = 0, focus = null;              // the slow-motion zoom on the last kill of a round
 let introCard = null;
 const seen = new Set();                    // enemy types already introduced this run
@@ -4325,6 +4347,8 @@ function resetGame() {
   layoutProps();
   round = 0; score = 0; classTime = 0; combo = 0; comboBest = 0; spawnQ = []; ticker = null;
   dmgTaken = 0; grades = []; newBest = false; slowMo = 0; focus = null; clear = null;
+  FCAM.z = 1; FCAM.on = false; FCAM.hold = 0;
+  if (lesson) { lesson = null; const li = PAUSE_ITEMS.indexOf('SKIP LESSON'); if (li >= 0) PAUSE_ITEMS.splice(li, 1); }
   M.muffle(false);
   startRound();
 }
@@ -4377,7 +4401,7 @@ function planWorldEvent() {
   if ((had === 0 && lastNormal) || Math.random() < 0.3) evAt = classTime + (rnd(420, 760) | 0);
 }
 function stepWorldEvent() {
-  if (state !== 'play') return;
+  if (state !== 'play' || lesson) return;
   if (evAt && !worldEv && !banner) {
     const fighters = enemies.filter(e => !e.dead && !e.crowd).length;
     if (classTime >= evAt || (!spawnQ.length && fighters <= 1)) startWorldEvent();
@@ -4701,7 +4725,7 @@ function continueRun() {
   score = cp.score || 0;
   enemies = []; spawnQ = []; shots = []; pickups = []; clearBlood(); clearScene();
   round = cp.round; startRound();
-  if (!scene) { state = 'play'; stateT = 0; }
+  if (!scene && !eve) { state = 'play'; stateT = 0; }
   say(player.x, player.y - 70, 'WELCOME BACK', '#8bc34a', true);
   if (refund) { banner = { a: 'NEW SKILL WEB', b: 'your ' + pendingPicks + ' points are back - spend them (tap the star)', t: 260 }; autoTree = true; }
 }
@@ -4721,7 +4745,7 @@ const cardRect = i => ({ x: 14 + i * 154, y: 32, w: 144, h: 220 });
 function moveSel(d) { selIdx = (selIdx + CLASS_KEYS.length + d) % CLASS_KEYS.length; A.tele(); stateT = 20; }
 function chooseClass() {
   CLS = CLASS_KEYS[selIdx];
-  A.rank(); resetGame(); if (!scene) { state = 'play'; stateT = 0; }
+  A.rank(); resetGame(); if (!scene && !eve) { state = 'play'; stateT = 0; }
 }
 function updateSelect() {
   const q = menuQ.splice(0);
@@ -5042,11 +5066,12 @@ function pauseKey(k) {
 function pauseChoose(i) {
   const it = PAUSE_ITEMS[i];
   if (it === 'RESUME') togglePause();
+  else if (it === 'SKIP LESSON') { togglePause(); if (lesson) endLesson(true); }
   else if (it === 'SKILL WEB') { togglePause(); if (state === 'play') openTree(); }
   else if (it === 'BACKPACK') { togglePause(); if (state === 'play') openBag('pause'); }
   else if (it === 'SETTINGS') openMenu('settings', 'pause');
   else if (it === 'CONTROLS') openMenu('controls', 'pause');
-  else if (it === 'RESTART') { togglePause(); if (tutorial) startTutorial(); else { resetGame(); if (!scene) { state = 'play'; stateT = 0; } } }
+  else if (it === 'RESTART') { togglePause(); if (tutorial) startTutorial(); else { resetGame(); if (!scene && !eve) { state = 'play'; stateT = 0; } } }
   else if (it === 'QUIT TO TITLE') { togglePause(); if (!tutorial) saveBest(); endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0;
     player = makePlayer(); enemies = []; shots = []; pickups = []; clearBlood(); layoutProps(); }
 }
@@ -7222,6 +7247,7 @@ function updateEnemy(e) {
       if (e.leaving) { e.face = -1; e.x -= 1.9; e.mvx = -1.9; e.mvy = 0; if (e.x < WALL_L - 50) e.exited = true; break; }
       if (e.t.role === 'medic' && stepMedic(e)) break;
       if (e.t.role === 'dummy' && !(tutorial && tutorial.attack)) { if (Math.abs(dx) > 2) e.face = sgn(dx); break; }
+      if (lesson && lesson.foe === e && !lesson.attack) { if (Math.abs(dx) > 2) e.face = sgn(dx); e.vx *= 0.8; break; }   // the lesson: he just stands and takes it
       if (Math.abs(dx) > 2) e.face = sgn(dx);
       if (e.cool > 0) e.cool--;
       if (e.climbCool > 0) e.climbCool--;
@@ -7361,7 +7387,7 @@ function update() {
     const go = stateT > 70 && startPressed();
     clearEdges(); eat(['space', 'enter', 'j', 'k']);
     if (go && opts && overSel === 0) { M.muffle(false); continueRun(); logEv('retry'); }
-    else if (go) { if (state === 'over' && !endlessMode) clearCheckpoint(); resetGame(); if (!scene) { state = 'play'; stateT = 0; } }
+    else if (go) { if (state === 'over' && !endlessMode) clearCheckpoint(); resetGame(); if (!scene && !eve) { state = 'play'; stateT = 0; } }
     stepParts();
     return;
   }
@@ -7372,6 +7398,7 @@ function update() {
   if (state === 'levelup') { if (lvlCard) updateLevelUp(); else state = 'play'; return; }
   if (state === 'credits') { updateCredits(); return; }
   if (state === 'wake') { if (wake) updateWake(); else state = 'credits'; return; }
+  if (state === 'eve') { if (eve) updateEve(); else state = 'play'; return; }
   if (state === 'stage') {
     const go = stateT > 40 && startPressed();
     clearEdges(); eat(['space', 'enter', 'j', 'k']);
@@ -7401,6 +7428,7 @@ function update() {
   enemies.forEach(e => { e._px = e.x; e._py = e.y; });
   if (witchT > 0) witchT--;
   if (!(witchT > 0) || classTime % 3 === 0) enemies.forEach(updateEnemy);
+  if (lesson && state === 'play') stepLesson();
   if (tutorial && state === 'play') {
     if (tutorial.done) { if (--tutorial.done <= 0) { tutorial = null; flowOff = false; state = 'title'; stateT = 0; titleSel = titleItems().indexOf('NEW GAME'); M.play('title'); enemies = []; } }
     else stepTutorial();
@@ -7440,7 +7468,9 @@ function update() {
   const alive = enemies.reduce((n, e) => n + (e.dead || e.crowd || e.leaving ? 0 : 1), 0);   // bodies lie around; crowds are passing through
   // a level up waiting: once the room is empty, the next lot holds back so the tree can open in the quiet
   const hold = false;                                  // (the web never forces itself open, so nothing waits for it)
-  if (spawnQ.length) {
+  if (lesson) {
+    /* the first lesson: nobody else comes in, and the wave doesn't move on */
+  } else if (spawnQ.length) {
     if (hold && !alive) spawnDelay = Math.max(spawnDelay, 20);
     else if (--spawnDelay <= 0 && alive < cap) { spawnEnemy(spawnQ.shift()); spawnDelay = 66; }
   } else if (hold) {
@@ -7657,6 +7687,85 @@ function drawTutorial() {
   if (tu.nice > 0) tu.nice--;
 }
 
+/* ======================= THE FIRST LESSON =======================
+   Straight after the snap in the gym: just the one on his phone, and the basics on him, one at a time.
+   Each step waits until you've done it (the hard ones let you go on after a while); he only swings
+   back once the lesson gets to blocking, and can't go down until the last step. Nobody else walks in
+   until he's done. Once per save-file; pause > SKIP LESSON skips it. */
+let lesson = null;
+const lessonWanted = () => !ngPlus && !endlessMode && !tutorial && round === 0 && !SET.lessonDone && !cardsOff;   // (cardsOff: the test mode)
+const lessonFoe = () => lesson && lesson.foe && !lesson.foe.dead ? lesson.foe : null;
+function lessonKeepDown() { const e = lessonFoe(); if (e && !['down', 'held', 'thrown', 'getup'].includes(e.st)) e.setState('down', 400); }
+const LESSON = [
+  { say: 'WALK UP TO HIM', hint: () => 'move: ' + act('move'),
+    check: () => { const e = lessonFoe(); return e && Math.abs(e.x - player.x) < 58 && Math.abs(e.y - player.y) < 16; } },
+  { say: 'PUNCH HIM', hint: () => act('light') + ' to punch  -  keep pressing for a three-hit combo',
+    check: () => tutCount('style:l1', 'style:l2', 'style:l3', 'style:dash', 'style:counter') >= 3 },
+  { say: 'NOW A HEAVY HIT', hint: () => act('heavy') + ' hits harder  -  hold it down to charge it up',
+    check: () => tutHas('do:heavy'), done: () => { const e = lessonFoe(); if (e) { e.setState('down', 200); e.vx = player.face * 3; } } },
+  { say: 'GRAB HIM WHILE HE IS DOWN', hint: () => 'stand over him and ' + act('grab') + '  -  then ' + act('light') + ' to throw him',
+    tick: lessonKeepDown, check: () => tutHas('style:throw'), patience: 1800 },
+  { say: 'HE SWINGS BACK: BLOCK', hint: () => 'hold ' + act('block') + ' and take the hit on your guard',
+    setup: () => { lesson.attack = true; }, check: () => tutHas('block') || tutHas('parry') },
+  { say: 'PARRY', hint: () => 'tap ' + act('block') + ' right as his fist comes in  -  a parry leaves him wide open',
+    check: () => tutHas('parry'), patience: 1500 },
+  { say: 'DODGE', hint: () => act('dodge'), check: () => tutHas('dodge') || tutHas('perfect') || tutHas('roll'), patience: 1500 },
+  { say: 'NOW TAKE HIM DOWN', hint: () => 'your way  -  when your gold bar is full, ' + act('finish') + ' finishes him',
+    setup: () => { const e = lessonFoe(); if (e) { e.maxhp = lesson.hp0; e.hp = Math.ceil(lesson.hp0 * 0.7); } lesson.fight = true; },
+    check: () => !lessonFoe() }
+];
+function startLesson(e) {
+  lesson = { i: -1, t: 0, wait: 70, foe: e, hp0: e.maxhp, attack: false, fight: false, nice: 0 };
+  e.maxhp = e.hp = 9999;                                 // he can't go down before the last step
+  if (!PAUSE_ITEMS.includes('SKIP LESSON')) PAUSE_ITEMS.splice(1, 0, 'SKIP LESSON');
+  banner = { a: 'FIRST LESSON', b: 'just you and him. the rest can wait', t: 120 };
+}
+function endLesson(skipped) {
+  const e = lessonFoe(); if (e && skipped) { e.maxhp = lesson.hp0; e.hp = Math.min(e.hp, lesson.hp0); }
+  lesson = null; SET.lessonDone = true; saveSet();
+  const i = PAUSE_ITEMS.indexOf('SKIP LESSON'); if (i >= 0) PAUSE_ITEMS.splice(i, 1);
+  spawnDelay = Math.max(spawnDelay, skipped ? 30 : 90);
+  if (!skipped) banner = { a: 'LESSON OVER', b: 'that is all of it. here come the rest of them', t: 150 };
+}
+function stepLesson() {
+  const L0 = lesson, p = player;
+  p.hp = Math.max(p.hp, p.maxhp * 0.35);                 // you can't lose the lesson
+  if (!lessonFoe() && L0.i < LESSON.length - 1) { endLesson(true); return; }   // he's gone some other way
+  L0.t++;
+  if (L0.nice > 0) L0.nice--;
+  if (L0.wait > 0) {
+    if (--L0.wait === 0) {
+      L0.i++;
+      if (L0.i >= LESSON.length) { endLesson(false); return; }
+      EVLOG.length = 0; L0.t = 0;
+      const S = LESSON[L0.i]; if (S.setup) S.setup();
+    }
+    return;
+  }
+  const S = LESSON[L0.i];
+  if (S.tick) S.tick();
+  const tired = S.patience && L0.t > S.patience;
+  if (L0.t > 10 && (S.check() || tired || L0.force)) {
+    L0.force = false;
+    if (S.done) S.done();
+    L0.wait = 60; L0.nice = 60;
+    A.rank(); ring(p.x, p.y - 20, '#8bc34a', 5, 40);
+    say(p.x, p.y - 80, tired ? "CLOSE ENOUGH - YOU'LL GET IT" : pick(['NICE!', 'GOOD!', 'THAT IS IT!', 'CLEAN!']), '#8bc34a', true);
+  }
+}
+function drawLesson() {
+  const L0 = lesson; if (L0.i < 0) return;
+  const S = LESSON[L0.i], x = LW / 2, y = 60, n = LESSON.length;
+  ctx.fillStyle = 'rgba(10,8,20,.8)'; ctx.fillRect(x - 170, y, 340, 36);
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(x - 170, y, 340, 1);
+  ctx.fillStyle = L0.nice > 0 ? '#8bc34a' : '#ff6b35'; ctx.fillRect(x - 170, y + 34, 340 * (L0.i + (L0.nice > 0 ? 1 : 0)) / n, 2);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#6b6388'; ctx.fillText('FIRST LESSON  ' + (L0.i + 1) + ' / ' + n, x, y + 9);
+  ctx.font = 'bold 10px monospace'; ctx.fillStyle = L0.nice > 0 ? '#8bc34a' : '#fff'; ctx.fillText(S.say, x, y + 21);
+  ctx.font = '7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText(S.hint ? S.hint() : '', x, y + 31);
+  ctx.textAlign = 'left';
+}
+
 /* ---------- the title menu ---------- */
 let titleSel = 0, titlePage = null;        // titlePage: null = the main list, or { kind: 'load' | 'new', sel, sure }
 function titleItems() {
@@ -7667,7 +7776,7 @@ function titleItems() {
 function startNewIn(i) {
   curSlot = i; putSlot(i, null);
   ngPlus = titlePage.ng; titlePage = null; titleSel = 0;
-  tutorial = null; endlessMode = false; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS);
+  tutorial = null; endlessMode = false; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); eveDone = false;
 }
 function titleChoose(it) {
   A.init(); A.resume(); A.rank();
@@ -8306,7 +8415,7 @@ function updateDoor() {
     banner = { a: RM ? RM.name : ROUNDS[round].name, b: ROUNDS[round].name + '  -  ' + ROUNDS[round].sub, t: 150 };
   }
   clearEdges();
-  if (door.t >= 54) { door = null; if (!scene) { state = 'play'; stateT = 0; } saveCheckpoint(); }
+  if (door.t >= 54) { door = null; if (!scene && !eve) { state = 'play'; stateT = 0; } saveCheckpoint(); }
 }
 function drawDoor() {
   const t = door.t, a = t < 26 ? t / 26 : Math.max(0, 1 - (t - 30) / 24);
@@ -9804,6 +9913,7 @@ const speakerName = (sc, w) => w === 'you' ? 'YOU' : w === 'think' ? 'YOU (think
 const speakerCol = (sc, w) => SAY_COL[w] || (c => c && SAY_COL[c.type || c.spr] || '#fff')(castOf(sc, w));
 function startScene(def, after) {
   exiting = [];
+  FCAM.z = 1; FCAM.on = false; FCAM.hold = 0;
   const steps = (def.steps || []).map(s => Object.assign({}, s));
   scene = { steps, i: -1, t: 0, after, anger: 0, cast: (def.cast || []).map(c => Object.assign({ hop: 0, hurt: 0 }, c)),
             emo: {}, flying: [], cam: { x: LW / 2, y: LH / 2, k: 1, tx: LW / 2, ty: LH / 2, tk: 1 }, slam: null, lines: steps.filter(s => s.say) };
@@ -10058,20 +10168,25 @@ function sceneCamera() {                                     // called inside re
 /* a story scene at the start of a round: hold the wave, play it, then the cast fights or leaves */
 function playStory(id) {
   const def = SCENES[id]; if (!def) return;
+  if (id === 'gym' && !ngPlus && !eveDone && round === 0) { startEve(() => playStory('gym')); return; }   // the night before comes first
   const q = spawnQ; spawnQ = [];
   enemies = enemies.filter(e => e.dead && e.t.boss);
   startScene(def, sc => {
     state = 'play'; stateT = 0;
+    const teach = id === 'gym' && lessonWanted(); let first = null;
     sc.cast.forEach(c => {
+      if (c.fight && teach && first) return;                          // the lesson is one on one: the rest wait in the queue
       if (c.fight) {
         const i = q.indexOf(c.type); if (i >= 0) q.splice(i, 1);
         const e = spawnEnemy(c.type); e.x = clamp(c.x, WALL_L + 10, WALL_R - 10); e.y = c.y; e.face = c.face; e.setState('idle'); e.cool = 30;
+        if (teach && !first) first = e;
       } else if (c.leave && !c.hidden) exiting.push({ spr: c.spr || TYPES[c.type].spr, x: c.x, y: c.y, face: c.leave, t: 0 });
     });
     spawnQ = q; spawnDelay = Math.min(spawnDelay, 30);
     M.play(id === 'final' ? 'boss' : ROUNDS[round].music);
     if (id === 'final') { wifeOn = true; hotYoga = false; banner = { a: 'NAMASTE', b: "FINAL ROUND  -  the wife's yoga instructor", t: 150 }; }
     else if (id !== 'hall') banner = { a: 'SNAP!', b: ROUNDS[round].sub, t: 100 };
+    if (first) startLesson(first);
     A.round();
   });
 }
@@ -10092,7 +10207,7 @@ function endingScene() {
 }
 /* ======================= ...AND THEN HE WOKE UP =======================
    White-out. A dark bedroom, both of them asleep. 05:59 -> 06:00, the alarm. He sits bolt upright.
-   She mumbles that his first class isn't till tomorrow. It was all a dream. ...the golden whistle
+   She mumbles that it's only six and his class is hours away. It was all a dream. ...the golden whistle
    in his gym bag glints. Then the credits. */
 let wake = null;
 const WAKE_END = 1020;
@@ -10186,14 +10301,177 @@ function drawWake() {
   const B = (from, to, txt, x, y, col) => { if (t >= from && t < to) { const [sx, sy] = toScr(x, y); wakeBubble(txt, sx, clamp(sy, 22, LH - 10), col, t - from); } };
   B(370, 470, '(...the gym. the burger place. the ARMY...?)', BX + 22, BT - 32, '#ffd23f');
   B(480, 620, 'mmh... go back to sleep, love.', BX + 10, BT - 12, '#ff80ab');
-  B(620, 740, "your first class isn't till tomorrow.", BX + 10, BT - 12, '#ff80ab');
-  B(745, 835, '(...tomorrow.)', BX + 22, BT - 32, '#ffd23f');
+  B(620, 740, "it's six, love. your class isn't for hours.", BX + 10, BT - 12, '#ff80ab');
+  B(745, 835, '(...hours. it hasn\'t even started.)', BX + 22, BT - 32, '#ffd23f');
   B(860, 940, '(...just a dream.)', 303, 208, '#ffd23f');
   B(940, 1010, '(...right?)', 306, 208, '#ffd23f');
   // in from white, out to black
   if (t < 70) { ctx.fillStyle = '#fff'; ctx.globalAlpha = 1 - t / 70; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (t > WAKE_END - 60) { ctx.fillStyle = '#000'; ctx.globalAlpha = clamp((t - (WAKE_END - 60)) / 60, 0, 1); ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (t > 90 && t < WAKE_END - 60) { ctx.font = '6px monospace'; ctx.fillStyle = '#5a5278'; ctx.textAlign = 'right'; ctx.fillText(isTouch() ? 'TAP TO SKIP' : 'ENTER TO SKIP', LW - 8, LH - 6); }
+  ctx.textAlign = 'left';
+}
+
+/* ======================= THE NIGHT BEFORE =======================
+   The opening, before the very first class: their bedroom, late, the bedside lamp on. He packs his
+   gym bag for the fortieth time; she's in bed. Nerves, a pep talk, the lucky whistle into the bag.
+   Lamp off. The clock runs through the night, dawn comes up, 07:00, the alarm - and he's up, bag on
+   his shoulder, out of the door. A title card, and then the gym. (The same room the game ends in.) */
+let eve = null;
+const EVE_END = 1680;
+let eveDone = false;                                    // once per run
+function startEve(after) { eve = { t: 0, after }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
+function endEve() { const go = eve && eve.after; eve = null; eveDone = true; M.stop(); if (go) go(); }
+function eveClock(t) {                                  // what the bedside clock says
+  if (t < 1000) return '22:' + String(41 + Math.min(18, Math.floor(t / 60))).padStart(2, '0');
+  if (t < 1150) { const m = Math.floor(clamp((t - 1000) / 150, 0, 1) * (8 * 60 + 18)); const h = (23 + Math.floor(m / 60)) % 24; return String(h).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  return t < 1210 ? '06:59' : '07:00';
+}
+function updateEve() {
+  const e = eve; e.t++;
+  const t = e.t, click = () => A.tone(1300, 700, 0.03, 'square', 0.08);
+  if (t === 40) M.play('dream');
+  if (t === 640) { A.tone(2400, 3200, 0.2, 'sine', 0.1); }                          // the whistle: ting
+  if (t === 790) { click(); M.stop(); }                                             // lamp off
+  if (t >= 1210 && t < 1290 && t % 20 === 0) { A.tone(1900, 1900, 0.08, 'square', 0.12); A.tone(1900, 1900, 0.08, 'square', 0.12, 0.1); }
+  if (t === 1292) { A.tone(300, 900, 0.15, 'triangle', 0.15); shake = 4; }
+  if (t === 1300) M.play('title');
+  if (t === 1462) A.tone(500, 260, 0.05, 'square', 0.08);                           // the bag, off the floor
+  if (t === 1528 || t === 1600) A.tone(160, 110, 0.08, 'triangle', 0.1);           // the door
+  const skip = t > 90 && startPressed();
+  clearEdges(); eat(['space', 'enter', 'j', 'k']);
+  if (t > EVE_END || skip) endEve();
+}
+function drawEve() {
+  const w = eve, t = w.t;
+  const BX = 150, BT = 214, BAGX = 294, DOORX = 356;
+  // where he is and what he's doing, beat by beat
+  const lampOn = t < 790, dark = t >= 790 && t < 1150;
+  const inBed = t >= 805 && t < 1400, sat = t >= 1292 && t < 1400;
+  const bagGone = t >= 1462;
+  let hx = BAGX - 14, hf = -1, hfr = 'idle0', walking = false, hop = 0, gone = false;
+  if (t < 600) { hx = BAGX - 14; hf = 1; hfr = (t > 130 && t < 250) ? 'frontIdle' : 'idle0'; }                 // at the bag, packing
+  else if (t < 680) { hx = BAGX - 14; hf = 1; hfr = 'idle0'; }                                                // the whistle goes in
+  else if (t < 780) { const k = (t - 680) / 100; hx = BAGX - 14 + (BX + 66 - (BAGX - 14)) * k; hf = -1; walking = true; }   // over to the bed
+  else if (t < 805) { hx = BX + 66; hf = -1; }
+  else if (t >= 1400) {                                                                                        // up and out
+    const u = t - 1400;
+    if (u < 24) { hx = BX + 60; hf = 1; hop = Math.sin(u / 24 * Math.PI) * 6; hfr = 'idle0'; }
+    else if (u < 62) { hx = BX + 60 + (BAGX - 6 - BX - 60) * (u - 24) / 38; hf = 1; walking = true; }
+    else if (u < 76) { hx = BAGX - 6; hf = 1; }
+    else { hx = BAGX - 6 + (u - 76) * 1.05; hf = 1; walking = true; if (hx > DOORX + 22) gone = true; }
+  }
+  if (walking) hfr = 'walk' + ((t >> 3) % 4);
+  // the camera: wide on the room, in on the two of them talking, in on the bed for the night, out for the exit
+  const tgt = t < 120 ? [1.9, 250, 196] : t < 600 ? [2.5, 236, 200] : t < 805 ? [2.3, 228, 200]
+            : t < 1290 ? [3.0, 186, 206] : t < 1400 ? [3.3, 182, 206] : [2.2, 292, 198];
+  if (!w.cam) w.cam = tgt.slice();
+  for (let i = 0; i < 3; i++) w.cam[i] += (tgt[i] - w.cam[i]) * 0.035;
+  const [ck, cx, cy] = w.cam, toScr = (x, y) => [(x - cx) * ck + LW / 2, (y - cy) * ck + LH / 2];
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, LW, LH);
+  ctx.save(); ctx.translate(LW / 2, LH / 2); ctx.scale(ck, ck); ctx.translate(-cx, -cy);
+  const R = (x, y, ww, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, ww, h); };
+  const dawn = clamp((t - 1040) / 260, 0, 1);
+  // the room (the same one the game ends in)
+  R(-300, -200, LW + 600, LH + 400, dawn > 0.5 ? '#2a2847' : '#1b1932');
+  R(-300, 212, LW + 600, 300, '#231f3c'); R(-300, 211, LW + 600, 2, '#3a3360');
+  ctx.fillStyle = '#2e2950'; for (let x = -280; x < LW + 300; x += 14) ctx.fillRect(x, 213, 1, 300);
+  R(160, 230, 100, 6, '#2b2548');
+  // a framed photo of the two of them over the bed
+  R(166, 176, 16, 12, '#6d4c41'); R(167, 177, 14, 10, '#3e3a63'); R(170, 180, 3, 6, '#ffb74d'); R(175, 180, 3, 6, '#ff80ab');
+  // the window, night outside, then the morning
+  R(232, 156, 34, 34, '#3a3360');
+  R(234, 158, 30, 30, dawn > 0.66 ? '#6b5a8e' : dawn > 0.33 ? '#46407a' : '#151530');
+  if (dawn > 0.5) { ctx.globalAlpha = (dawn - 0.5) * 1.4; R(234, 182, 30, 6, '#ff9e80'); ctx.globalAlpha = 1; }
+  ctx.fillStyle = '#0d0b1e'; [[235, 176, 5, 12], [241, 172, 6, 16], [248, 178, 4, 10], [253, 170, 6, 18], [260, 175, 4, 13]].forEach(([x, y, ww, h]) => ctx.fillRect(x, y, ww, h));
+  ctx.fillStyle = '#ffd23f'; [[237, 180], [243, 175], [243, 181], [255, 173], [256, 179], [261, 178]].forEach(([x, y], i) => { if ((i + (t >> 6)) % 3) ctx.fillRect(x, y, 1, 1); });
+  if (dawn < 0.4) { ctx.fillStyle = '#fff6c8'; ctx.fillRect(259, 162, 2, 2); }                    // the moon
+  R(248, 158, 2, 30, '#3a3360'); R(234, 172, 30, 1, '#3a3360'); R(230, 190, 38, 2, '#4a4270');
+  // wardrobe, and the bedroom door beside it
+  R(318, 166, 26, 46, '#4e3b2e'); R(330, 168, 1, 42, '#3e2e24'); R(327, 186, 2, 4, '#8d6e63'); R(332, 186, 2, 4, '#8d6e63'); R(316, 164, 30, 3, '#5d4a3a');
+  const doorOpen = t >= 1528 && t < 1600;
+  R(DOORX - 2, 164, 24, 48, '#3a3360');
+  if (doorOpen) { R(DOORX, 166, 20, 46, '#0b0a16'); R(DOORX, 166, 4, 46, '#6d4c41'); }
+  else { R(DOORX, 166, 20, 46, '#5d4037'); R(DOORX + 2, 168, 16, 18, '#6d4c41'); R(DOORX + 2, 190, 16, 18, '#6d4c41'); R(DOORX + 16, 189, 2, 2, '#ffd23f'); }
+  // nightstand, lamp and clock
+  R(132, 216, 14, 12, '#4e3b2e'); R(133, 221, 12, 1, '#3e2e24'); R(138, 218, 2, 1, '#8d6e63');
+  R(140, 205, 2, 6, '#8d6e63'); R(137, 199, 8, 6, lampOn ? '#ffe0a3' : '#5d5577'); R(136, 204, 10, 1, lampOn ? '#ffcc80' : '#4a4366');
+  const alarm = t >= 1210 && t < 1292;
+  R(132, 211, 8, 5, '#111'); R(133, 212, 6, 3, alarm && (t >> 3) % 2 ? '#330000' : '#5a0d0d');
+  // the bed
+  R(BX, 196, 4, 32, '#5d4037'); R(BX - 1, 195, 6, 2, '#6d4c41'); R(BX + 54, 208, 3, 20, '#5d4037');
+  R(BX + 4, BT + 6, 50, 4, '#6d4c41'); R(BX + 5, BT + 10, 2, 4, '#4e342e'); R(BX + 50, BT + 10, 2, 4, '#4e342e');
+  R(BX + 4, BT, 50, 6, '#d6d4e8'); R(BX + 5, BT - 4, 14, 5, '#eceaf6'); R(BX + 5, BT - 1, 14, 1, '#c9c6dc');
+  // her, and him when he's in bed: heads on the pillows (a sprite on its side, clipped to above the duvet)
+  ctx.save(); ctx.beginPath(); ctx.rect(BX + 2, BT - 30, 22, 30); ctx.clip();
+  drawCharFrame('wife', 'idle0', BX + 29, BT + 21, 1, null, -Math.PI / 2, null);
+  if (inBed && !sat) drawCharFrame(playerSheet(), 'idle0', BX + 33, BT + 22, 1, null, -Math.PI / 2, null);
+  ctx.restore();
+  const dy = sat ? BT - 3 : BT - 6;
+  if (sat) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, LW, dy + 1); ctx.clip(); drawCharFrame(playerSheet(), 'frontIdle', BX + 22, BT + 20, 1, null, 0, null); ctx.restore(); }
+  const DX = sat ? BX + 17 : inBed ? BX + 21 : BX + 15;                  // her half of the duvet when he's still up
+  R(DX, dy, BX + 55 - DX, BT + 6 - dy, '#5c6bc0'); R(DX, dy, BX + 55 - DX, 2, '#7986cb');
+  ctx.fillStyle = '#3f51b5'; for (let x = DX + 4; x < BX + 52; x += 9) ctx.fillRect(x, dy + 3, 4, 1);
+  R(BX + 53, dy + 1, 3, BT + 8 - dy, '#4e5bb0');
+  // the gym bag, with the golden whistle going in
+  if (!bagGone) { R(BAGX, 220, 18, 9, '#263238'); R(BAGX + 3, 217, 12, 4, '#37474f'); R(BAGX + 6, 216, 6, 1, '#546e7a'); if (t > 640) R(BAGX + 11, 218, 2, 1, '#ffd23f'); }
+  if (t > 560 && t < 640) { R(BAGX - 3, 208 + Math.min(8, (t - 560) / 9), 2, 2, '#ffd23f'); }      // in his hand, down into the bag
+  if (t > 640 && t < 680) { ctx.fillStyle = '#fff'; const g = (t % 30) / 6; ctx.fillRect(BAGX + 12, 216 - g, 1, 1 + g * 2); ctx.fillRect(BAGX + 11 - g, 218, 1 + g * 2, 1); }
+  // him, on his feet
+  if (!inBed && !gone) {
+    if (doorOpen && hx > DOORX + 2) { ctx.save(); ctx.beginPath(); ctx.rect(-300, -200, DOORX + 20 + 300, 600); ctx.clip(); }
+    drawCharFrame(playerSheet(), hfr, hx, 227 - hop, hf, null, 0, null);
+    if (bagGone) { R(hx - 7 * hf - 4, 205 - hop, 9, 6, '#263238'); R(hx - 7 * hf - 2, 203 - hop, 5, 2, '#37474f'); }   // the bag on his shoulder
+    if (doorOpen && hx > DOORX + 2) ctx.restore();
+  }
+  // zzz
+  if (inBed && !sat && t > 860 && t < 1200) { ctx.font = 'bold 5px monospace'; ctx.fillStyle = '#9fa8da'; ctx.textAlign = 'left';
+    for (let i = 0; i < 3; i++) { const k = ((t + i * 40) % 120) / 120; ctx.globalAlpha = 1 - k; ctx.fillText('z', BX + 18 + k * 10 + i * 2, BT - 6 - k * 16); } ctx.globalAlpha = 1; }
+  ctx.restore();
+  // light: warm round the lamp while it's on; a dark room after; the morning creeping in
+  if (lampOn) {
+    const [lx, ly] = toScr(141, 204), g = ctx.createRadialGradient(lx, ly, 4, lx, ly, ck * 120);
+    g.addColorStop(0, 'rgba(255,196,120,.30)'); g.addColorStop(0.5, 'rgba(255,170,90,.10)'); g.addColorStop(1, 'rgba(0,0,0,.22)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH);
+  } else {
+    const k = t < 1150 ? clamp((t - 790) / 18, 0, 1) * 0.5 : 0.5 * (1 - dawn);
+    ctx.fillStyle = 'rgba(4,4,18,' + k.toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH);
+    if (t >= 790 && t < 806) { ctx.fillStyle = 'rgba(0,0,0,' + (0.9 * (1 - Math.abs(t - 798) / 8)).toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH); }   // the click to black
+  }
+  // the clock face, crisp at screen size
+  { const [sx, sy] = toScr(136, 213), time = eveClock(t), ff = t >= 1000 && t < 1150;
+    ctx.font = 'bold ' + Math.max(6, Math.round(ck * 3)) + 'px monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = alarm && (t >> 3) % 2 ? '#550000' : '#ff3b3b'; ctx.fillText(time, sx, sy + ck * 1.5);
+    if (ff) { ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#9fa8da'; ctx.fillText('>>', sx, sy - ck * 4); }
+    if (alarm && (t >> 3) % 2) { ctx.fillStyle = '#ff3b3b'; ctx.font = 'bold 8px monospace'; ctx.fillText('BEEP BEEP', sx, sy - ck * 4); } }
+  if (t >= 1292 && t < 1312) { const [sx, sy] = toScr(BX + 22, BT - 30); ctx.font = 'bold 14px monospace'; ctx.fillStyle = '#ffd23f'; ctx.textAlign = 'center'; ctx.fillText('!!', sx, sy); }
+  // what's said
+  const HEAD = [hx, 186 - hop], HER = [BX + 10, BT - 12];
+  const B = (from, to, txt, at, col) => { if (t >= from && t < to) { const [sx, sy] = toScr(at[0], at[1]); wakeBubble(txt, sx, clamp(sy, 22, LH - 10), col, t - from); } };
+  B(70, 200, '(tomorrow. my very first class.)', HEAD, '#ffd23f');
+  B(200, 320, 'what if they don\'t like me?', HEAD, '#ffb74d');
+  B(330, 440, "they're going to LOVE you.", HER, '#ff80ab');
+  B(440, 560, "now come to bed. it's late, coach.", HER, '#ff80ab');
+  B(565, 680, '(...the lucky whistle. just in case.)', HEAD, '#ffd23f');
+  B(820, 920, 'night, love.', [BX + 22, BT - 14], '#ffb74d');
+  B(925, 1000, 'night.', HER, '#ff80ab');
+  B(1312, 1400, "IT'S TODAY!", [BX + 22, BT - 32], '#ffb74d');
+  B(1405, 1500, 'mmh... knock \'em dead, love.', HER, '#ff80ab');
+  B(1500, 1545, '(smile. be positive.)', [hx, 186], '#ffd23f');
+  // the title card: out to black, then the morning
+  if (t > EVE_END - 140) {
+    const k = clamp((t - (EVE_END - 140)) / 30, 0, 1);
+    ctx.fillStyle = '#000'; ctx.globalAlpha = k; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1;
+    if (t > EVE_END - 110) {
+      const a = clamp((t - (EVE_END - 110)) / 20, 0, 1) * clamp((EVE_END - t) / 20, 0, 1);
+      ctx.globalAlpha = a; ctx.textAlign = 'center';
+      bigText('DAY ONE', LW / 2, LH / 2 + 4, 30, '#ffd23f', { grad: '#fff6c8', shadow: '#6b4a00' });
+      ctx.font = '7px monospace'; ctx.fillStyle = '#9fa8da'; ctx.fillText('07:58  -  the gym', LW / 2, LH / 2 + 22);
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (t < 60) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - t / 60; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
+  if (t > 90 && t < EVE_END - 140) { ctx.font = '6px monospace'; ctx.fillStyle = '#5a5278'; ctx.textAlign = 'right'; ctx.fillText(isTouch() ? 'TAP TO SKIP' : 'ENTER TO SKIP', LW - 8, LH - 6); }
   ctx.textAlign = 'left';
 }
 
@@ -10829,11 +11107,12 @@ function render() {
   ctx.save();
   if (shake > 0.4 && SET.shake) ctx.translate(rnd(-shake, shake), rnd(-shake, shake));
   if (Math.abs(camKX) > 0.5 || Math.abs(camKY) > 0.5) ctx.translate(Math.round(camKX), Math.round(camKY));
-  if (focus && slowMo > 6) {                       // whole-pixel 2x close-up on the final kill
-    const Z = 2;
-    const fx = clamp(Math.round(focus.x), LW / (2 * Z), LW - LW / (2 * Z));
-    const fy = clamp(Math.round(focus.y), LH / (2 * Z), LH - LH / (2 * Z));
-    ctx.translate(LW / 2, LH / 2); ctx.scale(Z, Z); ctx.translate(-fx, -fy);
+  stepFinCam();
+  if (FCAM.z > 1.002) {                            // the close-up on finishers and the last kill: eases in, holds, eases out
+    const Z = FCAM.z, crisp = Z > 1.995;
+    let fx = clamp(FCAM.x, LW / (2 * Z), LW - LW / (2 * Z)), fy = clamp(FCAM.y, LH / (2 * Z), LH - LH / (2 * Z));
+    if (crisp) { fx = Math.round(fx); fy = Math.round(fy); }      // settled at 2x: whole pixels, so the art stays sharp
+    ctx.translate(LW / 2, LH / 2); ctx.scale(crisp ? 2 : Z, crisp ? 2 : Z); ctx.translate(-fx, -fy);
   }
   if (state === 'scene' && scene) sceneCamera();
   drawGym();
@@ -11070,6 +11349,7 @@ function render() {
   if (state === 'scene' && scene) drawScene();
   if (state === 'credits' && credits) drawCredits();
   if (state === 'wake' && wake) drawWake();
+  if (state === 'eve' && eve) drawEve();
   if (state === 'select') drawSelect();
   if (state === 'loot' && lootCard) drawLootCard();
   if (state === 'bag' && bagCard) drawBag();
@@ -11079,6 +11359,7 @@ function render() {
   if (introCard && state === 'intro') drawIntro();
   if (state === 'levelup' && lvlCard) drawLevelUp();
   if (tutorial && state === 'play') drawTutorial();
+  if (lesson && state === 'play' && !CLEAN_SHOT) drawLesson();
   if (ticker && state === 'play') { if (++ticker.t > 210) ticker = null; else drawTicker(); }
   if (paused) drawPause();
   if (menu) drawMenu();
@@ -11504,7 +11785,7 @@ function drawSplash() {
 }
 /* between screens: a wipe of pixel squares that shrink away, instead of a hard cut */
 const WIPE = { t: 0, last: null };
-const WIPE_ON = { title: 1, select: 1, scene: 1, play: 1, stage: 1, over: 1, win: 1, credits: 1, wake: 1 };
+const WIPE_ON = { title: 1, select: 1, scene: 1, play: 1, stage: 1, over: 1, win: 1, credits: 1, wake: 1, eve: 1 };
 function drawWipe() {
   if (WIPE.last !== null && WIPE.last !== state && WIPE_ON[state] && WIPE_ON[WIPE.last] && !(WIPE.last === 'play' && ['over', 'win'].includes(state))) WIPE.t = performance.now();
   if (WIPE.last !== state && state === 'title') titleIn = 0;
@@ -11710,7 +11991,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202611292329', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202611300014', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -12079,6 +12360,12 @@ function boot() {
     featGive: id => featDone(id),
     titleItems: () => titleItems(),
     clean: v => { CLEAN_SHOT = !!v; },
+    eve: () => eve ? { t: eve.t, end: EVE_END } : null,
+    eveAt: n => { if (eve) eve.t = n; },
+    lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
+    lessonReset: () => { SET.lessonDone = false; },
+    lessonNext: () => { if (lesson && lesson.i >= 0) lesson.force = true; },
+    fcam: () => ({ z: +FCAM.z.toFixed(3), x: Math.round(FCAM.x), y: Math.round(FCAM.y), on: FCAM.on, hold: FCAM.hold }),
     modSet: (id, v) => { MODS[id] = v; },
     toTitle: () => { if (paused) togglePause(); endlessMode = false; tutorial = null; state = 'title'; stateT = 30; titleSel = 0; },
     logEv: k => logEv(k),
