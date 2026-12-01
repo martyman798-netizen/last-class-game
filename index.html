@@ -1713,6 +1713,11 @@ function ragShared(e, r) {
       say(o.x, o.y - o.h - 6, 'STRIKE!', '#4fc3f7'); if (o.hp <= 0) killEnemy(o);
     }
   });
+  // a body sliding fast along the floor takes the light things with it
+  if (Math.abs(r.vx) > 2 && r.z < 20) props.forEach(o => {
+    if (o.gone || o.held || o.flat || o.heavy >= 9) return;
+    if (Math.abs(o.x - e.x) < o.w + 10 && Math.abs(o.y - e.y) < o.d + 7) { punt(o, r.vx * 1.1, (o.y - e.y) * 0.1, 1.4, 'body'); r.vx *= 0.75; }
+  });
   // bodies lying on top of each other slide apart a little
   if (r.grounded && classTime % 4 === 0) enemies.forEach(o => {
     if (o === e || !o.dead || !o.rag || !o.rag.grounded) return;
@@ -2073,10 +2078,29 @@ function layoutPropsBase() {
   spots.forEach(([t, x, y], i) => { if (i < 4 || Math.random() < 0.8) props.push(makeProp(t, x, y)); });
 }
 
+/* Light things that fall over: a hard enough knock spins them, and if they come down past halfway they
+   stay on their side (and lie lower - you can step over a fallen chair). Upright otherwise. */
+const TOPPLE = new Set(['chair', 'dchair', 'hchair', 'bin', 'cone', 'wetsign', 'fbox', 'box', 'trolley', 'tbag']);
+function settleProp(o) {
+  o.rot = wrapA(o.rot);
+  if (o.tg === undefined) {                             // decided as it touches down: still spinning hard, it goes over that way
+    const a = Math.abs(o.rot);
+    o.tg = Math.abs(o.rotV) > 0.12 && a < Math.PI - 0.6 ? sgn(o.rotV) * Math.PI / 2
+         : a < 1.05 ? 0 : a > Math.PI - 0.6 ? Math.PI * sgn(o.rot) : sgn(o.rot) * Math.PI / 2;   // otherwise it has to be well past tipping
+  }
+  const tg = o.tg, lying = Math.abs(tg) === Math.PI / 2;
+  o.rot += (tg - o.rot) * 0.3;
+  if (Math.abs(o.rot - tg) < 0.02) { o.rot = tg; o.rotV = 0; }
+  if (o.h0 === undefined) o.h0 = o.h;
+  o.h = lying ? Math.min(o.h0, o.w * 1.5) : o.h0;
+  if (lying && !o.down) { o.down = true; dust(o.x, o.y, 4, sgn(o.rot)); A.land(false); }
+  if (!lying) o.down = false;
+}
 function punt(o, vx, vy, vz, from) {
   const k = 1 / o.heavy;
   o.vx += vx * k; o.vy += vy * k; o.vz += (vz || 0) * k;
-  o.rotV += (vx * 0.06 + rnd(-0.05, 0.05)) * k;
+  o.rotV += (TOPPLE.has(o.type) ? vx * 0.03 + rnd(-0.02, 0.02) : vx * 0.06 + rnd(-0.05, 0.05)) * k;
+  if (TOPPLE.has(o.type)) o.rotV += sgn(vx) * Math.min(0.42, Math.max(0, Math.abs(vx) - 2.2) * 0.08) * k;      // a real knock tips it
   o.hitT = 12; o.flash = 5;
   o.lastFrom = from || null;
 }
@@ -2410,6 +2434,7 @@ function stepProps() {
         if (gore && o.bleed % (moving ? 5 : 24) === 0) bloodSpray(o.x, o.y - o.z - 3, o.y, 1, sgn(o.vx || 1) * 0.3, 0.5);
       }
     }
+    else if (TOPPLE.has(o.type)) { o.rot += o.rotV; o.rotV *= o.z <= 0 ? 0.8 : 0.97; if (o.z <= 0 && o.vz <= 0) settleProp(o); else o.tg = undefined; }
     else { o.rot += o.rotV; o.rotV *= 0.9; if (o.z <= 0) o.rot *= 0.86; }
 
     // a prop with speed on it hurts whoever it reaches
@@ -2437,6 +2462,21 @@ function stepProps() {
         damageProp(f, Math.round(o.dmg * 1.4 + spd * 2), sgn(o.vx || 1)); o.vx *= -0.3; o.vy *= 0.3;
         if (o.hp && o.thrown > 0 && !o.gone) damageProp(o, 99, sgn(o.vx || 1));
       }
+    });
+    if (spd > 1.2 && o.heavy < 9 && !o.flat && o.z < 30) props.forEach(q => {   // billiards: it knocks the next light thing on
+      if (q === o || q.gone || q.held || q.flat || q.heavy >= 9 || Math.abs(q.z - o.z) > Math.max(o.h, q.h)) return;
+      const dx = q.x - o.x, dy = q.y - o.y;
+      if (Math.abs(dx) > o.w + q.w || Math.abs(dy) > o.d + q.d) return;
+      const nx = sgn(dx || o.vx || 1), rel = (o.vx - q.vx) * nx;
+      if (rel <= 0.3) return;                                   // already moving apart
+      const m1 = o.heavy, m2 = q.heavy, v1 = o.vx, v2 = q.vx, e = 0.55;
+      o.vx = (m1 * v1 + m2 * v2 - m2 * e * (v1 - v2)) / (m1 + m2);
+      q.vx = (m1 * v1 + m2 * v2 + m1 * e * (v1 - v2)) / (m1 + m2);
+      q.vy += o.vy * 0.5 + dy * 0.04; q.vz = Math.max(q.vz, Math.min(3, rel * 0.35)); q.rotV += q.vx * 0.06;
+      if (TOPPLE.has(q.type)) q.rotV += sgn(q.vx) * Math.min(0.4, Math.abs(q.vx) * 0.07);
+      q.lastFrom = o.lastFrom; if (o.thrown > 0) q.thrown = Math.max(q.thrown || 0, 30); q.hitT = 8; q.flash = 3;
+      const ov = o.w + q.w - Math.abs(dx); q.x += nx * ov * 0.55; o.x -= nx * ov * 0.45;
+      A.tone(420 + rnd(0, 160), 260, 0.04, 'square', 0.035); burst((o.x + q.x) / 2, o.y - Math.min(o.h, q.h) * 0.5, 3, '#ffffff', 1.4);
     });
     // a severed limb only hurts people once the player has thrown or kicked it
     const armed = o.type !== 'limb' || o.thrown > 0 || o.lastFrom === 'player';
@@ -2759,8 +2799,9 @@ function drawProp(o) {
     return;
   }
   ctx.save();
-  ctx.translate(x, y);
-  if (o.rot) ctx.rotate(Math.round(o.rot / RQ) * RQ);
+  const rq = o.rot ? Math.round(o.rot / RQ) * RQ : 0;
+  ctx.translate(x, y - (rq && TOPPLE.has(o.type) ? Math.round((o.w || 0) * Math.abs(Math.sin(rq))) : 0));
+  if (rq) ctx.rotate(rq);
   const lit = o.flash > 0 && o.flash % 2 === 0;
   if (drawXProp(o, lit)) { ctx.restore(); return; }
   if (drawFixedProp(o, lit)) { ctx.restore(); return; }
@@ -8159,7 +8200,7 @@ function update() {
   if (treeReq) { treeReq = false; if (state === 'play' && progression() && !(dungeon && !dungeon.story)) openTree(); }
   if (state === 'loot') return;
   stepWorldEvent();
-  stepTrails();
+  stepTrails(); stepRoomFX();
 
   if (banner && --banner.t <= 0) banner = null;
 
@@ -9403,8 +9444,76 @@ const ATMOS = {
   alley:  { beam: 'rgba(150,180,255,A)', a: 0.04, dust: '#c8d8ff', grade: 'rgba(60,90,200,.08)' },
   hall:   { beam: 'rgba(255,214,150,A)', a: 0.05, dust: '#ffe4bc', grade: 'rgba(255,170,90,.05)' },
   living: { beam: 'rgba(255,214,150,A)', a: 0.06, dust: '#ffe4bc', grade: 'rgba(255,170,90,.06)' },
-  title:  { beam: 'rgba(255,236,200,A)', a: 0.06, dust: '#fff3d6', grade: null, walkers: 1 }
+  title:  { beam: 'rgba(255,236,200,A)', a: 0.06, dust: '#fff3d6', grade: null, walkers: 1 },
+  // the crawl's rooms
+  spin:    { beam: 'rgba(255,79,163,A)',  a: 0.06, dust: '#ffc6e8', grade: 'rgba(150,40,200,.08)' },
+  pool:    { beam: 'rgba(170,235,255,A)', a: 0.08, dust: '#e1f5fe', grade: 'rgba(60,180,255,.05)', caustics: 1 },
+  freezer: { beam: 'rgba(205,235,255,A)', a: 0.05, dust: '#ffffff', grade: 'rgba(120,190,255,.11)', flicker: 2, breath: 1 },
+  play:    { beam: 'rgba(255,236,170,A)', a: 0.06, dust: '#fff3c4', grade: 'rgba(255,200,80,.04)' },
+  park:    { beam: 'rgba(170,200,255,A)', a: 0.035, dust: '#dfe8ff', grade: 'rgba(30,60,150,.11)', flies: 1 },
+  carpark: { beam: 'rgba(215,255,215,A)', a: 0.04, dust: '#e8ffe8', grade: 'rgba(80,140,90,.08)', flicker: 2 },
+  homekit: { beam: 'rgba(255,224,170,A)', a: 0.06, dust: '#ffe9c4', grade: 'rgba(255,170,90,.05)' },
+  landing: { beam: 'rgba(255,214,150,A)', a: 0.04, dust: '#ffe4bc', grade: 'rgba(110,70,160,.08)' }
 };
+/* LIGHT POOLS: the things in a room that give off light throw it on the floor (and glow where the light is):
+   street lamps, floor lamps, the fish tank, the telly, the fryer, the drinks machine, the phone box, neon signs.
+   Stamped additively from one soft blob per colour; brighter when the room is dark. */
+const LIGHTS = {
+  lamppost: { c: [255, 214, 140], r: 50, top: 1, a: 0.2 }, lamp: { c: [255, 200, 120], r: 36, top: 1, a: 0.2 },
+  aquarium: { c: [79, 195, 247], r: 28, a: 0.16 }, tv: { c: [140, 180, 255], r: 28, a: 0.15, flick: 1 }, fryer: { c: [255, 140, 40], r: 26, a: 0.14 },
+  sodaf: { c: [255, 82, 82], r: 22, a: 0.12 }, phonebox: { c: [255, 240, 200], r: 30, a: 0.16, top: 1 }, sbike: { c: [255, 79, 163], r: 14, a: 0.12 },
+  stove: { c: [255, 120, 40], r: 20, a: 0.1 }, fridge: { c: [210, 235, 255], r: 18, a: 0.07 }
+};
+const GLOW = {};
+function glowOf(c) {                                     // a soft round blob of one colour, made once
+  const k = c.join(','); if (GLOW[k]) return GLOW[k];
+  const g = document.createElement('canvas'); g.width = g.height = 64; const x = g.getContext('2d');
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(' + k + ',1)'); gr.addColorStop(0.45, 'rgba(' + k + ',.45)'); gr.addColorStop(1, 'rgba(' + k + ',0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (GLOW[k] = g);
+}
+function drawLightPools() {
+  if (ATM_OFF || !(ATM_PART & 1) || state === 'title') return;
+  const md = roomMood(), night = !!(md.glow || (md.light != null && md.light < 0.85)), boost = night ? 1.7 : 1;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  props.forEach(o => {
+    const L = LIGHTS[o.type]; if (!L || o.gone || o.down) return;
+    let a = L.a * boost; if (L.flick) a *= 0.75 + 0.25 * Math.sin(classTime * 0.31 + o.x) * Math.sin(classTime * 0.07);
+    if (o.hp != null && PROPT[o.type].hp && o.hp < PROPT[o.type].hp * 0.35 && (classTime + o.x) % 37 < 9) a *= 0.3;     // a broken one flickers
+    const img = glowOf(L.c), r = L.r;
+    ctx.globalAlpha = Math.min(0.5, a); ctx.drawImage(img, o.x - r, o.y - r * 0.32 + 2, r * 2, r * 0.64);                  // on the floor
+    if (L.top) { ctx.globalAlpha = Math.min(0.6, a * 1.6); ctx.drawImage(img, o.x - r * 0.35, o.y - o.h - r * 0.35, r * 0.7, r * 0.7); }   // the bulb
+  });
+  (decor || []).forEach(d => {                           // neon signs glow on the wall around them
+    if (d.kind !== 'neon' || d.dead) return;
+    const img = glowOf([255, 79, 163]); ctx.globalAlpha = 0.16 * boost * (0.85 + 0.15 * Math.sin(classTime * 0.2 + d.x));
+    ctx.drawImage(img, d.x - d.w * 0.4 - 12, d.y - 14, d.w * 0.8 + 24 + d.w * 0.2, d.h + 28);
+  });
+  ctx.restore();
+  const A = atmos();
+  if (A.caustics) {                                      // the pool throws moving light on the floor by its edge
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(160,230,255,.10)';
+    for (let i = 0; i < 26; i++) {
+      const x = ((i * 37.3 + Math.sin(classTime * 0.02 + i) * 14 + classTime * 0.12) % LW + LW) % LW, y = DEPTH_TOP + 2 + ((i * 13) % 26) + Math.sin(classTime * 0.03 + i * 1.7) * 2;
+      ctx.fillRect(Math.round(x), Math.round(y), 6 + (i % 3) * 3, 1);
+    }
+    ctx.restore();
+  }
+}
+/* the rooms breathing: cold breath in the freezer, fireflies in the park */
+function stepRoomFX() {
+  if (ATM_OFF || state !== 'play') return;
+  const A = atmos();
+  if (A.breath && classTime % 6 === 0) {
+    const who = [player].concat(enemies.filter(e => !e.dead && !e.crowd && !e.lrag));
+    const a = who[(classTime / 6 | 0) % who.length];
+    if (a && ((classTime / 6 | 0) + (a.id || 0)) % 7 === 0) {
+      const hx = a.x + (a.face || 1) * 7, hy = a.y - (a.baseZ || 0) - (a.airY || 0) - (a === player ? 38 : (a.h || 40) - 10);
+      for (let i = 0; i < 3; i++) parts.push({ puff: true, x: hx, y: hy, vx: (a.face || 1) * rnd(0.3, 0.7), vy: rnd(-0.25, -0.05), g: 0, life: rnd(22, 34), col: '#eef6ff', s: rnd(1.1, 1.8), grow: 0.06 });
+    }
+  }
+  if (A.flies && classTime % 9 === 0 && parts.length < 300)
+    parts.push({ x: rnd(30, LW - 30), y: rnd(150, 240), vx: rnd(-0.25, 0.25), vy: rnd(-0.2, 0.1), g: 0, life: rnd(60, 110) | 0, col: pick(['#fff59d', '#ffee58', '#f0f4c3']), s: 1 });
+}
 const atmos = () => { const k = curRoom(); return ATMOS[k] || ATMOS[(ROOMS[k] || {}).kind] || ATMOS.gym; };
 const DUST = Array.from({ length: 46 }, (_, i) => ({ x: (i * 97.3) % 480, y: 40 + (i * 53.7) % 220, s: 0.08 + (i % 7) * 0.025, ph: i * 1.7 }));
 function beamAt(x, y, A) { const sl = A.slant || 1; for (let i = 0; i < 4; i++) { const bx = 54 + i * 112 + (y - 44) * 0.32 * sl, w = 26 + (y - 44) * 0.16; if (x > bx && x < bx + w) return 1; } return 0; }
@@ -12772,6 +12881,7 @@ function render() {
   if (dungeon) dgDrawWorld();
   if (state !== 'title') drawChunkShadows();
   drawAtmosBack();
+  drawLightPools();
 
   if (state === 'title') { ctx.restore(); drawTitle(); if (menu) drawMenu(); if (SPLASH.t > 0) drawSplash(); return; }
 
@@ -13641,7 +13751,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612011836', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612011949', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -14020,6 +14130,9 @@ function boot() {
     pushProp: (i, vx) => { if (props[i]) { props[i].vx = vx; } },
     fx: () => ({ geysers: geysers.length, puddles: puddles.length, props: props.map(o => o.type) }),
     techForce: v => { TECH_FORCE = v; },
+    propRot: () => props.map(o => ({ t: o.type, x: Math.round(o.x), rot: +(o.rot || 0).toFixed(2), down: !!o.down, h: o.h })),
+    puntIt: (i, v) => { if (props[i]) punt(props[i], v, 0, 2, 'player'); },
+    ragPush: vx => { const e = enemies.find(z => z.dead && z.rag); if (e) { e.rag.vx = vx; e.rag.vz = Math.min(e.rag.vz, 0); } return !!e; },
     chuckNow: () => { enemies.forEach(e => { e.chuckCool = 0; e.chuckForce = true; e.hasToken = false; e.cool = 30; }); },
     chuckState: () => { const e = enemies.find(z => z.chuck) || enemies.find(z => !z.dead && !z.crowd); if (!e) return null; const c = e.chuck; const o = c ? c.o : props.find(q => q.foeT > 0); return { st: e.st, ph: c ? c.ph : null, t: c ? c.t : 0, arms: e.arms === undefined ? null : +e.arms.toFixed(2), ex: Math.round(e.x), o: o ? { x: Math.round(o.x), y: Math.round(o.y), z: Math.round(o.z), vx: +o.vx.toFixed(1), foeT: o.foeT || 0, held: !!o.held } : null }; },
     pHP: () => player.hp,
@@ -14034,7 +14147,7 @@ function boot() {
     lessonEnd: () => { if (lesson) endLesson(true); },
     dgAllDoors: () => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; ['w', 'e', 'n', 's'].forEach((k, i) => { if (R.n[k] == null) R.n[k] = (dungeon.cur + i + 1) % dungeon.rooms.length; }); R.cleared = true; },
     dgLay: (k, v, type) => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; const ST = { gym: 1, locker: 1, spin: 1, pool: 1, diner: 2, kitchen: 2, freezer: 2, play: 2, street: 3, alley: 3, park: 3, carpark: 3, hall: 4, living: 4, homekit: 4, landing: 4 };
-      ROUNDS[dungeon.cur].room = k; ROUNDS[dungeon.cur].stage = ST[k] || 1; ROUNDS[dungeon.cur].mood = DG_FLOORS[(ST[k] || 1) - 1].moods[0]; R.lay = v; if (type) R.type = type; roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null);
+      ROUNDS[dungeon.cur].room = k; ROUNDS[dungeon.cur].name = (ROOMS[k] || {}).name || k.toUpperCase(); ROUNDS[dungeon.cur].stage = ST[k] || 1; ROUNDS[dungeon.cur].mood = DG_FLOORS[(ST[k] || 1) - 1].moods[0]; R.lay = v; if (type) R.type = type; roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null);
       return props.map(o => [o.type, Math.round(o.x), Math.round(o.y)]); },
     dgPockets: () => { const out = [];
       Object.entries(DG_LAYOUTS).forEach(([k, vs]) => vs.forEach((V, vi) => {
