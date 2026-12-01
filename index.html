@@ -512,6 +512,8 @@ function keyDown(k, rep) {
   if (state === 'levelup' && (k === 'p' || k === 'escape')) { menuQ.push('k'); return; }
   if (k === 't' && state === 'play' && !paused) treeReq = true;
   if (k === 'i' && state === 'play' && !paused) { bagNow(); return; }
+  if (mapOpen) { if (['tab', 'escape', 'p', 'enter', ' ', 'j', 'l', 'map'].includes(k)) closeMap(); return; }
+  if ((k === 'tab' || k === 'map') && state === 'play' && !paused && dungeon) { openMap(); return; }
   if (k === 'p' || k === 'escape') togglePause();
   if (paused) { pauseKey(k); return; }
   menuQ.push(k);
@@ -550,7 +552,7 @@ function pollPad() {
     const b = gp.buttons[i], down = !!b && (b.pressed || b.value > 0.5);
     if (down && !GP.prev[i]) {                     // SELECT in a fight opens the skill tree; elsewhere it's back
       GP.active = true; GP.key = GP.key || {};
-      GP.key[i] = i == 8 && state === 'play' && !paused && !menu ? 't' : GP_MAP[i]; keyDown(GP.key[i], false);
+      GP.key[i] = i == 8 && (state === 'play' || mapOpen) && !paused && !menu ? (dungeon ? 'map' : 't') : GP_MAP[i]; keyDown(GP.key[i], false);
     }
     if (!down && GP.prev[i]) keyUp((GP.key && GP.key[i]) || GP_MAP[i]);
     GP.prev[i] = down;
@@ -796,6 +798,8 @@ cv.addEventListener('pointerdown', e => {
   else if (paused) pauseTap(x, y);
   else if (state === 'title' && newerBuild && x > UPDATE_BOX.x && y > UPDATE_BOX.y && y < UPDATE_BOX.y + UPDATE_BOX.h) location.reload();
   else if (state === 'title') titleTap(x, y);
+  else if (mapOpen) closeMap();
+  else if (state === 'play' && dungeon && miniMapAt(x, y)) openMap();
   else if (state === 'play' && hudButtonAt(x, y)) { const b = hudButtonAt(x, y); if (b === 'bag') bagNow(); else togglePause(); }
   else if (state === 'play' && e.pointerType !== 'mouse' && portraitTouch(e)) { /* taunt */ }
   else if (state === 'play' && mouseFight(e)) { /* left click light, right click heavy */ }
@@ -5496,6 +5500,8 @@ const PAUSE_ITEMS = ['RESUME', 'BACKPACK', 'SKILL WEB', 'SETTINGS', 'CONTROLS', 
 function togglePause() {
   if (state !== 'play' && !paused) return;
   paused = !paused; pauseSel = 0;
+  const mi = PAUSE_ITEMS.indexOf('MAP');                 // the crawl's pause menu has the floor map
+  if (dungeon && mi < 0) PAUSE_ITEMS.splice(1, 0, 'MAP'); else if (!dungeon && mi >= 0) PAUSE_ITEMS.splice(mi, 1);
   M.muffle(paused);
   A.tone(paused ? 520 : 780, paused ? 390 : 1040, 0.08, 'square', 0.12);
   ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; });
@@ -5514,6 +5520,7 @@ function pauseKey(k) {
 function pauseChoose(i) {
   const it = PAUSE_ITEMS[i];
   if (it === 'RESUME') togglePause();
+  else if (it === 'MAP') { togglePause(); openMap(); }
   else if (it === 'SKIP LESSON') { togglePause(); if (lesson) endLesson(true); }
   else if (it === 'SKILL WEB') { togglePause(); if (state === 'play') openTree(); }
   else if (it === 'BACKPACK') { togglePause(); if (state === 'play') openBag('pause'); }
@@ -5523,7 +5530,8 @@ function pauseChoose(i) {
   else if (it === 'QUIT TO TITLE') { togglePause(); if (!tutorial && !dungeon) saveBest(); if (dungeon) { dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; } dgWant = false; endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0;
     player = makePlayer(); enemies = []; shots = []; pickups = []; clearBlood(); layoutProps(); }
 }
-const pauseRow = i => ({ x: LW / 2 - 66, y: 62 + i * 17, w: 132, h: 14 });
+const pauseStep = () => PAUSE_ITEMS.length > 7 ? 15 : 17;      // the crawl's MAP (and SKIP LESSON) make the list longer
+const pauseRow = i => ({ x: LW / 2 - 66, y: 62 + i * pauseStep(), w: 132, h: pauseStep() - 3 });
 function pauseTap(x, y) {
   for (let i = 0; i < PAUSE_ITEMS.length; i++) {
     const r = pauseRow(i);
@@ -5663,7 +5671,7 @@ function bark(e, kind, chance, pool) {
   if (!e || e.dead || e.crowd || scene || state !== 'play' || barkCool > 0 || Math.random() > chance) return;
   const lines = pool || (BARKS[barkKey(e)] || {})[kind];
   if (!lines || !lines.length) return;
-  if (enemies.filter(o => o.bark).length >= 2) return;
+  if (enemies.some(o => o.bark)) return;               // one speech bubble at a time
   let txt = pick(lines);
   if (lines.length > 1 && e.lastBark === txt) txt = pick(lines);
   e.bark = { txt, t: 0, life: 110 + txt.length * 2 }; e.lastBark = txt;
@@ -5727,12 +5735,20 @@ function drawBarks() {
 function say(x, y, txt, col, big) {
   const same = floats.find(f => f.txt === txt && Math.abs(f.x - x) < 40 && 44 - f.life < 22);
   if (same) { same.life = 44; same.x = x; return; }
+  const num = /^-?\d+$/.test(String(txt));
+  if (num) {                                            // a flurry on one target reads as one number going up
+    const n = floats.find(f => f.num && Math.sign(+f.txt || 1) === Math.sign(+txt || 1) && Math.abs(f.x - x) < 34 && Math.abs(f.y - y) < 34 && 44 - f.life < 26);
+    if (n) { const v = +n.txt + +txt; n.txt = (v < 0 ? '' : String(txt).startsWith('-') ? '-' : '') + v; n.life = 44; n.pop = 6; n.x = x; return; }
+  } else if (!big) {                                    // chatter: a few at a time, fewer when the room is busy
+    const crowd = enemies.filter(e => !e.dead && !e.crowd).length >= 3, chat = floats.filter(f => !f.big && !f.num);
+    if (chat.length >= (crowd ? 2 : 4)) floats.splice(floats.indexOf(chat[0]), 1);
+  }
   for (let i = 0; i < 4; i++) {
     const hit = floats.find(f => Math.abs(f.x - x) < (big || f.big ? 70 : 38) && Math.abs(f.y - y) < (big || f.big ? 16 : 9));
     if (!hit) break;
     y = hit.y - (big || hit.big ? 17 : 10);
   }
-  floats.push({ x, y, txt, col: col || '#fff', life: 44, vy: -0.75, big });
+  floats.push({ x, y, txt, col: col || '#fff', life: 44, vy: -0.75, big, num });
   const small = floats.filter(f => !f.big);
   if (small.length > 6) floats.splice(floats.indexOf(small[0]), 1);
   const bigs = floats.filter(f => f.big);
@@ -8104,7 +8120,8 @@ function update() {
   if (state !== 'select' && state !== 'loot' && state !== 'bag' && state !== 'title' && state !== 'levelup' && state !== 'over') menuQ.length = 0;
   if (menu) { menuQ.length = 0; clearEdges(); return; }
   if (state === 'play' && !paused && isPortrait()) togglePause();
-  if (paused) { clearEdges(); return; }
+  if (paused || mapOpen) { clearEdges(); return; }
+  simT++;
   if (flashScreen > 0) flashScreen--;
   if (hurtVig > 0) hurtVig--;
   camKX *= 0.72; camKY *= 0.72;
@@ -8965,7 +8982,7 @@ function dgDrawWorld() {
     else { ctx.beginPath(); ctx.moveTo(0, dy * 6); ctx.lineTo(-8, -dy * 2); ctx.lineTo(8, -dy * 2); ctx.fill(); }
     ctx.globalAlpha = 1;
     if (!open) { ctx.fillStyle = '#ff5252'; ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillText('X', 0, 2); }
-    const ic = icon(j); if (ic && open) { ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(ic, dx * -10, dy ? dy * -10 : -10); }
+    const ic = icon(j); if (ic && open) roomGlyph(D.rooms[j], dx * -10 - 3, (dy ? dy * -10 : -10) - 5, 1);
     ctx.restore(); ctx.textAlign = 'left';
   };
   if (R.n.w != null) arrow(WALL_L - 10, mid, -1, 0, R.n.w);
@@ -9002,20 +9019,102 @@ function dgDrawWorld() {
     ctx.strokeStyle = '#ffd23f'; ctx.globalAlpha = glow; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(LW / 2, 222, 18, 7, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
   }
 }
-/* the corner of the HUD: the map, the cash */
+/* ---------- maps ----------
+   The minimap sits top right, left of the style rank, on a solid plate; it fades back while you fight.
+   TAB (pad: VIEW/SELECT, touch: tap it) opens the whole floor: every room you've seen, which are done,
+   where the shop, the supply closet and the bosses are, and where you are. The fight waits. */
+let mapOpen = false, mapT = 0, simT = 0;
+function openMap() { if (!dungeon || state !== 'play') return; mapOpen = true; mapT = 0; M.muffle(true); A.tone(520, 700, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
+function closeMap() { mapOpen = false; M.muffle(false); A.tone(700, 520, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
+const MINI = { cw: 9, ch: 7, y: () => isTouch() && !GP.active ? 32 : 6 };   // on a phone the SETTINGS/BAG pills own the top-right corner
+function miniMapAt(x, y) { const r = HUD.miniRect; return !!r && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; }
+const ROOM_COL = { boss: '#ff5252', mini: '#ff9800', shop: '#4dd0b4', treasure: '#ffd23f', start: '#8bc34a' };
+function roomGlyph(r, x, y, s) {                         // a tiny picture for the kind of room: skull, $, ?, !, flag
+  ctx.fillStyle = ROOM_COL[r.type] || '#fff';
+  const P = (a, b, w, h) => ctx.fillRect(x + a * s, y + b * s, w * s, h * s);
+  if (r.type === 'boss') { P(0, 0, 5, 3); P(1, 3, 3, 2); ctx.fillStyle = '#1b1630'; P(1, 1, 1, 1); P(3, 1, 1, 1); P(2, 4, 1, 1); }
+  else if (r.type === 'mini') { P(2, 0, 1, 3); P(2, 4, 1, 1); }
+  else if (r.type === 'shop') { P(1, 0, 3, 1); P(0, 1, 1, 1); P(1, 2, 3, 1); P(4, 3, 1, 1); P(1, 4, 3, 1); P(2, -1, 1, 6); }
+  else if (r.type === 'treasure') { P(1, 0, 3, 1); P(4, 1, 1, 1); P(2, 2, 2, 1); P(2, 4, 1, 1); }
+  else if (r.type === 'start') { P(1, 0, 1, 5); P(2, 0, 3, 2); }
+}
 function dgDrawHUD() {
   const D = dungeon; if (!D || !D.rooms.length || state === 'dgend') return;
-  const cw = 8, ch = 6, ox = LW - 30 - 9 * cw, oy = 28;      // left of the style rank
-  ctx.fillStyle = 'rgba(10,8,20,.6)'; ctx.fillRect(ox - 3, oy - 3, 9 * cw + 6, 5 * ch + 16);
+  const { cw, ch } = MINI, R = D.rooms[D.cur], seen = D.rooms.filter(r => r.seen);   // just the part of the floor you've seen
+  const x0 = Math.min(...seen.map(r => r.x)), x1 = Math.max(...seen.map(r => r.x)), y0 = Math.min(...seen.map(r => r.y)), y1 = Math.max(...seen.map(r => r.y));
+  const gw = Math.max(4, x1 - x0 + 1), gh = Math.max(3, y1 - y0 + 1), mw = Math.max(gw * cw, 62), right = LW - 72;
+  const ox = right - mw + Math.round((mw - (x1 - x0 + 1) * cw) / 2), oy = MINI.y() + Math.round((gh - (y1 - y0 + 1)) * ch / 2);
+  const bx = right - mw - 4, by = MINI.y() - 3, bw = mw + 8, bh = gh * ch + 17;
+  HUD.miniRect = { x: bx, y: by, w: bw, h: bh };
+  const fighting = R && !R.cleared && enemies.some(e => !e.dead && !e.crowd);
+  HUD.mapA = (HUD.mapA === undefined ? 1 : HUD.mapA) + ((fighting ? 0.45 : 1) - (HUD.mapA === undefined ? 1 : HUD.mapA)) * 0.08;
+  ctx.save(); ctx.globalAlpha = HUD.mapA;
+  ctx.fillStyle = '#0d0a18'; ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = '#2a2340'; ctx.fillRect(bx, by, bw, 1); ctx.fillRect(bx, by + bh - 1, bw, 1);
+  const at = r => [ox + (r.x - x0) * cw, oy + (r.y - y0) * ch];
+  D.rooms.forEach(r => {                                 // the corridors first
+    if (!r.seen) return; const [x, y] = at(r);
+    Object.values(r.n).forEach(j => { const q = D.rooms[j]; if (!q.seen || j < r.id) return; const [qx, qy] = at(q);
+      ctx.fillStyle = '#3a3150'; if (qy === y) ctx.fillRect(Math.min(x, qx) + cw - 2, y + 2, Math.abs(qx - x) - cw + 3, 2); else ctx.fillRect(x + 3, Math.min(y, qy) + ch - 2, 2, Math.abs(qy - y) - ch + 3); });
+  });
   D.rooms.forEach(r => {
     if (!r.seen) return;
-    const x = ox + (r.x + 4) * cw, y = oy + (r.y + 2) * ch, cur = r.id === D.cur;
-    ctx.fillStyle = cur ? '#fff' : r.visited ? '#6b6388' : '#3a3150'; ctx.fillRect(x, y, cw - 1, ch - 1);
-    const c = r.type === 'boss' ? '#ff5252' : r.type === 'shop' ? '#4dd0b4' : r.type === 'treasure' ? '#ffd23f' : null;
-    if (c) { ctx.fillStyle = c; ctx.fillRect(x + 2, y + 1, cw - 5, ch - 3); }
+    const [x, y] = at(r), cur = r.id === D.cur;
+    ctx.fillStyle = cur ? '#fff' : r.cleared ? '#6b6388' : r.visited ? '#4a4266' : '#2a2340'; ctx.fillRect(x, y, cw - 1, ch - 1);
+    if (!cur && ROOM_COL[r.type] && r.type !== 'start') { ctx.fillStyle = ROOM_COL[r.type]; ctx.fillRect(x + 2, y + 2, cw - 5, ch - 5); }
   });
-  ctx.font = 'bold 7px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, ox, oy + 5 * ch + 9);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#9fa8da'; ctx.fillText('FLOOR ' + D.floor, ox + 9 * cw, oy + 5 * ch + 9); ctx.textAlign = 'left';
+  ctx.font = 'bold 6px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, bx + 3, by + bh - 4);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#9fa8da';
+  ctx.fillText((isTouch() && !GP.active ? 'TAP' : GP.active ? 'VIEW' : 'TAB') + ' MAP  F' + D.floor, bx + bw - 3, by + bh - 4);
+  ctx.restore(); ctx.textAlign = 'left';
+}
+function drawFloorMap() {
+  const D = dungeon; if (!D) { mapOpen = false; return; }
+  mapT++;
+  ctx.fillStyle = 'rgba(8,5,18,' + Math.min(0.93, mapT / 7) + ')'; ctx.fillRect(0, 0, LW, LH);
+  const cw = 34, ch = 22, gx = 10, gy = 8, cols = 9, rows = 5, W = cols * cw + (cols - 1) * gx, H = rows * ch + (rows - 1) * gy;
+  const ox = Math.round(LW / 2 - W / 2), oy = 60;
+  ctx.fillStyle = '#120e22'; ctx.fillRect(ox - 12, oy - 10, W + 24, H + 20);
+  ctx.fillStyle = '#2a2340'; ctx.fillRect(ox - 12, oy - 10, W + 24, 1); ctx.fillRect(ox - 12, oy + H + 9, W + 24, 1);
+  ctx.textAlign = 'center'; bigText('FLOOR ' + D.floor + ':  ' + D.F.name, LW / 2, 30, 20, '#ffd23f', { grad: '#fff6c8' });
+  ctx.font = '7px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText(D.F.sub + (D.story ? '' : '   -   AFTER HOURS'), LW / 2, 44);
+  const at = r => [ox + (r.x + 4) * (cw + gx), oy + (r.y + 2) * (ch + gy)];
+  D.rooms.forEach(r => {                                 // corridors
+    if (!r.seen) return; const [x, y] = at(r);
+    Object.values(r.n).forEach(j => { const q = D.rooms[j]; if (!q.seen || j < r.id) return; const [qx, qy] = at(q);
+      ctx.fillStyle = r.visited && q.visited ? '#6b6388' : '#3a3150';
+      if (qy === y) ctx.fillRect(Math.min(x, qx) + cw, y + ch / 2 - 2, gx, 4); else ctx.fillRect(x + cw / 2 - 2, Math.min(y, qy) + ch, 4, gy); });
+  });
+  const NAME = { boss: 'BOSS', mini: 'MID-BOSS', shop: 'SHOP', treasure: 'CLOSET', start: 'START' };
+  D.rooms.forEach(r => {
+    if (!r.seen) return;
+    const [x, y] = at(r), cur = r.id === D.cur, col = ROOM_COL[r.type];
+    ctx.fillStyle = r.visited ? (r.cleared ? '#2e2748' : '#3a1e2e') : '#17122a'; ctx.fillRect(x, y, cw, ch);
+    ctx.fillStyle = cur ? '#ffffff' : col || (r.visited ? '#6b6388' : '#3a3150'); ctx.fillRect(x, y, cw, 1); ctx.fillRect(x, y + ch - 1, cw, 1); ctx.fillRect(x, y, 1, ch); ctx.fillRect(x + cw - 1, y, 1, ch);
+    if (col) roomGlyph(r, x + 4, y + 3, 2);
+    ctx.font = '5px monospace'; ctx.textAlign = 'center';
+    if (NAME[r.type]) { ctx.fillStyle = col; ctx.fillText(NAME[r.type], x + cw / 2 + (col ? 4 : 0), y + ch - 4); }
+    else if (!r.visited) { ctx.fillStyle = '#6b6388'; ctx.fillText('?', x + cw / 2, y + ch / 2 + 2); }
+    if (r.cleared && r.visited && r.type !== 'start') { ctx.fillStyle = '#8bc34a'; ctx.fillRect(x + cw - 8, y + 4, 1, 2); ctx.fillRect(x + cw - 7, y + 6, 1, 1); ctx.fillRect(x + cw - 6, y + 3, 1, 3); ctx.fillRect(x + cw - 5, y + 2, 1, 2); }
+    if (r.type === 'shop' || r.type === 'treasure') { const left = (r.items || []).filter(i => !i.taken).length; if (r.items && !left) { ctx.fillStyle = '#6b6388'; ctx.fillText('empty', x + cw / 2 + 4, y + ch - 4 - 6); } }
+    if (cur) {                                           // you are here
+      const b = (mapT >> 4) % 2;
+      const mx = x + cw / 2 + 2, my = y + 4 - b;
+      ctx.fillStyle = '#fff'; ctx.fillRect(mx - 3, my, 7, 7); ctx.fillStyle = C().col; ctx.fillRect(mx - 2, my + 1, 5, 5);
+    }
+  });
+  // the key, and what you're carrying
+  const ky = oy + H + 14; ctx.textAlign = 'left'; ctx.font = '6px monospace';
+  [['boss', 'BOSS'], ['mini', 'MID-BOSS'], ['shop', 'SHOP'], ['treasure', 'SUPPLY CLOSET'], ['start', 'START']].forEach(([t, n], i) => {
+    const x = ox + i * 64; roomGlyph({ type: t }, x, ky - 5, 1); ctx.fillStyle = '#b8aed0'; ctx.fillText(n, x + 8, ky);
+  });
+  ctx.fillStyle = '#8bc34a'; ctx.fillText('v = cleared', ox + 5 * 64, ky);
+  ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace';
+  const left = D.rooms.filter(r => (r.type === 'fight' || r.type === 'mini') && !r.cleared).length;
+  ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash + '     ' + (left ? left + (left === 1 ? ' FIGHT' : ' FIGHTS') + ' LEFT' : 'EVERY FIGHT DONE') + '     ' + D.items.length + (D.items.length === 1 ? ' ITEM' : ' ITEMS'), LW / 2, ky + 14);
+  ctx.font = '6px monospace'; ctx.fillStyle = '#6b6388';
+  ctx.fillText(isTouch() && !GP.active ? 'tap to close' : GP.active ? 'VIEW or B to close' : 'TAB or ESC to close', LW / 2, LH - 8);
+  ctx.textAlign = 'left';
 }
 
 /* ---------- the title menu ---------- */
@@ -13122,6 +13221,7 @@ function render() {
   if (lesson && state === 'play' && !CLEAN_SHOT) drawLesson();
   if (ticker && state === 'play') { if (++ticker.t > 210) ticker = null; else drawTicker(); }
   if (paused) drawPause();
+  if (mapOpen) drawFloorMap();
   if (menu) drawMenu();
 }
 
@@ -13262,7 +13362,7 @@ function drawClear() {
 
 function drawPause() {
   dim(0.9);
-  const fy = 30, fh = 182;
+  const fy = 30, fh = Math.max(182, 62 + (PAUSE_ITEMS.length - 1) * pauseStep() + pauseStep() - 3 + 21 - fy);
   windowFrame(LW / 2 - 84, fy, 168, fh, null);
   ctx.textAlign = 'center'; bigText('PAUSED', LW / 2, fy + 22, 30, '#ffd23f', { grad: '#fff6c8' });
   PAUSE_ITEMS.forEach((it, i) => {
@@ -13562,7 +13662,7 @@ function drawWipe() {
 /* ============================== HUD ==============================
    One framed panel top-left (portrait, health with a damage trail, stamina, finisher pips, fury, level),
    the score top-right counting up, everything in the same pixel style. */
-addEventListener('mousemove', e => { const r = cv.getBoundingClientRect(); HUD.mx = (e.clientX - r.left) / r.width * LW; HUD.my = (e.clientY - r.top) / r.height * LH; });
+addEventListener('mousemove', e => { const r = cv.getBoundingClientRect(); HUD.mx = (e.clientX - r.left) / r.width * LW; HUD.my = (e.clientY - r.top) / r.height * LH; HUD.mt = performance.now(); });
 const HUD = { mx: -1, my: -1, ghost: 1, ghostT: 0, heal: 0, lastHp: null, score: 0, pop: 0, lastCombo: 0, comboPop: 0, hit: 0 };
 function stepHUD() {
   const p = player; if (!p) return;
@@ -13607,7 +13707,7 @@ function finPip(x, y, f, ready) {                    // a pixel diamond (7 rows)
     ctx.fillRect(x + 3 - (w >> 1), y + r, w, 1);
   });
 }
-const HUD_X = 6, HUD_Y = 5, HUD_W = 176, HUD_H = 40;
+const HUD_X = 6, HUD_Y = 5, HUD_W = 150, HUD_H = 40;
 function drawStatusPanel() {
   const p = player, x = HUD_X, y = HUD_Y, c = C();
   const shake = HUD.hit > 0 ? (HUD.hit % 2 ? 1 : -1) : 0;
@@ -13626,6 +13726,7 @@ function drawStatusPanel() {
   ctx.textAlign = 'left'; ctx.fillStyle = c.col; ctx.fillText(c.name, bx, y + 9);
   SLOTS.forEach((sl, i) => {
     const it = gear[sl] && ITEMS[gear[sl]], gx = x + HUD_W - 5 - (SLOTS.length - i) * 10, gy = y + 2;
+    if (!it) return;                                    // only what you're wearing
     ctx.fillStyle = '#000'; ctx.fillRect(gx, gy, 9, 9);
     ctx.fillStyle = it ? RARITY[it.rar].c : '#2a2340'; ctx.fillRect(gx, gy, 9, 1);
     if (it) drawItemIcon(it, gx, gy + 1, 0.8); else { ctx.fillStyle = '#3a3150'; ctx.fillRect(gx + 4, gy + 4, 1, 1); }
@@ -13653,9 +13754,10 @@ function drawStatusPanel() {
   ctx.textAlign = 'left';
   drawXPBar(); drawClassTrait();
 }
-const HUD_BTNS = () => [{ id: 'bag', x: LW - 128, y: 5, w: 50, h: 16, lab: 'BAG', key: K('bag') }, { id: 'set', x: LW - 74, y: 5, w: 68, h: 16, lab: 'SETTINGS', key: 'P' }];
-function drawHudButtons() {                             // mouse players get the same two buttons the phone has (top right)
-  if (isTouch() && !GP.active) return;
+const HUD_BTNS = () => [{ id: 'bag', x: LW - 128, y: LH - 22, w: 50, h: 16, lab: 'BAG', key: K('bag') }, { id: 'set', x: LW - 74, y: LH - 22, w: 68, h: 16, lab: 'SETTINGS', key: 'P' }];
+const hudBtnsOn = () => !(isTouch() && !GP.active) && !GP.active && (paused || performance.now() - (HUD.mt || -1e9) < 3000);   // only while the mouse is being used
+function drawHudButtons() {                             // mouse players get the same two buttons the phone has - bottom right, while the mouse moves
+  if (!hudBtnsOn()) return;
   for (const b of HUD_BTNS()) {
     const hov = HUD.mx > b.x && HUD.mx < b.x + b.w && HUD.my > b.y && HUD.my < b.y + b.h;
     plate(b.x, b.y, b.w, b.h, hov ? '#ff6b35' : 'rgba(20,15,36,.86)', b.id === 'bag' ? '#ffb74d' : '#b8aed0');
@@ -13671,19 +13773,18 @@ function drawGearIcon(x, y, c) {
   for (const [a, b, w, h] of [[3, 0, 3, 9], [0, 3, 9, 3], [1, 1, 7, 7]]) ctx.fillRect(x + a, y + b, w, h);
   ctx.fillStyle = '#14101f'; ctx.fillRect(x + 3, y + 3, 3, 3);
 }
-function hudButtonAt(x, y) { if (isTouch() && !GP.active) return null; const b = HUD_BTNS().find(q => x > q.x && x < q.x + q.w && y > q.y - 2 && y < q.y + q.h + 2); return b ? b.id : null; }
+function hudButtonAt(x, y) { if (!hudBtnsOn()) return null; const b = HUD_BTNS().find(q => x > q.x && x < q.x + q.w && y > q.y - 2 && y < q.y + q.h + 2); return b ? b.id : null; }
 function drawScoreBlock() {                              // the score sits top centre now, the round under it
-  const x = LW / 2, sc = String(Math.round(HUD.score)).padStart(6, '0'), k = HUD.pop > 0 ? 1 : 0;
-  ctx.textAlign = 'center'; ctx.font = '20px "LC Display"';
-  ctx.fillStyle = '#000'; ctx.fillText(sc, x + 1, 19 - k + 1);
-  ctx.fillStyle = HUD.pop > 3 ? '#fff6c8' : '#ffd23f'; ctx.fillText(sc, x, 19 - k);
-  ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#fff';
-  const ri = Math.min(round, ROUNDS.length - 1);
-  ctx.fillText(tutorial ? 'TRAINING' : endlessMode ? 'ENDLESS  ' + ROUNDS[round].name : ROUNDS[ri].name + '  ' + (ri + 1) + '/' + ROUNDS.length, x, 28);
-  ctx.font = '5px monospace'; ctx.fillStyle = '#6b6388';
-  ctx.fillText('BEST ' + String(Math.max(best, score)).padStart(6, '0'), x, 35);
-  ctx.textAlign = 'left';
   drawHudButtons();
+  if (TOASTS[0] && TOASTS[0].t0) return;                 // a challenge pop-up has the top centre for a moment
+  const x = LW / 2, sc = String(Math.round(HUD.score)).padStart(6, '0'), k = HUD.pop > 0 ? 1 : 0;
+  ctx.textAlign = 'center'; ctx.font = '16px "LC Display"';
+  ctx.fillStyle = '#000'; ctx.fillText(sc, x + 1, 16 - k + 1);
+  ctx.fillStyle = HUD.pop > 3 ? '#fff6c8' : '#ffd23f'; ctx.fillText(sc, x, 16 - k);
+  ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#d8d0f0';
+  const ri = Math.min(round, ROUNDS.length - 1);
+  ctx.fillText(tutorial ? 'TRAINING' : endlessMode ? 'ENDLESS  ' + ROUNDS[round].name : dungeon ? ROUNDS[ri].name : ROUNDS[ri].name + '  ' + (ri + 1) + '/' + ROUNDS.length, x, 24);
+  ctx.textAlign = 'left';
 }
 function drawHUD() {
   { const g = ctx.createLinearGradient(0, 0, 0, 52);
@@ -13751,7 +13852,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612011949', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612012056', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -14133,6 +14234,9 @@ function boot() {
     propRot: () => props.map(o => ({ t: o.type, x: Math.round(o.x), rot: +(o.rot || 0).toFixed(2), down: !!o.down, h: o.h })),
     puntIt: (i, v) => { if (props[i]) punt(props[i], v, 0, 2, 'player'); },
     ragPush: vx => { const e = enemies.find(z => z.dead && z.rag); if (e) { e.rag.vx = vx; e.rag.vz = Math.min(e.rag.vz, 0); } return !!e; },
+    mapState: () => ({ open: mapOpen, paused, items: PAUSE_ITEMS.slice(), tick: simT, btns: hudBtnsOn(), mini: HUD.miniRect || null, mapA: HUD.mapA }),
+    floatsNow: () => floats.map(f => ({ txt: String(f.txt), num: !!f.num, big: !!f.big })),
+    sayAt: (x, y, t, big) => say(x, y, t, '#fff', big),
     chuckNow: () => { enemies.forEach(e => { e.chuckCool = 0; e.chuckForce = true; e.hasToken = false; e.cool = 30; }); },
     chuckState: () => { const e = enemies.find(z => z.chuck) || enemies.find(z => !z.dead && !z.crowd); if (!e) return null; const c = e.chuck; const o = c ? c.o : props.find(q => q.foeT > 0); return { st: e.st, ph: c ? c.ph : null, t: c ? c.t : 0, arms: e.arms === undefined ? null : +e.arms.toFixed(2), ex: Math.round(e.x), o: o ? { x: Math.round(o.x), y: Math.round(o.y), z: Math.round(o.z), vx: +o.vx.toFixed(1), foeT: o.foeT || 0, held: !!o.held } : null }; },
     pHP: () => player.hp,
