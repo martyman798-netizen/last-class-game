@@ -464,6 +464,43 @@ function tickBuf() { for (const k in buf) if (buf[k] > 0) buf[k]--; }
 function held(k) { return !!keys[k]; }
 function tapped(k) { return keys[k] || buf[k] > 0; }
 function eat(ks) { ks.forEach(k => buf[k] = 0); }
+/* ---------- your keys. Every action can move to another key (CONTROLS > CHANGE KEYS). The game itself
+   reads the default names (a d w s, space, j k l h u y t i); this table turns the key you pressed into
+   the action it's bound to. Arrows, SHIFT (block), ENTER, ESC, P and TAB always do what they do.
+   The mouse: left click = light, right click = heavy (hold it to charge), unless switched off. */
+const BIND_ACTS = [['left', 'a', 'MOVE LEFT'], ['right', 'd', 'MOVE RIGHT'], ['up', 'w', 'MOVE UP'], ['down', 's', 'MOVE DOWN'],
+  ['jump', ' ', 'JUMP'], ['light', 'j', 'LIGHT ATTACK'], ['heavy', 'k', 'HEAVY ATTACK'], ['grab', 'l', 'GRAB / THROW'],
+  ['block', 'h', 'BLOCK  (tap: DODGE)'], ['finish', 'u', 'FINISHER'], ['taunt', 'y', 'TAUNT'], ['tree', 't', 'SKILL TREE'], ['bag', 'i', 'BACKPACK']];
+const BIND_FIXED = ['escape', 'enter', 'p', 'tab', 'shift', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'meta', 'control', 'alt', 'f11'];
+let BIND_TR = {};
+const bindOf = a => { const b = (SET.binds || {})[a]; const d = BIND_ACTS.find(q => q[0] === a); return b || (d && d[1]); };
+function rebuildBinds() {
+  BIND_TR = {};
+  const binds = SET.binds || {};
+  BIND_ACTS.forEach(([a, def]) => { const k = binds[a]; if (k && k !== def) BIND_TR[def] = null; });   // a default key that moved is off...
+  BIND_ACTS.forEach(([a, def]) => { const k = binds[a]; if (k && k !== def) BIND_TR[k] = def; });      // ...unless another action took it
+}
+rebuildBinds();
+const bindKey = k => k in BIND_TR ? BIND_TR[k] : k;
+const keyLabel = k => !k ? '?' : k === ' ' ? 'SPACE' : k.length === 1 ? k.toUpperCase() : k.replace('arrow', '').toUpperCase();
+const K = a => keyLabel(bindOf(a));
+const bindsDefault = () => BIND_ACTS.every(([a, def]) => bindOf(a) === def);
+function setBind(a, k) {                                // a key another action had: the two swap
+  const binds = Object.assign({}, SET.binds || {}), old = bindOf(a);
+  BIND_ACTS.forEach(([b]) => { if (b !== a && bindOf(b) === k) binds[b] = old; });
+  binds[a] = k;
+  BIND_ACTS.forEach(([b, def]) => { if (binds[b] === def) delete binds[b]; });
+  SET.binds = binds; rebuildBinds(); saveSet();
+}
+const mouseHeld = {};
+function mouseFight(e) {                                // a click in a fight
+  if (SET.mouse === false || e.pointerType !== 'mouse' || paused || menu) return false;
+  const k = e.button === 0 ? 'j' : e.button === 2 ? 'k' : null; if (!k) return false;
+  A.init(); A.resume(); GP.active = false;
+  press(k); keys[k] = true; mouseHeld[e.button] = k; return true;
+}
+addEventListener('pointerup', e => { const k = mouseHeld[e.button]; if (e.pointerType === 'mouse' && k) { keys[k] = false; delete mouseHeld[e.button]; } });
+
 
 function keyDown(k, rep) {
   A.init(); A.resume();
@@ -486,12 +523,15 @@ function keyUp(k) {
   if (k === ' ') keys['space'] = false;
 }
 addEventListener('keydown', e => {
-  const k = e.key.toLowerCase();
-  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
+  const raw = e.key.toLowerCase();
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(raw)) e.preventDefault();
   GP.active = false;
+  if (menu && menu.kind === 'keys' && menu.wait) { e.preventDefault(); if (!e.repeat) keysCapture(raw); return; }   // waiting for a new key
+  const k = menu ? raw : bindKey(raw);
+  if (k == null) return;                               // a default key that's been moved somewhere else
   keyDown(k, e.repeat);
 });
-addEventListener('keyup', e => keyUp(e.key.toLowerCase()));
+addEventListener('keyup', e => { const k = bindKey(e.key.toLowerCase()); if (k != null) keyUp(k); });
 
 /* ---------- controllers (Xbox / PlayStation / Steam Deck: the standard layout) ----------
    stick or d-pad move   A jump   X light   Y heavy   B grab / throw / cutter
@@ -747,6 +787,7 @@ const isPortrait = () => document.body.classList.contains('touch') && innerHeigh
 
 // menu taps on the canvas itself (pause menu)
 let lastPid = 0;
+cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
   lastPid = e.pointerId;
   const r = cv.getBoundingClientRect();
@@ -757,6 +798,7 @@ cv.addEventListener('pointerdown', e => {
   else if (state === 'title') titleTap(x, y);
   else if (state === 'play' && hudButtonAt(x, y)) { const b = hudButtonAt(x, y); if (b === 'bag') bagNow(); else togglePause(); }
   else if (state === 'play' && e.pointerType !== 'mouse' && portraitTouch(e)) { /* taunt */ }
+  else if (state === 'play' && mouseFight(e)) { /* left click light, right click heavy */ }
   else if (state === 'select') selectTap(x, y);
   else if (state === 'loot') lootTap(x, y);
   else if (state === 'bag') bagTap(x, y);
@@ -4277,7 +4319,7 @@ function endlessRound(n) {
            music: stage === 1 ? (k < 2 ? 'gym' : 'hiit') : 'diner', mood: stage === 1 ? [0, 1, 2, 3][k] : [5, 5, 6, 6][k], stage };
 }
 function growEndless() { while (ROUNDS.length < round + 6) ROUNDS.push(endlessRound(ROUNDS.length)); }
-const endlessK = () => endlessMode ? 1 + round * 0.05 : 1;          // everyone gets a little tougher every wave
+const endlessK = () => endlessMode ? 1 + round * 0.05 : dungeon ? 1 + (dungeon.floor - 1) * 0.2 : 1;          // everyone gets a little tougher every wave
 function saveEndless() {
   if (!endlessMode) return;
   const w = round + 1, nb = w > endlessBest.wave || (w === endlessBest.wave && score > endlessBest.score);
@@ -4336,6 +4378,7 @@ function resetGame() {
   FT.run = { parryRow: 0, furyKo: 0, stageStart: 0 };
   ROUNDS = endlessMode ? [] : ROUNDS_MAIN; round = 0;
   if (endlessMode) growEndless();
+  dungeon = null; if (dgWant && !endlessMode && !tutorial) { dgNewRun(); ROUNDS = dungeon.rounds; }
   clearBlood();
   player = makePlayer();
   gear = {}; seenLoot = new Set(); loot = []; lootCard = null; bag = []; bagCard = null;
@@ -4354,6 +4397,10 @@ function resetGame() {
 }
 
 function startRound(flowing) {
+  if (dungeon) {                                     // AFTER HOURS: rooms, not rounds
+    if (dungeon.cur == null) { dungeon.t0 = classTime; Object.keys(SKILLS).forEach(k => learned.add(k)); }
+    dgEnterRoom(dungeon.cur == null ? 0 : dungeon.cur, null); return;
+  }
   if (endlessMode) growEndless();
   const r = ROUNDS[round];
   if (!flowing) banner = { a: r.name, b: (endlessMode ? 'ENDLESS  -  best wave ' + endlessBest.wave : 'ROUND ' + (round + 1) + '/' + ROUNDS.length) + '  -  ' + r.sub, t: 150 };
@@ -4392,6 +4439,7 @@ const evPending = () => evAt > 0;
 const evKey = () => WORLD_EVENTS[roomKey(round)] ? roomKey(round) : stageOf(round);
 function planWorldEvent() {
   worldEv = null; evAt = 0;
+  if (dungeon) return;
   const st = evKey();
   if (!WORLD_EVENTS[st] || bossRound(round)) return;
   if (round === 0 || (stageOf(round - 1) !== stageOf(round) && st === stageOf(round))) return;           // let them settle in first
@@ -4675,6 +4723,7 @@ function gradeRound() {
 function fmtTime(s) { s = Math.round(s); return (s / 60 | 0) + ':' + String(s % 60).padStart(2, '0'); }
 
 function saveCheckpoint() {
+  if (dungeon) return;                                 // AFTER HOURS runs aren't saved
   if (round <= 0 || endlessMode || tutorial) return;
   putSlot(curSlot, { round, cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
@@ -5078,7 +5127,7 @@ function pauseChoose(i) {
   else if (it === 'SETTINGS') openMenu('settings', 'pause');
   else if (it === 'CONTROLS') openMenu('controls', 'pause');
   else if (it === 'RESTART') { togglePause(); if (tutorial) startTutorial(); else { resetGame(); if (!scene && !eve) { state = 'play'; stateT = 0; } } }
-  else if (it === 'QUIT TO TITLE') { togglePause(); if (!tutorial) saveBest(); endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0;
+  else if (it === 'QUIT TO TITLE') { togglePause(); if (!tutorial && !dungeon) saveBest(); if (dungeon) { dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; } dgWant = false; endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0;
     player = makePlayer(); enemies = []; shots = []; pickups = []; clearBlood(); layoutProps(); }
 }
 const pauseRow = i => ({ x: LW / 2 - 66, y: 62 + i * 17, w: 132, h: 14 });
@@ -5898,6 +5947,7 @@ function updatePlayer() {
   if (held('w') || held('arrowup')) iy -= 1;
   if (held('s') || held('arrowdown')) iy += 1;
   ix += T.dx + GP.dx; iy += T.dy + GP.dy;
+  p.inX = ix; p.inY = iy;                               // (AFTER HOURS reads this at the doors)
   if (p.autoFin) {                                      // FINISH pressed with nobody in reach: sprint to them
     const a = p.autoFin, e = a.e;
     if (++a.t > 150 || !finishable(e) || finCharges(p) < 1 || ['hurt', 'down', 'airborne', 'held', 'grabbed'].includes(p.st) || T.block || held('h') || held('shift')) p.autoFin = null;
@@ -7400,6 +7450,8 @@ function update() {
   if (state === 'clear') { updateClear(); return; }
   if (state === 'scene') { updateScene(); return; }
   if (state === 'door') { updateDoor(); return; }
+  if (state === 'dgdoor') { if (dungeon && dungeon.trans) updateDgDoor(); else state = 'play'; return; }
+  if (state === 'dgend') { updateDgEnd(); return; }
   if (state === 'intro') { if (introCard) updateIntroCard(); else state = 'play'; return; }
   if (state === 'levelup') { if (lvlCard) updateLevelUp(); else state = 'play'; return; }
   if (state === 'credits') { updateCredits(); return; }
@@ -7463,7 +7515,7 @@ function update() {
   stepPickups(); stepParts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
-  if (treeReq) { treeReq = false; if (state === 'play' && progression()) openTree(); }
+  if (treeReq) { treeReq = false; if (state === 'play' && progression() && !dungeon) openTree(); }
   if (state === 'loot') return;
   stepWorldEvent();
   stepTrails();
@@ -7474,7 +7526,8 @@ function update() {
   const alive = enemies.reduce((n, e) => n + (e.dead || e.crowd || e.leaving ? 0 : 1), 0);   // bodies lie around; crowds are passing through
   // a level up waiting: once the room is empty, the next lot holds back so the tree can open in the quiet
   const hold = false;                                  // (the web never forces itself open, so nothing waits for it)
-  if (lesson) {
+  if (dungeon) stepDungeon(alive);
+  else if (lesson) {
     /* the first lesson: nobody else comes in, and the wave doesn't move on */
   } else if (spawnQ.length) {
     if (hold && !alive) spawnDelay = Math.max(spawnDelay, 20);
@@ -7495,6 +7548,7 @@ function update() {
     say(p.x, p.y - 70, { yoga: 'SAVASANA', bb: 'LAST SET', cyc: 'SECOND WIND' }[CLS], '#8bc34a', true);
     ring(p.x, p.y, '#8bc34a', 6, 60); flashScreen = 8; A.rank();
   }
+  if (player.hp <= 0 && state === 'play' && dungeon) { dgEnd(false); return; }
   if (player.hp <= 0 && state === 'play') {
     state = 'over'; stateT = 0; shake = 11; A.ko(); overSel = 0;
     slowMo = 0; focus = null; M.muffle(true); saveBest();
@@ -7579,14 +7633,14 @@ let tutorial = null;
 function act(a) {                                       // what to press, on whatever you're holding
   const pad = GP.active, touch = isTouch() && !pad;
   const L = {
-    move:  ['WASD / arrows', 'the left stick', 'your left thumb, anywhere on the left'],
-    light: ['J', 'X', 'a quick swipe left/right with your right thumb'],
-    heavy: ['K', 'Y', 'a tap with your right thumb'],
-    jump:  ['SPACE', 'A', 'swipe up with your right thumb'],
-    block: ['H (or SHIFT)', 'RB', 'the BLOCK button'],
-    grab:  ['L', 'B', 'swipe down with your right thumb'],
-    dodge: ['tap H quickly (or hold H + a direction)', 'tap RB quickly (or hold RB + flick the stick)', 'a quick tap on BLOCK (hold it to guard)'],
-    finish: ['U', 'LB', 'the FINISH button']
+    move:  [(bindsDefault() ? 'WASD' : K('up') + K('left') + K('down') + K('right')) + ' / arrows', 'the left stick', 'your left thumb, anywhere on the left'],
+    light: [K('light') + (SET.mouse !== false ? ' (or left click)' : ''), 'X', 'a quick swipe left/right with your right thumb'],
+    heavy: [K('heavy') + (SET.mouse !== false ? ' (or right click)' : ''), 'Y', 'a tap with your right thumb'],
+    jump:  [K('jump'), 'A', 'swipe up with your right thumb'],
+    block: [K('block') + ' (or SHIFT)', 'RB', 'the BLOCK button'],
+    grab:  [K('grab'), 'B', 'swipe down with your right thumb'],
+    dodge: ['tap ' + K('block') + ' quickly (or hold ' + K('block') + ' + a direction)', 'tap RB quickly (or hold RB + flick the stick)', 'a quick tap on BLOCK (hold it to guard)'],
+    finish: [K('finish'), 'LB', 'the FINISH button']
   }[a];
   return touch ? L[2] : pad ? L[1] : L[0];
 }
@@ -7699,7 +7753,7 @@ function drawTutorial() {
    back once the lesson gets to blocking, and can't go down until the last step. Nobody else walks in
    until he's done. Once per save-file; pause > SKIP LESSON skips it. */
 let lesson = null;
-const lessonWanted = () => !ngPlus && !endlessMode && !tutorial && round === 0 && !SET.lessonDone && !cardsOff;   // (cardsOff: the test mode)
+const lessonWanted = () => !ngPlus && !endlessMode && !dungeon && !tutorial && round === 0 && !SET.lessonDone && !cardsOff;   // (cardsOff: the test mode)
 const lessonFoe = () => lesson && lesson.foe && !lesson.foe.dead ? lesson.foe : null;
 function lessonKeepDown() { const e = lessonFoe(); if (e && !['down', 'held', 'thrown', 'getup'].includes(e.st)) e.setState('down', 400); }
 const LESSON = [
@@ -7772,12 +7826,312 @@ function drawLesson() {
   ctx.textAlign = 'left';
 }
 
+/* ======================= AFTER HOURS: the dungeon run =======================
+   A run through the city after closing, four floors deep: the gym, the burger joint, the street, the
+   house. Each floor is a random map of rooms (like Isaac): fight rooms, a supply closet with a free
+   item, the GAINZ SUPPLEMENTS shop, and the boss at the far end. Doors lock while there's a fight on;
+   walk out through a side wall, the door in the back wall or off the front edge. Clear a room and
+   cash falls out; the boss leaves a hole in the floor down to the next place. One life.
+   Every move is unlocked; the items you find are how you get stronger (no XP, no tree). */
+let dungeon = null, dgWant = false;
+const DG_FLOORS = [
+  { area: 1, name: 'THE GYM', sub: 'after closing', music: 'gym', moods: [0, 1, 2, 3], boss: 'flower', bossRoom: 'gym',
+    rooms: { gym: ['THE GYM FLOOR', 'THE WEIGHT ROOM', 'THE CARDIO DECK', 'THE STRETCH AREA', 'THE SPIN STUDIO'], locker: ['THE LOCKER ROOM', 'THE SHOWERS', 'THE SAUNA CORRIDOR'] },
+    pool: [['shades', 'dino', 'blonde'], ['spotter', 'physio', 'shadesX', 'dinoX'], ['blondeX', 'shadesX', 'dinoX', 'physio']] },
+  { area: 2, name: 'THE BURGER JOINT', sub: 'the fryers are still on', music: 'diner', moods: [5, 6, 7], boss: 'manager', bossRoom: 'kitchen',
+    rooms: { diner: ['THE DINING ROOM', 'THE PLAY CORNER', 'THE DRIVE-THRU WINDOW', 'THE SODA BAR', 'THE BOOTHS'], kitchen: ['THE KITCHEN', 'THE FREEZER', 'THE STOCK ROOM', 'THE DISH PIT', 'THE GRILL LINE'] },
+    pool: [['bulker', 'heckler', 'cashier'], ['cook', 'chef', 'spotter', 'cashier'], ['bulkerX', 'chef', 'cook', 'heckler']] },
+  { area: 3, name: 'THE STREET', sub: 'nobody out here is friendly', music: 'street', moods: [8, 9, 10], boss: 'pete', bossRoom: 'street',
+    rooms: { street: ['THE HIGH STREET', 'THE BUS STOP', 'THE CORNER SHOP', 'THE CROSSING'], alley: ['THE ALLEY', 'THE BACK LOT', 'THE BIN STORE', 'THE CAR PARK'] },
+    pool: [['jamal', 'heckler', 'shadesX'], ['clark', 'jamal', 'dinoX', 'blondeX'], ['clark', 'blondeX', 'bulkerX', 'jamal']] },
+  { area: 4, name: 'THE HOUSE', sub: 'the lights are on upstairs', music: 'home', moods: [11, 12], boss: 'yoga', bossRoom: 'living',
+    rooms: { hall: ['THE HALLWAY', 'THE LANDING', 'THE STAIRS', 'THE UTILITY ROOM'], living: ['THE LIVING ROOM', 'THE DEN', 'THE KITCHEN DINER', 'THE CONSERVATORY'] },
+    pool: [['shadesX', 'dinoX', 'heckler'], ['blondeX', 'bulkerX', 'clark', 'chef'], ['jamal', 'clark', 'bulkerX', 'blondeX', 'chef']] }
+];
+const DG_DIRS = { w: [-1, 0], e: [1, 0], n: [0, -1], s: [0, 1] }, DG_BACK = { w: 'e', e: 'w', n: 's', s: 'n' };
+const DG_PASSIVES = ['protein', 'cardio', 'skin', 'heart', 'legs', 'hang', 'sprint', 'temper', 'lightfeet', 'steady', 'ironbody', 'sub_power', 'sub_acro', 'ghost', 'afterimage', 'spiked', 'handspd', 'flow'];
+const dgKey = id => 'dg' + dungeon.floor + '_' + id;
+const dgRoom = () => dungeon && dungeon.rooms[dungeon.cur];
+
+function dgNewRun() {
+  dungeon = { floor: 0, cash: 0, items: [], kills: 0, roomsCleared: 0, t0: classTime, cur: null, rooms: [], trans: null, best: loadJSON('lastclass.afterhours', { floor: 0, wins: 0 }) || { floor: 0, wins: 0 } };
+  dgGenFloor(1);
+  return dungeon;
+}
+/* the map: rooms grow out from the start one cell at a time, never next to two others (so it branches
+   into corridors and dead ends); the dead ends furthest away become the boss, the closet and the shop */
+function dgGenFloor(f) {
+  const F = DG_FLOORS[f - 1];
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const N = 6 + f * 2, rooms = [], cells = {};
+    const at = (x, y) => cells[x + ',' + y];
+    const add = (x, y) => { const r = { id: rooms.length, x, y, type: 'fight', cleared: false, seen: false, visited: false, n: {} }; rooms.push(r); cells[x + ',' + y] = r; return r; };
+    add(0, 0).type = 'start';
+    for (let tries = 0; rooms.length < N && tries < 3000; tries++) {
+      const b = pick(rooms), d = pick(Object.values(DG_DIRS)), x = b.x + d[0], y = b.y + d[1];
+      if (at(x, y) || Math.abs(x) > 4 || Math.abs(y) > 2) continue;
+      if (Object.values(DG_DIRS).filter(([a, c]) => at(x + a, y + c)).length > 1) continue;
+      add(x, y);
+    }
+    rooms.forEach(r => { for (const k in DG_DIRS) { const o = at(r.x + DG_DIRS[k][0], r.y + DG_DIRS[k][1]); if (o) r.n[k] = o.id; } });
+    // how far each room is from the start
+    const dist = { 0: 0 }, q = [0];
+    while (q.length) { const i = q.shift(); Object.values(rooms[i].n).forEach(j => { if (dist[j] == null) { dist[j] = dist[i] + 1; q.push(j); } }); }
+    const ends = rooms.filter(r => r.type !== 'start' && Object.keys(r.n).length === 1).sort((a, b) => dist[b.id] - dist[a.id]);
+    if (ends.length < 3 || rooms.length < N) continue;
+    ends[0].type = 'boss'; ends[1].type = 'treasure'; ends[2].type = 'shop';
+    if (ends.length > 3 && f >= 2 && Math.random() < 0.6) ends[3].type = 'treasure';
+    dungeon.floor = f; dungeon.rooms = rooms; dungeon.cur = null; dungeon.F = F;
+    dungeon.rounds = rooms.map(r => dgRoundFor(r, F, f));
+    return;
+  }
+  throw new Error('no map');
+}
+function dgRoundFor(r, F, f) {
+  const keys = Object.keys(F.rooms), bg = r.type === 'boss' ? F.bossRoom : r.type === 'start' ? keys[0] : pick(keys);
+  const name = r.type === 'boss' ? 'THE BOSS' : r.type === 'treasure' ? 'THE SUPPLY CLOSET' : r.type === 'shop' ? 'GAINZ SUPPLEMENTS' : pick(F.rooms[bg]);
+  let wave = [];
+  if (r.type === 'fight') {
+    const tier = Math.min(2, Math.floor(Math.random() * 3 * (0.5 + f * 0.2)));
+    const n = Math.min(6, 2 + Math.floor(f / 2) + (Math.random() < 0.5 ? 1 : 0) + (tier > 1 ? 1 : 0));
+    for (let i = 0; i < n; i++) wave.push(pick(F.pool[Math.min(2, i < 2 ? tier : tier + (Math.random() < 0.3 ? 1 : 0))]));
+  }
+  if (r.type === 'boss') wave = [F.boss].concat(f >= 3 ? [pick(F.pool[1])] : []);
+  return { name, sub: r.type === 'boss' ? 'the boss of ' + F.name.toLowerCase() : r.type === 'shop' ? 'everything must go' : r.type === 'treasure' ? 'something left behind' : F.sub,
+           wave, tokens: 2, music: r.type === 'boss' ? 'boss' : F.music, mood: pick(F.moods), stage: F.area, room: bg, dg: r.type };
+}
+
+/* ---------- items: the absurd abilities and the tree's upgrades, as things you find and buy ---------- */
+function dgRollItem(shop) {
+  const abs = Object.keys(ABSURD).filter(k => !learned.has(k));
+  if (abs.length && Math.random() < (shop ? 0.35 : 0.55)) { const id = pick(abs); return { kind: 'abs', id, name: ABSURD[id].n, desc: ABSURD[id].desc, price: 32 + dungeon.floor * 4 }; }
+  const id = pick(DG_PASSIVES); return { kind: 'pas', id, name: PASSIVES[id].n, desc: PASSIVES[id].desc, price: 16 + dungeon.floor * 3 };
+}
+function dgTake(it) {
+  const p = player;
+  if (it.kind === 'abs') {
+    learned.add(it.id);
+    const s = SYNERGIES.find(q => (q[0] === it.id || q[1] === it.id) && learned.has(q[0]) && learned.has(q[1]));
+    banner = s ? { a: 'SYNERGY: ' + s[2], b: s[3], t: 200 } : { a: it.name, b: it.desc, t: 170 };
+  } else if (it.kind === 'pas') {
+    passives[it.id] = (passives[it.id] || 0) + 1;
+    const hp = PASSIVES[it.id].fx.hp || 0; if (hp) { p.maxhp += hp; p.hp += hp; }
+    banner = { a: it.name + (passives[it.id] > 1 ? ' x' + passives[it.id] : ''), b: it.desc, t: 170 };
+  } else if (it.kind === 'heal') { p.hp = Math.min(p.maxhp, p.hp + 45); banner = { a: 'PROTEIN BAR', b: '+45 health', t: 90 }; }
+  if (it.kind !== 'heal') dungeon.items.push(it.name);
+  A.rank(); ring(p.x, p.y - 20, '#ffd23f', 6, 50); flashScreen = 6;
+}
+
+/* ---------- going into a room ---------- */
+function dgEnterRoom(id, dir) {
+  const D = dungeon, p = player;
+  if (D.cur != null) { saveRoom(dgKey(D.cur)); D.rooms[D.cur].loot = loot; }
+  D.cur = id; round = id;
+  const R = D.rooms[id], first = !R.visited;
+  R.visited = true; R.seen = true; Object.values(R.n).forEach(j => { D.rooms[j].seen = true; });
+  enemies = []; shots = []; pickups = []; parts = []; floats = []; loot = R.loot || [];
+  if (p.carry) { if (p.carry.ref) p.carry.ref.held = false; p.carry = null; }
+  roomBodies = [];
+  if (!loadRoom(dgKey(id))) { clearScene(); clearBlood(); layoutProps(); dgShuffle(); }
+  enemies.push(...roomBodies); roomBodies = [];
+  const mid = (DEPTH_TOP + FLOOR_BOT) / 2;
+  if (dir === 'w') { p.x = WALL_R - 28; p.y = mid; p.face = -1; }
+  else if (dir === 'e') { p.x = WALL_L + 28; p.y = mid; p.face = 1; }
+  else if (dir === 'n') { p.x = LW / 2; p.y = FLOOR_BOT - 10; }
+  else if (dir === 's') { p.x = LW / 2; p.y = DEPTH_TOP + 8; }
+  else { p.x = 90; p.y = mid; p.face = 1; }
+  p.baseZ = 0; p.airY = 0; p.airV = 0; p.under = null; p.vx = 0; p.vy = 0;
+  if (['vault', 'mantle', 'wallkick', 'cutter', 'climb'].includes(p.st)) p.setState('idle');
+  spawnQ = R.cleared ? [] : ROUNDS[id].wave.slice(); spawnDelay = 50;
+  attackToken = Math.min(2, Math.max(1, 2 + DIFF().tok));
+  roundStats = { t0: classTime, dmg0: dmgTaken, combo: 0, sev: 0, parry: 0 };
+  worldEv = null; evAt = 0; raid = null; wifeOn = false; hotYoga = false;
+  M.play(R.cleared && R.type === 'boss' ? D.F.music : ROUNDS[id].music);
+  if (R.type === 'treasure' && !R.items) R.items = [Object.assign(dgRollItem(false), { x: LW / 2, y: 214, free: true })];
+  if (R.type === 'shop' && !R.items) R.items = [Object.assign(dgRollItem(true), { x: LW / 2 - 70, y: 216 }), Object.assign(dgRollItem(true), { x: LW / 2, y: 216 }),
+                                                 { kind: 'heal', name: 'PROTEIN BAR', desc: 'heals 45', price: 8 + D.floor * 2, x: LW / 2 + 70, y: 216 }];
+  if (R.type === 'treasure' || R.type === 'shop' || R.type === 'start') R.cleared = true;
+  if (first) banner = { a: ROUNDS[id].name, b: 'FLOOR ' + D.floor + '  -  ' + D.F.name + '  -  ' + ROUNDS[id].sub, t: 120 };
+}
+/* the same rooms, laid out differently every run: mirrored half the time, things nudged about, a few left out */
+function dgShuffle() {
+  const flip = Math.random() < 0.5;
+  props.forEach(o => {
+    if (flip) o.x = LW - o.x;
+    o.x = clamp(o.x + rnd(-18, 18), WALL_L + 34, WALL_R - 34);
+    o.y = clamp(o.y + rnd(-5, 5), DEPTH_TOP + 4, FLOOR_BOT - 2);
+  });
+  props = props.filter((o, i) => i < 2 || Math.random() > 0.15);
+  props.forEach(o => { if (Math.abs(o.x - LW / 2) < 22 && (o.y > FLOOR_BOT - 18 || o.y < DEPTH_TOP + 18)) o.x += o.x < LW / 2 ? -26 : 26; });   // keep the back and front doors clear
+  if (decor) decor.forEach(d => { if (flip) d.x = LW - d.x; if (Math.abs(d.x - LW / 2) < 20) d.x += 30; });
+}
+
+/* ---------- every frame of a dungeon room ---------- */
+function stepDungeon(alive) {
+  const D = dungeon, R = dgRoom(), p = player;
+  if (!R || D.trans) return;
+  if (!R.cleared) {
+    const cap = R.type === 'boss' ? 2 : 3;
+    if (spawnQ.length) { if (--spawnDelay <= 0 && alive < cap) { spawnEnemy(spawnQ.shift()); spawnDelay = 60; } }
+    else if (!alive && slowMo <= 0) dgCleared(R);
+    return;
+  }
+  // the items on their stands
+  (R.items || []).forEach(it => {
+    if (it.taken || Math.abs(p.x - it.x) > 10 || Math.abs(p.y - it.y) > 9 || p.airY > 4) return;
+    if (!it.free && D.cash < it.price) { if (!(it.nope > 0)) { say(it.x, it.y - 40, 'NOT ENOUGH CASH', '#ff5252'); A.tone(200, 140, 0.1, 'square', 0.06); } it.nope = 50; return; }
+    if (!it.free) D.cash -= it.price;
+    it.taken = true; dgTake(it);
+  });
+  (R.items || []).forEach(it => { if (it.nope > 0) it.nope--; });
+  // the hole down to the next floor
+  if (R.type === 'boss' && Math.abs(p.x - LW / 2) < 14 && Math.abs(p.y - 222) < 8 && p.airY < 2) { dgGo(null, 'down'); return; }
+  // the doors
+  const ix = p.inX || 0, iy = p.inY || 0;
+  let go = null;
+  if (R.n.w != null && p.x < WALL_L + 12 && ix < -0.3) go = 'w';
+  else if (R.n.e != null && p.x > WALL_R - 12 && ix > 0.3) go = 'e';
+  else if (R.n.n != null && p.y < DEPTH_TOP + 7 && Math.abs(p.x - LW / 2) < 20 && iy < -0.3) go = 'n';
+  else if (R.n.s != null && p.y > FLOOR_BOT - 7 && Math.abs(p.x - LW / 2) < 24 && iy > 0.3) go = 's';
+  if (go && ['idle', 'walk', 'run'].includes(p.st)) dgGo(go);
+}
+function dgCleared(R) {
+  const D = dungeon, p = player;
+  R.cleared = true; D.roomsCleared++;
+  const n = R.type === 'boss' ? 12 : 3 + (Math.random() * 4 | 0);
+  for (let i = 0; i < n; i++) pickups.push({ x: clamp(p.x + rnd(-60, 60), WALL_L + 20, WALL_R - 20), y: clamp(p.y + rnd(-20, 20), DEPTH_TOP + 6, FLOOR_BOT - 4), t: 0, cash: R.type === 'boss' ? 3 : 1 + (Math.random() < 0.25 ? 1 : 0), vx: rnd(-1.5, 1.5), vz: rnd(2, 4), z: 4 });
+  if (Math.random() < 0.3) pickups.push({ x: clamp(p.x + rnd(-40, 40), WALL_L + 20, WALL_R - 20), y: clamp(p.y + rnd(-10, 10), DEPTH_TOP + 6, FLOOR_BOT - 4), t: 0, burger: true });
+  if (Math.random() < 0.12 || R.type === 'boss') dropLoot(LW / 2 + rnd(-40, 40), (DEPTH_TOP + FLOOR_BOT) / 2, R.type === 'boss' ? 2 : 1);
+  if (R.type === 'boss') { banner = { a: D.floor < 4 ? 'FLOOR CLEAR' : 'THE HOUSE IS QUIET', b: D.floor < 4 ? 'a hole in the floor. jump in.' : 'walk into the light, coach', t: 200 }; M.play(D.F.music); A.rank(); }
+  else { banner = { a: 'ROOM CLEAR', b: 'the doors are open', t: 70 }; A.round(); }
+}
+function dgGo(dir, down) { dungeon.trans = { t: 0, dir, down: !!down }; state = 'dgdoor'; stateT = 0; A.tone(300, 200, 0.12, 'triangle', 0.1); }
+function updateDgDoor() {
+  const D = dungeon, tr = D.trans; tr.t++; stepParts();
+  const p = player, len = tr.down ? 34 : 16;
+  if (!tr.down && tr.t < len) { const d = DG_DIRS[tr.dir]; p.x += d[0] * 2; p.y += d[1] * 1.2; p.face = d[0] || p.face; }
+  if (tr.down && tr.t < len) p.airY = -tr.t * 1.5;
+  if (tr.t === len) {
+    if (tr.down) {
+      if (D.floor >= 4) { dgEnd(true); return; }
+      loot = []; dgGenFloor(D.floor + 1); ROUNDS = D.rounds;
+      dgEnterRoom(0, null); p.airY = 0;
+      banner = { a: 'FLOOR ' + D.floor + ': ' + D.F.name, b: D.F.sub, t: 200 };
+    } else dgEnterRoom(D.rooms[D.cur].n[tr.dir], tr.dir);
+  }
+  clearEdges();
+  if (tr.t >= len + (tr.down ? 40 : 18)) { D.trans = null; state = 'play'; stateT = 0; }
+}
+function drawDgDoor() {
+  const tr = dungeon.trans, len = tr.down ? 34 : 16, t = tr.t;
+  const a = t < len ? t / len : Math.max(0, 1 - (t - len) / (tr.down ? 40 : 18));
+  ctx.fillStyle = 'rgba(0,0,0,' + a.toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH);
+  if (tr.down && t > len - 10 && t < len + 30) {
+    ctx.textAlign = 'center'; bigText('FLOOR ' + dungeon.floor, LW / 2, LH / 2 - 6, 22, '#ffd23f', { grad: '#fff6c8' });
+    ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#ff6b35'; ctx.fillText(dungeon.F.name, LW / 2, LH / 2 + 12); ctx.textAlign = 'left';
+  }
+}
+function dgEnd(won) {
+  const D = dungeon;
+  D.won = won; D.t1 = classTime;
+  D.best.floor = Math.max(D.best.floor, D.floor); if (won) D.best.wins = (D.best.wins || 0) + 1;
+  saveJSON('lastclass.afterhours', D.best);
+  state = 'dgend'; stateT = 0; D.trans = null; slowMo = 0; focus = null;
+  M.play(won ? 'title' : 'dream'); if (won) A.rank(); else A.ko();
+}
+function updateDgEnd() { clearEdges(); if (stateT > 70 && (startPressed() || tapGo)) { tapGo = false; dungeon = null; dgWant = false; state = 'title'; stateT = 0; titleSel = 0; M.play('title'); ROUNDS = ROUNDS_MAIN; round = 0; } }
+function drawDgEnd() {
+  const D = dungeon, k = Math.min(1, stateT / 30);
+  ctx.fillStyle = 'rgba(8,6,16,' + (0.85 * k).toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH);
+  if (stateT < 12) return;
+  ctx.textAlign = 'center';
+  bigText(D.won ? 'YOU MADE IT HOME' : 'RUN OVER', LW / 2, 56, 26, D.won ? '#8bc34a' : '#ff5252', { grad: '#fff6c8' });
+  ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#ffd23f';
+  ctx.fillText(D.won ? 'all four floors. not bad for a first day.' : 'floor ' + D.floor + '  -  ' + D.F.name.toLowerCase(), LW / 2, 72);
+  const secs = Math.round(((D.t1 || classTime) - D.t0) / 60);
+  const rows = [['FLOOR', D.floor + ' / 4'], ['ROOMS CLEARED', D.roomsCleared], ['CASH LEFT', '$' + D.cash], ['TIME', Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0')], ['BEST', 'floor ' + D.best.floor + (D.best.wins ? '  -  ' + D.best.wins + ' win' + (D.best.wins > 1 ? 's' : '') : '')]];
+  ctx.font = '8px monospace';
+  rows.forEach(([a, b], i) => { ctx.textAlign = 'right'; ctx.fillStyle = '#9fa8da'; ctx.fillText(a, LW / 2 - 6, 96 + i * 13); ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(String(b), LW / 2 + 6, 96 + i * 13); });
+  ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ff6b35'; ctx.fillText('WHAT YOU PICKED UP', LW / 2, 172);
+  ctx.font = '7px monospace'; ctx.fillStyle = '#b8aed0';
+  const its = D.items.length ? D.items : ['nothing. bold.'];
+  for (let i = 0; i < Math.min(its.length, 12); i += 3) ctx.fillText(its.slice(i, i + 3).join('   '), LW / 2, 184 + (i / 3) * 10);
+  if (stateT > 70 && (stateT >> 4) % 2 === 0) { ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(isTouch() ? 'TAP TO GO ON' : 'PRESS ENTER', LW / 2, LH - 12); }
+  ctx.textAlign = 'left';
+}
+
+/* ---------- drawn in the room: the doors, the stands, the hole ---------- */
+function dgDrawWorld() {
+  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return;
+  const open = R.cleared, t = classTime, mid = (DEPTH_TOP + FLOOR_BOT) / 2;
+  const icon = j => { const r = D.rooms[j]; return !r.seen ? '' : r.type === 'boss' ? 'BOSS' : r.type === 'shop' ? '$' : r.type === 'treasure' ? '?' : ''; };
+  const glow = 0.55 + 0.25 * Math.sin(t * 0.12);
+  const arrow = (x, y, dx, dy, j) => {
+    ctx.save(); ctx.translate(x, y);
+    ctx.globalAlpha = open ? glow : 0.8; ctx.fillStyle = open ? (D.rooms[j].type === 'boss' ? '#ff5252' : '#ffd23f') : '#7a2a2a';
+    if (dx) { ctx.beginPath(); ctx.moveTo(dx * 7, 0); ctx.lineTo(-dx * 2, -7); ctx.lineTo(-dx * 2, 7); ctx.fill(); }
+    else { ctx.beginPath(); ctx.moveTo(0, dy * 6); ctx.lineTo(-8, -dy * 2); ctx.lineTo(8, -dy * 2); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    if (!open) { ctx.fillStyle = '#ff5252'; ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillText('X', 0, 2); }
+    const ic = icon(j); if (ic && open) { ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(ic, dx * -10, dy ? dy * -10 : -10); }
+    ctx.restore(); ctx.textAlign = 'left';
+  };
+  if (R.n.w != null) arrow(WALL_L - 10, mid, -1, 0, R.n.w);
+  if (R.n.e != null) arrow(WALL_R + 10, mid, 1, 0, R.n.e);
+  if (R.n.n != null) {                                   // a doorway in the back wall
+    ctx.fillStyle = '#120e1e'; ctx.fillRect(LW / 2 - 13, FLOOR_TOP - 42, 26, 42);
+    ctx.fillStyle = open ? '#5d4037' : '#3e2723'; ctx.fillRect(LW / 2 - 15, FLOOR_TOP - 44, 30, 3); ctx.fillRect(LW / 2 - 15, FLOOR_TOP - 44, 3, 44); ctx.fillRect(LW / 2 + 12, FLOOR_TOP - 44, 3, 44);
+    if (!open) { ctx.fillStyle = '#7a2a2a'; for (let i = 0; i < 4; i++) ctx.fillRect(LW / 2 - 12, FLOOR_TOP - 38 + i * 10, 24, 2); }
+    arrow(LW / 2, DEPTH_TOP - 2, 0, -1, R.n.n);
+  }
+  if (R.n.s != null) arrow(LW / 2, FLOOR_BOT + 6, 0, 1, R.n.s);
+  // the stands
+  (R.items || []).forEach(it => {
+    if (it.taken) return;
+    const x = it.x, y = it.y, bob = Math.sin(t * 0.08 + x) * 2;
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x, y + 1, 12, 4, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#4e3b2e'; ctx.fillRect(x - 9, y - 12, 18, 12); ctx.fillStyle = '#6d4c41'; ctx.fillRect(x - 10, y - 14, 20, 3);
+    const c = it.kind === 'abs' ? '#ff4fa3' : it.kind === 'heal' ? '#ff9800' : '#8bc34a', iy = y - 26 + bob;
+    ctx.globalAlpha = 0.3 + 0.15 * Math.sin(t * 0.15); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, iy, 9, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    if (it.kind === 'abs') { ctx.fillStyle = c; ctx.fillRect(x - 1, iy - 6, 2, 12); ctx.fillRect(x - 6, iy - 1, 12, 2); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, iy - 1, 2, 2); }
+    else if (it.kind === 'heal') { ctx.fillStyle = '#ffcc80'; ctx.fillRect(x - 6, iy - 2, 12, 5); ctx.fillStyle = '#6d4c41'; ctx.fillRect(x - 6, iy - 2, 12, 1); }
+    else { ctx.fillStyle = c; ctx.fillRect(x - 4, iy - 4, 8, 8); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, iy - 3, 2, 6); ctx.fillRect(x - 3, iy - 1, 6, 2); }
+    ctx.textAlign = 'center';
+    if (!it.free) { ctx.font = 'bold 7px monospace'; ctx.fillStyle = D.cash >= it.price ? '#ffd23f' : '#ff5252'; ctx.fillText('$' + it.price, x, y + 10); }
+    if (Math.abs(player.x - x) < 46 && Math.abs(player.y - y) < 30) {
+      ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(it.name, x, iy - 16);
+      ctx.font = '6px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText(it.desc.length > 52 ? it.desc.slice(0, 50) + '...' : it.desc, x, iy - 9);
+    }
+    ctx.textAlign = 'left';
+  });
+  if (R.type === 'shop') { ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillStyle = (t >> 4) % 6 ? '#4dd0b4' : '#2a7a6c'; ctx.fillText('GAINZ SUPPLEMENTS', LW / 2, FLOOR_TOP - 54); ctx.textAlign = 'left'; }
+  if (R.type === 'boss' && R.cleared) {                 // the hole
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(LW / 2, 222, 16, 6, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.globalAlpha = glow; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(LW / 2, 222, 18, 7, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+}
+/* the corner of the HUD: the map, the cash */
+function dgDrawHUD() {
+  const D = dungeon; if (!D || !D.rooms.length || state === 'dgend') return;
+  const cw = 8, ch = 6, ox = LW - 30 - 9 * cw, oy = 28;      // left of the style rank
+  ctx.fillStyle = 'rgba(10,8,20,.6)'; ctx.fillRect(ox - 3, oy - 3, 9 * cw + 6, 5 * ch + 16);
+  D.rooms.forEach(r => {
+    if (!r.seen) return;
+    const x = ox + (r.x + 4) * cw, y = oy + (r.y + 2) * ch, cur = r.id === D.cur;
+    ctx.fillStyle = cur ? '#fff' : r.visited ? '#6b6388' : '#3a3150'; ctx.fillRect(x, y, cw - 1, ch - 1);
+    const c = r.type === 'boss' ? '#ff5252' : r.type === 'shop' ? '#4dd0b4' : r.type === 'treasure' ? '#ffd23f' : null;
+    if (c) { ctx.fillStyle = c; ctx.fillRect(x + 2, y + 1, cw - 5, ch - 3); }
+  });
+  ctx.font = 'bold 7px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, ox, oy + 5 * ch + 9);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#9fa8da'; ctx.fillText('FLOOR ' + D.floor, ox + 9 * cw, oy + 5 * ch + 9); ctx.textAlign = 'left';
+}
+
 /* ---------- the title menu ---------- */
 let titleSel = 0, titlePage = null;        // titlePage: null = the main list, or { kind: 'load' | 'new', sel, sure }
 function titleItems() {
   if (titlePage) return ['SLOT 1', 'SLOT 2', 'SLOT 3', 'BACK'];
   return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME'], anySave() ? ['LOAD GAME'] : [], loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : [],
-                                                ['ENDLESS', 'TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'].concat(DESKTOP ? ['QUIT'] : []));
+                                                ['ENDLESS', 'AFTER HOURS', 'TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'].concat(DESKTOP ? ['QUIT'] : []));
 }
 function startNewIn(i) {
   curSlot = i; putSlot(i, null);
@@ -7787,6 +8141,7 @@ function startNewIn(i) {
 }
 function titleChoose(it) {
   A.init(); A.resume(); A.rank();
+  dgWant = false;
   if (titlePage) {                                           // the slot pages
     const i = titleItems().indexOf(it), pg = titlePage, cp = slots()[i];
     if (it === 'BACK') { titlePage = null; titleSel = 0; A.tele(); return; }
@@ -7803,6 +8158,7 @@ function titleChoose(it) {
     else titleSel = free >= 0 ? free : 0;
   }
   else if (it === 'ENDLESS') { ngPlus = false; tutorial = null; endlessMode = true; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
+  else if (it === 'AFTER HOURS') { ngPlus = false; tutorial = null; endlessMode = false; dgWant = true; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
   else if (it === 'TRAINING') startTutorial();
   else if (it === 'SETTINGS') openMenu('settings', 'title');
   else if (it === 'CONTROLS') openMenu('controls', 'title');
@@ -7842,7 +8198,7 @@ function titleTap(x, y) {
 let menu = null;
 const SET_ITEMS = ['MUSIC', 'SOUND FX', 'BLOOD', 'SCREEN SHAKE', 'FLASHES', 'DIFFICULTY', 'ATTACK WARNINGS', 'STORY SCENES', 'ENEMY CARDS', 'VIBRATION', 'LIGHTING', 'OUTLINES', 'CRT FILTER', 'PAD POSITION', 'PAD SIZE', 'FULLSCREEN', 'CONTROLS', 'BACK'];
 function openMenu(kind, from) { menu = { kind, from, sel: 0 }; A.tele(); ['space', 'enter', 'j', 'k', 'l'].forEach(k => { buf[k] = 0; }); }
-function closeMenu() { if (menu && menu.kind === 'controls' && menu.back) { menu = menu.back; return; } menu = null; saveSet(); A.tele(); }
+function closeMenu() { if (menu && (menu.kind === 'controls' || menu.kind === 'keys') && menu.back) { menu = menu.back; return; } menu = null; saveSet(); A.tele(); }
 function setAdjust(it, d) {
   if (it === 'MUSIC') { SET.music = clamp(SET.music + d, 0, 10); if (!M.on && SET.music > 0) M.on = true; applyAudio(); }
   else if (it === 'SOUND FX') { SET.sfx = clamp(SET.sfx + d, 0, 10); applyAudio(); A.light(1); }
@@ -7871,7 +8227,11 @@ function setAdjust(it, d) {
 function menuKey(k) {
   if (menu.kind === 'feats') { featsKey(k); return; }
   const back = ['escape', 'backspace', 'l', 'p'].includes(k);
-  if (menu.kind === 'controls') { if (back || [' ', 'enter', 'j', 'k'].includes(k)) closeMenu(); return; }
+  if (menu.kind === 'keys') { keysKey(k); return; }
+  if (menu.kind === 'controls') {
+    if (['enter', ' '].includes(k) && !isTouch()) { menu = { kind: 'keys', from: menu.from, sel: 0, wait: false, back: menu }; A.tele(); return; }
+    if (back || ['j', 'k'].includes(k)) closeMenu(); return;
+  }
   const it = SET_ITEMS[menu.sel];
   if (back) { closeMenu(); return; }
   if (k === 'w' || k === 'arrowup') { menu.sel = (menu.sel + SET_ITEMS.length - 1) % SET_ITEMS.length; A.tele(); }
@@ -7888,6 +8248,7 @@ const setRow = i => ({ x: LW / 2 - 110, y: 40 + i * 14, w: 220, h: 12 });
 function menuTap(x, y) {
   if (menu.kind === 'feats') { featsTap(x, y); return; }
   if (menu.kind === 'controls') { closeMenu(); return; }
+  if (menu.kind === 'keys') { keysTap(x, y); return; }
   for (let i = 0; i < SET_ITEMS.length; i++) {
     const r = setRow(i);
     if (y < r.y || y > r.y + r.h || x < r.x || x > r.x + r.w) continue;
@@ -7904,6 +8265,7 @@ function drawMenu() {
   ctx.fillStyle = 'rgba(12,9,22,.96)'; ctx.fillRect(0, 0, LW, LH);
   ctx.textAlign = 'center';
   if (menu.kind === 'controls') { drawControls(); ctx.textAlign = 'left'; return; }
+  if (menu.kind === 'keys') { drawKeys(); ctx.textAlign = 'left'; return; }
   if (menu.kind === 'feats') { drawFeats(); return; }
   bigText('SETTINGS', LW / 2, 30, 30, '#ffd23f', { grad: '#fff6c8' });
   SET_ITEMS.forEach((it, i) => {
@@ -7941,10 +8303,59 @@ function drawMenu() {
                GP.active ? 'up/down choose   left/right change   A select   B back' : 'arrows choose   left/right change   enter select   esc back', LW / 2, LH - 7);
   ctx.textAlign = 'left';
 }
+/* CHANGE KEYS: pick a row, press ENTER, press the new key. ESC cancels. */
+const KEY_ROWS = () => BIND_ACTS.map(q => q[0]).concat(['mouse', 'reset', 'back']);
+const keyRow = i => ({ x: LW / 2 - 120, y: 40 + i * 12, w: 240, h: 11 });
+function keysDo(i) {
+  const r = KEY_ROWS()[i];
+  if (r === 'back') closeMenu();
+  else if (r === 'reset') { SET.binds = {}; SET.mouse = true; rebuildBinds(); saveSet(); A.rank(); menu.msg = { t: 90, txt: 'BACK TO THE DEFAULT KEYS' }; }
+  else if (r === 'mouse') { SET.mouse = SET.mouse === false; saveSet(); A.tele(); }
+  else { menu.wait = true; A.tele(); }
+}
+function keysKey(k) {
+  const n = KEY_ROWS().length;
+  if (['escape', 'backspace', 'p'].includes(k)) { closeMenu(); return; }
+  if (k === 'arrowup' || k === 'w') { menu.sel = (menu.sel + n - 1) % n; A.tele(); }
+  else if (k === 'arrowdown' || k === 's' || k === 'tab') { menu.sel = (menu.sel + 1) % n; A.tele(); }
+  else if (k === 'enter' || k === ' ') keysDo(menu.sel);
+}
+function keysCapture(raw) {
+  if (raw === 'escape') { menu.wait = false; A.tele(); return; }
+  if (BIND_FIXED.includes(raw) || raw.length > 1 && !/^f\d+$|^backspace$|^delete$|^insert$|^home$|^end$|^pageup$|^pagedown$/.test(raw)) {
+    menu.msg = { t: 90, txt: keyLabel(raw) + ' IS TAKEN BY THE MENUS - PICK ANOTHER' }; A.tone(200, 120, 0.1, 'square', 0.08); return;
+  }
+  const a = KEY_ROWS()[menu.sel];
+  const took = BIND_ACTS.find(([b]) => b !== a && bindOf(b) === raw);
+  setBind(a, raw); menu.wait = false; A.rank();
+  if (took) menu.msg = { t: 120, txt: took[2] + ' MOVED TO ' + K(took[0]) };
+}
+function keysTap(x, y) {
+  for (let i = 0; i < KEY_ROWS().length; i++) { const r = keyRow(i); if (y >= r.y && y <= r.y + r.h && x >= r.x && x <= r.x + r.w) { menu.sel = i; keysDo(i); return; } }
+}
+function drawKeys() {
+  ctx.font = 'bold 16px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('CHANGE KEYS', LW / 2, 28);
+  KEY_ROWS().forEach((r, i) => {
+    const b = keyRow(i), sel = i === menu.sel, row = BIND_ACTS.find(q => q[0] === r);
+    if (sel) { ctx.fillStyle = 'rgba(255,107,53,.18)'; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.fillStyle = '#ff6b35'; ctx.fillRect(b.x, b.y, 2, b.h); }
+    ctx.font = (sel ? 'bold ' : '') + '7px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = sel ? '#fff' : '#b8aed0';
+    const lab = row ? row[2] : r === 'mouse' ? 'MOUSE  (left click light, right click heavy)' : r === 'reset' ? 'RESET TO DEFAULT KEYS' : 'BACK';
+    ctx.fillText(lab, b.x + 8, b.y + 8);
+    ctx.textAlign = 'right';
+    let v = row ? K(r) : r === 'mouse' ? (SET.mouse === false ? 'OFF' : 'ON') : '';
+    if (row && sel && menu.wait) v = (stateT >> 4) % 2 || true ? 'PRESS A KEY...' : '';
+    ctx.fillStyle = row && sel && menu.wait ? '#ffd23f' : row && bindOf(r) !== row[1] ? '#8bc34a' : '#fff';
+    ctx.fillText(v, b.x + b.w - 8, b.y + 8);
+  });
+  ctx.textAlign = 'center';
+  if (menu.msg && menu.msg.t > 0) { menu.msg.t--; ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText(menu.msg.txt, LW / 2, 246); }
+  ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388';
+  ctx.fillText(menu.wait ? 'press the new key  -  ESC: cancel' : 'ENTER: change     ESC: back     arrows, SHIFT, ENTER, ESC and P always work', LW / 2, 258);
+}
 function drawControls() {
   ctx.font = 'bold 16px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('CONTROLS', LW / 2, 30);
   const cols = [
-    ['KEYBOARD', ['move  WASD / arrows', 'light  J', 'heavy  K', 'jump  SPACE', 'grab / throw  L', 'block  H or SHIFT', 'dodge  tap block (or block + direction)', 'finisher  U', 'taunt  Y', 'pause  P / ESC']],
+    ['KEYBOARD', ['move  ' + act('move').replace(' / arrows', ' / arrows'), 'light  ' + K('light') + (SET.mouse !== false ? ' / left click' : ''), 'heavy  ' + K('heavy') + (SET.mouse !== false ? ' / right click' : ''), 'jump  ' + K('jump'), 'grab / throw  ' + K('grab'), 'block  ' + K('block') + ' or SHIFT', 'dodge  tap block (or block + direction)', 'finisher  ' + K('finish'), 'taunt  ' + K('taunt'), 'pause  P / ESC']],
     ['CONTROLLER', ['move  stick / d-pad', 'light  X', 'heavy  Y', 'jump  A', 'grab / throw  B', 'block  RB / RT', 'dodge  tap block (or block + stick)', 'finisher  LB', 'taunt  L3 / R3', 'pause  START']],
     ['TOUCH', ['move  touch anywhere on the left', 'light  swipe left/right', 'heavy  tap the pad', 'jump  swipe up', 'grab / throw  swipe down', 'block  BLOCK button', 'dodge  quick tap on BLOCK', 'finisher  FINISH button', 'charge  hold the pad', 'taunt  tap your portrait']]
   ];
@@ -7960,12 +8371,12 @@ function drawControls() {
    'block just before a hit = PARRY  -  dodge at the last moment = slowed time  -  red flash = unblockable, jump it',
    'pick up weapons with grab  -  finisher next to furniture uses the furniture']
     .forEach((t, i) => ctx.fillText(t, LW / 2, 186 + i * 11));
-  ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388'; ctx.fillText('any button to go back', LW / 2, 236);
+  ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388'; ctx.fillText(isTouch() && !GP.active ? 'tap to go back' : GP.active ? 'any button to go back' : 'ENTER: change keys     ESC: back', LW / 2, 236);
 }
 let tapGo = false;                                      // a tap on the screen, for "tap to go on" moments
 /* game over: try the round again from its start (with what you had then), or start the class over */
 let overSel = 0;
-const canRetry = () => !endlessMode && !tutorial && !!checkpoint();
+const canRetry = () => !endlessMode && !dungeon && !tutorial && !!checkpoint();
 const OVER_BTN = i => ({ x: LW / 2 - 70, y: 196 + i * 19, w: 140, h: 15 });
 function overTap(x, y) {
   for (let i = 0; i < 2; i++) { const r = OVER_BTN(i); if (x >= r.x && x <= r.x + r.w && y >= r.y - 2 && y <= r.y + r.h + 2) { overSel = i; tapGo = true; return; } }
@@ -8000,6 +8411,13 @@ function stepPickups() {
     if (k.secret) {                                    // the gold dumbbell: pops up, lands, waits for you
       if (k.z > 0 || k.vz > 0) { k.z = Math.max(0, k.z + k.vz); k.vz -= 0.3; }
       if (k.t > 20 && Math.abs(k.x - player.x) < 14 && Math.abs(k.y - player.y) < 12) { k.gone = true; takeSecret(k); }
+      return;
+    }
+    if (k.cash) {                                      // AFTER HOURS cash: pops out, then flies to you
+      if (k.t < 22) { k.x += k.vx; k.z = Math.max(0, k.z + k.vz); k.vz -= 0.28; k.vx *= 0.94; return; }
+      const sp = Math.min(0.35, 0.08 + (k.t - 22) * 0.012);
+      k.x += (player.x - k.x) * sp; k.y += (player.y - k.y) * sp; k.z += (30 - k.z) * sp;
+      if (Math.abs(k.x - player.x) < 6 && Math.abs(k.y - player.y) < 6) { k.gone = true; if (dungeon) dungeon.cash += k.cash; A.tone(1500 + rnd(0, 300), 2200, 0.04, 'square', 0.04); }
       return;
     }
     if (k.orb) {
@@ -8893,7 +9311,7 @@ function lockedHint(what) {
   say(player.x, player.y - 66, what + ': NOT LEARNED YET', '#9e9e9e');
 }
 function gainXP(n) {
-  if (!progression() || state === 'title') return;
+  if (!progression() || state === 'title' || dungeon) return;
   xp += n;
   while (xp >= xpNeed(level)) {
     xp -= xpNeed(level); level++; pendingPicks += ngPlus ? 1 : 2; autoTree = true;
@@ -9509,7 +9927,7 @@ function drawXPBar() {
     ctx.fillStyle = on ? '#b388ff' : '#7e57c2'; ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.fillStyle = '#ffd23f'; ctx.fillRect(b.x, b.y, b.w, 2);
     ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = on ? '#1b1630' : '#fff';
-    ctx.fillText('SKILL POINT' + (pendingPicks > 1 ? ' x' + pendingPicks : '') + '  ' + (isTouch() && !GP.active ? 'TAP' : GP.active ? 'SELECT' : '[T]'), b.x + b.w / 2, b.y + 11);
+    ctx.fillText('SKILL POINT' + (pendingPicks > 1 ? ' x' + pendingPicks : '') + '  ' + (isTouch() && !GP.active ? 'TAP' : GP.active ? 'SELECT' : '[' + K('tree') + ']'), b.x + b.w / 2, b.y + 11);
     ctx.textAlign = 'left';
   }
   if (lvlBanner && state === 'play' && !(banner && banner.t > 0) && !ticker) {   // the big moment, once the round title has gone
@@ -11265,6 +11683,7 @@ function render() {
   drawPools();
   if (gibLayer && goreX) ctx.drawImage(gibLayer, 0, 0);
   drawLootOnFloor();
+  if (dungeon) dgDrawWorld();
   if (state !== 'title') drawChunkShadows();
   drawAtmosBack();
 
@@ -11281,6 +11700,7 @@ function render() {
       if (k.t % 30 < 6) { ctx.fillStyle = '#fff'; ctx.fillRect(x + 6, y - 8, 1, 5); ctx.fillRect(x + 4, y - 6, 5, 1); }
       return;
     }
+    if (k.cash) { const y = Math.round(k.y - k.z), x = Math.round(k.x); ctx.fillStyle = '#8a6100'; ctx.fillRect(x - 3, y - 3, 6, 6); ctx.fillStyle = '#ffd23f'; ctx.fillRect(x - 2, y - 3, 4, 6); ctx.fillStyle = '#fff6c8'; ctx.fillRect(x - 1, y - 2, 1, 3); return; }
     if (k.orb) {
       const y = Math.round(k.y - k.z), x = Math.round(k.x), gl = 0.35 + 0.2 * Math.sin(k.t * 0.5);
       ctx.globalAlpha = gl; ctx.fillStyle = '#76ff03'; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
@@ -11477,13 +11897,15 @@ function render() {
       ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH);
     }
     drawAtmosFront();
-    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); }
+    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); if (dungeon) dgDrawHUD(); }
     if (worldEv && !CLEAN_SHOT) drawWorldEvent();
     if (banner && state !== 'over' && state !== 'win' && !CLEAN_SHOT) drawBanner();
   }
   if (state === 'clear' && clear) drawClear();
   if (state === 'stage') drawStageCard();
   if (state === 'door' && door) drawDoor();
+  if (state === 'dgdoor' && dungeon && dungeon.trans) drawDgDoor();
+  if (state === 'dgend' && dungeon) drawDgEnd();
   if (state === 'scene' && scene) drawScene();
   if (state === 'credits' && credits) drawCredits();
   if (state === 'wake' && wake) drawWake();
@@ -12031,7 +12453,7 @@ function drawStatusPanel() {
   ctx.textAlign = 'left';
   drawXPBar(); drawClassTrait();
 }
-const HUD_BTNS = () => [{ id: 'bag', x: LW - 128, y: 5, w: 50, h: 16, lab: 'BAG', key: 'I' }, { id: 'set', x: LW - 74, y: 5, w: 68, h: 16, lab: 'SETTINGS', key: 'P' }];
+const HUD_BTNS = () => [{ id: 'bag', x: LW - 128, y: 5, w: 50, h: 16, lab: 'BAG', key: K('bag') }, { id: 'set', x: LW - 74, y: 5, w: 68, h: 16, lab: 'SETTINGS', key: 'P' }];
 function drawHudButtons() {                             // mouse players get the same two buttons the phone has (top right)
   if (isTouch() && !GP.active) return;
   for (const b of HUD_BTNS()) {
@@ -12129,7 +12551,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202611302226', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612010055', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -12498,6 +12920,12 @@ function boot() {
     featGive: id => featDone(id),
     titleItems: () => titleItems(),
     clean: v => { CLEAN_SHOT = !!v; },
+    dg: () => dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), state, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, items: (r.items || []).map(i => ({ kind: i.kind, name: i.name, price: i.price, x: i.x, y: i.y, taken: !!i.taken })) })), room: ROUNDS[round] && ROUNDS[round].room, name: ROUNDS[round] && ROUNDS[round].name } : null,
+    dgGo: (dir, down) => { if (dungeon) dgGo(dir, down); },
+    dgWarp: id => { if (dungeon) dgEnterRoom(id, null); },
+    dgCash: n => { if (dungeon) dungeon.cash += n; },
+    dgKill: () => { enemies.forEach(e => { if (!e.dead) killEnemy(e); }); spawnQ = []; },
+    resetBinds: () => { SET.binds = {}; SET.mouse = true; rebuildBinds(); saveSet(); },
     eve: () => eve ? { t: eve.t, end: EVE_END } : null,
     eveAt: n => { if (eve) eve.t = n; },
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
