@@ -1335,6 +1335,12 @@ function stepSkeleton(e, r, rig) {
   } else r.rotV *= 0.995;
   r.z = Math.max(0, sk.cz - ext); r.rot = sk.ang;
   // ---- the limbs
+  const energy = skelLimbs(e, r, rig);
+  // asleep once everything has stopped moving for a second and a half
+  if (r.grounded && Math.abs(r.vx) < 0.06 && Math.abs(r.rotV) < 0.005 && energy < 0.03) { if (++sk.still > 90) sk.sleep = true; } else sk.still = 0;
+}
+function skelLimbs(e, r, rig, motor, floorY) {
+  const sk = r.sk, f = e.face || 1, S = SCALE;
   const ca = Math.cos(sk.ang), sa = Math.sin(sk.ang), cy = e.y - sk.cz;
   let energy = 0;
   rig.limbs.forEach((l, i) => {
@@ -1350,28 +1356,33 @@ function stepSkeleton(e, r, rig) {
     const rest = (f === 1 ? l.a0 : Math.PI - l.a0) + sk.ang, rel = wrapA(s.th - rest);
     if (l.k === 'head') s.w -= rel * 0.12;                 // the head mostly goes where the neck goes
     if (Math.abs(rel) > l.lim) { s.w -= (rel - sgn(rel) * l.lim) * 0.4; s.w *= 0.6; }
-    s.w *= r.grounded ? 0.86 : 0.975;
+    if (motor) s.w += motor(l, s, rel, i);
+    s.w *= r.damp || (r.grounded ? 0.86 : 0.975);
     s.w = clamp(s.w, -0.7, 0.7);
     s.th += s.w;
     // the floor: a limb that swings into it lands on it
-    const floor = e.y - 1, tipY = Y + l.len * Math.sin(s.th);
+    const floor = floorY === undefined ? e.y - 1 : floorY, tipY = Y + l.len * Math.sin(s.th);
     if (tipY > floor && Y < floor) {
       const k = clamp((floor - Y) / l.len, -1, 1), c = Math.cos(s.th) >= 0 ? 1 : -1;
       s.th = Math.atan2(k, c * Math.sqrt(1 - k * k)); s.w *= -0.25;
     }
     energy += Math.abs(s.w);
   });
-  // asleep once everything has stopped moving for a second and a half
-  if (r.grounded && Math.abs(r.vx) < 0.06 && Math.abs(r.rotV) < 0.005 && energy < 0.03) { if (++sk.still > 90) sk.sleep = true; } else sk.still = 0;
+  return energy;
 }
 function drawSkeleton(e, mode, rr) {
   const r = rr || e.rag, sk = r.sk, rig = rigOf(e.sprName), fr = FS[e.sprName].f[rig.fname], S = SCALE, f = e.face || 1;
   const cx = e.x, cy = e.y - sk.cz;
+  let inkPass = false;
   const layer = (k, X, Y, rot, px, py) => {
     const L = fr.layers[k]; if (!L) return;
     DC.save(); DC.translate(X, Y); DC.rotate(rot); DC.scale(f, 1);
-    DC.drawImage(variant(L, mode), -px * S, -py * S, rig.w * S, rig.h * S); DC.restore();
+    if (inkPass) { const iv = inkReady(L); if (iv) DC.drawImage(iv, -px * S - S, -py * S - S, (rig.w + 2) * S, (rig.h + 2) * S); }
+    else DC.drawImage(variant(L, mode), -px * S, -py * S, rig.w * S, rig.h * S);
+    DC.restore();
   };
+  const ink = INKME && (!mode || mode === 'red' || mode === 'white') && !BIGHEAD;
+  for (const pass of ink ? [true, false] : [false]) { inkPass = pass;      // the outline ring first, under every part
   for (const k of DRAW_ORDER) {
     if (e.missing && e.missing.has(k)) continue;
     if (k === 'body') { layer('body', cx, cy, sk.ang, rig.tcx, rig.tcy); continue; }
@@ -1379,6 +1390,125 @@ function drawSkeleton(e, mode, rr) {
     const l = rig.limbs[i], s = sk.L[i]; if (s.X === null) continue;
     layer(k, s.X, s.Y, s.th - (f === 1 ? l.a0 : Math.PI - l.a0), l.px, l.py);
   }
+  }
+}
+/* ======================= ALIVE IN THE AIR =======================
+   Grabbed, thrown or juggled, an enemy is the same jointed body as a knocked-down one - only
+   the game says where the torso is (in your arms, on the throw's arc, on the juggle) and the
+   body does the rest: limbs lag and whip behind every jolt. And they are not limp: they kick,
+   swing and twist the whole time, harder the longer you hold on, until they wriggle free. */
+const FLY_ST = new Set(['held', 'thrown', 'air']);
+const LRAG_ST = new Set(['down', 'getup', 'held', 'thrown', 'air', 'hurt']);
+function flyRagOK(e) { return !!rigOf(e.sprName) && !e.crawl && !(e.t && (e.t.noRag || e.t.bike)) && !e.finLock; }
+function holdLimit(e) { if ((lesson && lesson.foe === e) || e.t.role === 'dummy' || tutorial) return 99999; return e.t.boss ? 80 : (e.maxhp >= 90 ? 130 : 175) + (e.missing && e.missing.size ? 50 : 0); }
+function flailMotor(r, k) {
+  const t = r.ft;
+  return (l, s, rel, i) => {
+    const arm = l.k.startsWith('arm'), leg = l.k.startsWith('leg');
+    const A = arm ? 1.45 : leg ? 0.95 : 0.3, w = (arm ? 0.27 : leg ? 0.36 : 0.45) * r.fq[i];
+    const tgt = Math.sin(t * w + r.ph[i]) * A * Math.min(1.4, k);
+    return wrapA(tgt - rel) * 0.085 * Math.min(1.3, k);
+  };
+}
+function stepFlyRag(e, mode) {
+  if (!flyRagOK(e)) { e.lrag = null; return; }
+  const rig = rigOf(e.sprName), f = e.face || 1;
+  let r = e.lrag;
+  if (!r || !r.sk) {                                   // straight from standing: build the body in the pose they were in
+    r = { z: 0, vz: 0, vx: 0, vy: 0, rot: mode === 'air' ? -f * 0.15 : 0, rotV: 0, grounded: false, flail: 0.5 };
+    skelInit(e, r, rig);
+    e.lrag = r;
+  }
+  if (!r.ph) {
+    const base = { head: 0, armN: 0, armF: Math.PI, legN: 1.3, legF: 1.3 + Math.PI };
+    r.ph = rig.limbs.map(l => (base[l.k] || 0) + rnd(-0.4, 0.4)); r.fq = rig.limbs.map(() => rnd(0.85, 1.2)); r.ft = 0;
+  }
+  const sk = r.sk;
+  sk.sleep = false; r.grounded = false; r.ft++;
+  const ext = rig.hl * Math.abs(Math.cos(sk.ang)) + rig.hw * Math.abs(Math.sin(sk.ang));
+  const bz = e.baseZ || 0;
+  let want, k = 0.55;
+  if (r.fly !== mode) {                                // switching mode: no pop, the torso eases over
+    if (mode === 'thrown') r.rotV = sgn(e.flyV || f) * rnd(0.16, 0.24);
+    if (mode === 'air') r.rotV = (r.rotV || 0) * 0.5;
+    r.fly = mode; r.blendZ = null; r.lastHp = e.hp; r.lastDir = sgn(e.flyV || 0);
+  }
+  if (mode === 'held') {
+    const p = player, ht = e.holdT || 0, lim = holdLimit(e);
+    k = 0.6 + 0.9 * Math.min(1, ht / lim);              // they fight harder and harder
+    const side = Math.abs(wrapA(sk.ang - p.face * Math.PI / 2)) <= Math.abs(wrapA(sk.ang + p.face * Math.PI / 2)) ? 1 : -1;
+    const tgt = side * p.face * Math.PI / 2 + Math.sin(r.ft * 0.19) * 0.3 * k + Math.sin(r.ft * 0.53) * 0.08 * k;
+    r.rotV = (r.rotV || 0) * 0.7 + wrapA(tgt - sk.ang) * 0.18;
+    sk.ang += r.rotV;
+    want = 36 + bz + rig.hw + 2 + Math.abs(Math.sin(r.ft * 0.31)) * 1.6 * k;
+  } else if (mode === 'thrown') {
+    if (sgn(e.flyV || 0) && r.lastDir && sgn(e.flyV) !== r.lastDir) {       // bounced off a wall
+      r.rotV = -r.rotV * 0.6 + rnd(-0.08, 0.08); sk.L.forEach(l => { l.w += rnd(-0.6, 0.6); });
+    }
+    r.lastDir = sgn(e.flyV || 0) || r.lastDir;
+    r.rotV *= 0.996; sk.ang += r.rotV;
+    k = 0.8;
+    want = (e.airY || 0) + bz + rig.hl * Math.abs(Math.cos(sk.ang)) + rig.hw * Math.abs(Math.sin(sk.ang));
+  } else {                                             // juggled: rising they lean back, falling they flatten out
+    if (e.hp < (r.lastHp === undefined ? e.hp : r.lastHp)) {
+      const d = sgn(e.x - player.x) || -f, hard = Math.min(1, (r.lastHp - e.hp) / 14);
+      r.rotV += d * (0.07 + 0.12 * hard); sk.L.forEach(l => { l.w += rnd(-1, 1) * (0.35 + 0.45 * hard); });
+    }
+    const tgt = e.landOnFeet ? 0 : -f * ((e.airV || 0) > 0 ? 0.55 : 1.25);
+    r.rotV = (r.rotV || 0) * 0.94 + wrapA(tgt - sk.ang) * (e.landOnFeet ? 0.05 : 0.012);
+    sk.ang += r.rotV;
+    k = e.landOnFeet ? 0.4 : 0.7;
+    want = (e.airY || 0) + bz + rig.hl * Math.abs(Math.cos(sk.ang)) + rig.hw * Math.abs(Math.sin(sk.ang));
+  }
+  r.lastHp = e.hp;
+  if (r.blendZ === null || r.blendZ === undefined) r.blendZ = sk.cz - want;
+  r.blendZ *= 0.8;
+  const cz = want + r.blendZ;
+  r.vz = cz - sk.cz; r.vx = e.x - (r.px === undefined ? e.x : r.px); r.px = e.x;
+  sk.cz = cz; r.rot = sk.ang; r.z = Math.max(0, cz - ext);
+  r.damp = 0.93;
+  skelLimbs(e, r, rig, flailMotor(r, k), e.y - 1 - bz);
+  delete r.damp;
+}
+/* A hard hit on someone still standing: the same body, held up by its own muscles - the torso
+   rocks back and springs upright, the head snaps, the arms fly out and swing back, the legs stay
+   planted. Light jabs keep the drawn flinch. */
+function startFlinch(e, dir, k) {
+  if (!flyRagOK(e) || e.lrag || (e.baseZ || 0) > 0) return;
+  const rig = rigOf(e.sprName);
+  const r = { z: 0, vz: 0, vx: 0, vy: 0, rot: 0, rotV: dir * 0.17 * k, grounded: false, flail: 0.05, fly: 'flinch', ft: 0 };
+  skelInit(e, r, rig);
+  r.sk.L.forEach((s, i) => { const q = rig.limbs[i].k; s.w += q === 'head' ? dir * 0.4 * k : q.startsWith('arm') ? (rnd(-0.35, 0.35) + dir * 0.3) * k : 0; });
+  e.lrag = r;
+}
+function stepFlinch(e) {
+  const r = e.lrag, rig = rigOf(e.sprName); if (!r || !r.sk || !rig) { e.lrag = null; return; }
+  const sk = r.sk; r.ft++; sk.sleep = false;
+  r.rotV += -wrapA(sk.ang) * 0.13; r.rotV *= 0.76; sk.ang += r.rotV;
+  sk.cz = rig.restH - Math.min(4, Math.abs(sk.ang) * 5);              // knees give a little as it rocks
+  r.vx = 0; r.vz = 0; r.z = 0; r.rot = sk.ang;
+  r.damp = 0.8;
+  skelLimbs(e, r, rig, (l, s, rel) => -rel * (l.k.startsWith('leg') ? 0.45 : l.k === 'head' ? 0.14 : 0.06), e.y - 1);
+  delete r.damp;
+}
+function flyLand(e) {                                  // the flight ends on the floor: the same body carries on
+  const r = e.lrag; if (!r || !r.fly) return;
+  delete r.fly; delete r.blendZ; delete r.px; delete r.syncVx; delete r.upFrom; delete r.upLen; delete r.gu;
+  r.grounded = false; r.lastHp = e.hp; r.sk.sleep = false; r.sk.still = 0;
+  r.vx = clamp(r.vx || 0, -7, 7); r.vz = Math.min(r.vz || 0, -0.4);
+}
+function breakFree(e) {                                // held too long: they twist out of your arms and drop behind you
+  const p = player, c = p.carry;
+  e.held = false; e.holdT = 0;
+  if (c && c.ref === e) p.carry = null;
+  e.x = p.x - p.face * 14; e.y = p.y + 0.1; e.face = p.face;
+  e.setState('air'); e.airY = 34 + (p.baseZ || 0); e.airV = 2.6; e.vx = -p.face * 2.4; e.baseZ = 0;
+  e.landOnFeet = true; e.flash = 6;
+  if (p.st !== 'attack' && !(p.airY > 0)) p.setState('idle');
+  p.vx += p.face * 2.6; vibrate(p, 4, 1);
+  say(e.x, e.y - 70, pick(['WRIGGLED FREE!', 'NOT TODAY!', 'SLIPPERY!', 'GOT OUT!']), '#ff8a65', true);
+  A.light(0.9); shake = Math.max(shake, 4);
+  if (e.lrag && e.lrag.sk) e.lrag.sk.L.forEach(l => { l.w += rnd(-0.8, 0.8); });
 }
 /* ======================= KNOCKED DOWN, NOT OUT =======================
    A knocked-down enemy is a ragdoll too: the same skeleton, thrown by whatever put them on
@@ -1416,7 +1546,8 @@ function stepLiveRag(e) {
     return;
   }
   if (e.st === 'getup') { stepGetUp(e, r, rig); return; }
-  e.lrag = null;                                         // launched, grabbed, whatever: back to the drawing
+  if (FLY_ST.has(e.st)) return;                          // grabbed, thrown, juggled: stepFlyRag has the body
+  e.lrag = null;                                         // anything else: back to the drawing
 }
 /* Getting up the way a body has to: weight on the hands and knees, the hips pinned to the floor
    until the legs are under them, the torso turning about the hips - never about its own middle.
@@ -2213,6 +2344,22 @@ function stepProps() {
 
     // a prop with speed on it hurts whoever it reaches
     if (o.thrown > 0) o.thrown--;
+    if (o.foeT > 0) {                                        // thrown at you by one of them
+      o.foeT--;
+      const p = player, pz = (p.airY || 0) + (p.baseZ || 0);
+      if (Math.hypot(o.vx, o.vy) > 1.5 && Math.abs(o.x - p.x) < o.w + 9 && Math.abs(o.y - p.y) < o.d + 9 && o.z < pz + 44 && o.z + o.h > pz - 2) {
+        const res = hitPlayer({ x: o.x - sgn(o.vx || 1) * 12, y: o.y }, { dmg: Math.round(8 + (o.dmg || 4) * 0.6), kind: 'white', hitsAir: true });
+        if (res === 'parry') {                                // batted straight back
+          o.vx = -o.vx * 0.9; o.vz = 2; o.foeT = 0; o.thrown = 60; o.lastFrom = 'player'; o.byFoe = null;
+          say(p.x, p.y - 70, 'RETURN TO SENDER', '#ffd23f', true); styleAdd('parry', 12);
+        } else if (res !== 'dodge') {
+          o.foeT = 0; o.vx *= -0.3; o.vy *= 0.3; o.vz = 1.5;
+          burst(o.x, o.y - o.z, 8, '#b07a3f', 2.4);
+          if (o.hp && res === 'hit') damageProp(o, 99, sgn(o.vx || 1));
+        }
+      }
+      if (o.z <= 0 && Math.abs(o.vx) < 1.5) o.foeT = 0;
+    }
     const spd = Math.hypot(o.vx, o.vy);
     if (spd > 2.4 && o.heavy < 9) props.forEach(f => {       // ...and smashes the furniture it flies into
       if (f === o || f.gone || f.heavy < 9 || !f.hp || f.flat) return;
@@ -2225,8 +2372,9 @@ function stepProps() {
     const armed = o.type !== 'limb' || o.thrown > 0 || o.lastFrom === 'player';
     if (spd > 1.3 && o.dmg && armed) {
       enemies.forEach(e => {
-        if (e.dead || e.hitByProp > 0) return;
+        if (e.dead || e.hitByProp > 0 || e.held) return;
         if (e.crowd && o.lastFrom === 'crowd') return;          // the stampede kicks chairs at you, not at itself
+        if (o.byFoe === e && o.foeT > 36) return;               // just let go of it
         if (Math.abs(e.x - o.x) < o.w + 12 && Math.abs(e.y - o.y) < o.d + 11 && (e.airY || 0) < o.h + 14) {
           e.hitByProp = 22;
           const dmg = Math.round(o.dmg * Math.min(2, spd / 2.6) * (o.thrown > 0 ? 2.1 * (C().throwK || 1) * (1 + perk('throw')) : 1));
@@ -2715,6 +2863,29 @@ function recolor(src, hue, keep) {
 // draw a baked frame with its anchor on (x, y); rot is an exact multiple of 90 degrees
 const DRAW_ORDER = ['armF', 'legF', 'body', 'head', 'legN', 'armN'];
 
+/* Arms posed by code over any drawn frame: the frame without its arms, then each arm (from the
+   rig) turned about the shoulder the frame puts it at. th is the arm's angle as if facing right
+   (-PI/2 = straight up, 0 = straight ahead). */
+let NOSTUMP = false;
+function drawArmsPose(a, fname, x, y, mode, th) {
+  const rig = rigOf(a.sprName), set = FS[a.sprName];
+  const miss = new Set(a.missing || []); miss.add('armN'); miss.add('armF');
+  const fr = set.f[fname] || set.f.idle0, rf = set.f[rig.fname], m = set.meta, S = SCALE, f = a.face;
+  const dx = -Math.round((m.anchor[0] + 0.5) * S), dy = -(m.anchor[1] + 1) * S;
+  const arm = k => {
+    if (a.missing && a.missing.has(k)) return;
+    const l = rig.limbs.find(q => q.k === k), L = rf.layers[k]; if (!l || !L) return;
+    const st = fr.stumps && fr.stumps[k] ? [fr.stumps[k][0] + 0.5, fr.stumps[k][1] + 0.5] : [l.px, l.py];
+    const X = Math.round(x) + f * (dx + st[0] * S), Y = Math.round(y) + dy + st[1] * S;
+    const t = th + (k === 'armF' ? -0.16 : 0.1);              // th is in facing-right terms; mirrored below
+    DC.save(); DC.translate(X, Y); DC.rotate(f * (t - l.a0)); DC.scale(f, 1);
+    if (INKME && (!mode || mode === 'red' || mode === 'white')) { const iv = inkReady(L); if (iv) DC.drawImage(iv, -l.px * S - S, -l.py * S - S, (rig.w + 2) * S, (rig.h + 2) * S); }
+    DC.drawImage(variant(L, mode), -l.px * S, -l.py * S, rig.w * S, rig.h * S); DC.restore();
+  };
+  arm('armF');
+  NOSTUMP = true; try { drawCharFrame(a.sprName, fname, x, y, f, mode, 0, miss); } finally { NOSTUMP = false; }
+  arm('armN');
+}
 function drawCharFrame(who, name, x, y, face, mode, rot, missing) {
   const set = FS[who];
   if (!set) return false;
@@ -2750,7 +2921,7 @@ function drawCharFrame(who, name, x, y, face, mode, rot, missing) {
         const rv = rim && rimReady(L); if (rv) { const ga = DC.globalAlpha; DC.globalAlpha = ga * 0.45; DC.drawImage(rv, dx, dy, m.w * S, m.h * S); DC.globalAlpha = ga; }   // its top edge catches the light
       }
     }
-    if (missing && missing.size && mode !== 'white') {
+    if (missing && missing.size && mode !== 'white' && !NOSTUMP) {
       missing.forEach(k => {                    // raw stump where the limb used to be
         const st = fr.stumps[k];
         if (!st) return;
@@ -2834,6 +3005,7 @@ function enemyFrame(e) {
   const has = n => !!set[n];
   const mv = (EMOVES[e.moveName] && EMOVES[e.moveName].anim) || e.moveName;
   if (e.st === 'holding') return has('jab_a') ? 'jab_a' : 'idle0';
+  if (e.chuck && e.chuck.ph === 'lift' && e.chuck.t < 8) return has('getup') ? 'getup' : 'idle0';
   if (e.st === 'revive') return has('getup') ? 'getup' : 'idle0';
   const moving = e.st === 'enter' || Math.hypot(e.mvx || 0, e.mvy || 0) > 0.12;
   if (e.crawl) {                                   // no legs left: dragging along the floor
@@ -5706,6 +5878,7 @@ function playerHit(e, mv) {
            say(e.x, sy - 20, 'STAGGER', '#4fc3f7'); ring(sx, sy, '#4fc3f7', 4, 22); }
   } else {
     e.setState('hurt', 11);
+    if ((mv.dmg || 0) >= 8 || heavyHit) startFlinch(e, sgn(e.x - player.x) || -e.face, clamp((mv.dmg || 10) / 13, 0.6, 1.4));
   }
 }
 let tankHint = 0;
@@ -5753,7 +5926,8 @@ function killEnemy(e) {
   if (e.t.police) say(e.x, e.y - 46, pick(['OFFICER DOWN-ISH', 'I NEED A NAP', 'TELL MY SERGEANT...', 'BACKUP...?', 'NOT IN THE TRAINING']), '#90caf9', true);
   e.dead = true; e.setState('ko'); e.deadT = 0; e.cutT = 0; e.finLock = false;
   e.rag = makeRagdoll(e, player.face);
-  if (e.lrag && e.lrag.sk) {                       // died on the floor: the same body carries on
+  if (e.lrag && e.lrag.sk) {                       // died on the floor (or in the air, or in your arms): the same body carries on
+    if (e.lrag.fly) flyLand(e);
     const k = e.lrag, n = e.rag;
     k.vx += n.vx * 0.6; k.vz = Math.max(k.vz, n.vz * 0.6); k.rotV += n.rotV * 0.5; k.grounded = false;
     k.sk.sleep = false; k.sk.L.forEach(l => { l.w += rnd(-0.5, 0.5); });
@@ -6340,7 +6514,7 @@ function tryGrab() {
   p.setState('attack', PMOVES.grab.wind + PMOVES.grab.act + PMOVES.grab.rec);
   p.move = PMOVES.grab; p.hitSet = new Set(); p.hitLanded = false;
   p.stam -= PMOVES.grab.stam;
-  if (kind === 'foe') { best.setState('held', 999); best.hasToken = false; }
+  if (kind === 'foe') { best.setState('held', 999); best.hasToken = false; best.holdT = 0; best.landOnFeet = false; }
   A.light(0.7);
   say(p.x, p.y - 58, kind === 'foe' ? 'GRABBED' : 'PICKED UP', '#9fd0ff');
   return true;
@@ -6377,6 +6551,7 @@ function doThrow() {
 
 function carryFollow() {
   const p = player, c = p.carry;
+  if (!c || c.kind !== 'foe') rescueSaid = false;
   if (!c) return;
   const o = c.ref;
   if (c.kind === 'prop') {
@@ -6384,7 +6559,8 @@ function carryFollow() {
     o.x = p.x; o.y = p.y + 0.1; o.z = 34; o.vx = 0; o.vy = 0; o.vz = 0;
   } else {
     if (o.dead) { p.carry = null; return; }
-    o.x = p.x + p.face * 2; o.y = p.y + 0.1; o.airY = 36; o.face = -p.face; o.baseZ = p.baseZ || 0;
+    const k = Math.min(1, (o.holdT || 0) / holdLimit(o));
+    o.x = p.x + p.face * 2 + Math.sin((o.holdT || 0) * 0.47) * (0.6 + 1.6 * k); o.y = p.y + 0.1; o.airY = 36; o.face = -p.face; o.baseZ = p.baseZ || 0;
   }
 }
 
@@ -6974,6 +7150,122 @@ function startRoll(p) {
 }
 
 /* ============================== ENEMIES ============================== */
+/* ======================= THINKING ON THEIR FEET =======================
+   Something flying down their lane - a crate you threw, a body, a barbell - and they see it
+   coming: a quick step up or down out of the way (not always; they're gym people, not ninjas).
+   Out of reach (you're up on a table, or they're waiting far off) they go and get something
+   off the floor and throw it at you instead. */
+function dodgeThreats(e) {
+  if (e.sideT > 0 || e.crawl || e.t.role === 'dummy' || (e.dodgeCool > 0 && e.dodgeCool--)) return;
+  let th = null;
+  props.forEach(o => {
+    if (th || o.gone || o.held || o.foeT > 0) return;
+    const sp = Math.abs(o.vx);
+    if (sp < 3 || o.z > 44 || Math.abs(o.y - e.y) > 15) return;
+    const ahead = (e.x - o.x) * sgn(o.vx);
+    if (ahead > 8 && ahead < 26 + sp * 12) th = { y: o.y, v: o.vx };
+  });
+  if (!th) enemies.forEach(o => {
+    if (th || o === e || o.dead || o.st !== 'thrown' || Math.abs(o.y - e.y) > 16) return;
+    const ahead = (e.x - o.x) * sgn(o.flyV || 1);
+    if (ahead > 8 && ahead < 30 + Math.abs(o.flyV) * 11) th = { y: o.y, v: o.flyV };
+  });
+  if (!th) return;
+  e.dodgeCool = 40;
+  if (Math.random() > (e.t.boss ? 0.75 : 0.5)) return;            // didn't see it
+  const up = e.y - DEPTH_TOP > 22, down = FLOOR_BOT - e.y > 22;
+  const dir = !up ? 1 : !down ? -1 : (e.y >= th.y ? 1 : -1);
+  e.sideT = 14; e.sideV = dir * 2.6;
+  if (Math.random() < 0.35) say(e.x, e.y - e.h - 6, pick(['WHOA!', 'NOPE!', 'HEY!', 'MISSED!']), '#fff');
+}
+function canChuck(e) {
+  return !e.t.boss && !e.crowd && !e.crawl && !e.hop && !e.t.role && !e.t.bike && !e.t.noRag && !!rigOf(e.sprName)
+    && !(e.missing && (e.missing.has('armN') || e.missing.has('armF')));
+}
+const CHUCK_AIM = 46;
+function handAt(e, th) {                               // where a hand is with the arm at angle th (facing-right terms)
+  const rig = rigOf(e.sprName), m = FS[e.sprName].meta, S = SCALE;
+  const l = rig.limbs.find(q => q.k === 'armN') || { px: m.anchor[0], py: m.anchor[1] * 0.55, len: 10 };
+  const shx = (l.px - m.anchor[0] - 0.5) * S, shz = (m.anchor[1] + 1 - l.py) * S, len = l.len * 0.92;
+  return { x: e.x + e.face * (shx + Math.cos(th) * len), z: (e.baseZ || 0) + shz - Math.sin(th) * len };
+}
+function dropChuck(e) {
+  const c = e.chuck; if (!c) return;
+  e.chuck = null; e.goTo = null;
+  if (c.o && !c.o.gone) { c.o.held = false; c.o.claimed = null; if (c.ph !== 'go') { c.o.vz = 1.2; c.o.vx = rnd(-1, 1); } }
+  e.chuckCool = rnd(200, 400) | 0;
+}
+function stepChuck(e, dist) {
+  const p = player;
+  let c = e.chuck;
+  if (!c) {
+    if (e.chuckCool === undefined) e.chuckCool = rnd(240, 620) | 0;
+    if (e.chuckCool > 0) { e.chuckCool--; return false; }
+    if (e.hasToken || !canChuck(e) || lesson || tutorial || p.dead) return false;
+    const perched = (p.baseZ || 0) >= 14 && !canClimb(e), far = dist > 110 && Math.random() < 0.006;
+    if (!perched && !far && !e.chuckForce) return false;
+    e.chuckForce = false;
+    if (enemies.some(o => o !== e && o.chuck)) { e.chuckCool = 60; return false; }     // one at a time
+    let best = null, bd = 100;
+    props.forEach(o => {
+      if (o.gone || o.held || o.claimed || o.heavy >= 9 || o.flat || o.type === 'bag' || o.type === 'limb' || o.z > 4 || !o.dmg || o.type.startsWith('w_')) return;
+      if (Math.abs(o.x - p.x) < 40 && Math.abs(o.y - p.y) < 20) return;          // not from under your feet
+      const d = Math.hypot(o.x - e.x, (o.y - e.y) * 2);
+      if (d < bd) { bd = d; best = o; }
+    });
+    if (!best) { e.chuckCool = 120; return false; }
+    c = e.chuck = { o: best, ph: 'go', t: 0 }; best.claimed = e;
+  }
+  const o = c.o;
+  c.t++;
+  if (!o || o.gone || (o.held && o.held !== e && c.ph === 'go') || (c.ph === 'go' && c.t > 200)) { dropChuck(e); return false; }
+  if (c.ph === 'go') {
+    const side = sgn(e.x - o.x) || 1, reach = o.w + 9;
+    e.goTo = [o.x + side * reach, o.y];
+    if (Math.abs(e.x - o.x) < reach + 6 && Math.abs(e.y - o.y) < 7) { c.ph = 'lift'; c.t = 0; o.held = e; o.vx = o.vy = o.vz = 0; e.goTo = null; e.face = -side; }
+    else { steerEnemy(e, p.x - e.x, p.y - e.y, dist); return true; }
+  }
+  // the hands go where the arms point; the thing they're holding goes where the hands are
+  const hold = th => {
+    const H = handAt(e, th);
+    o.x = H.x + e.face * Math.cos(th) * o.w * 0.45; o.z = Math.max(0, H.z - o.h * 0.5 + Math.sin(-th) * 2);
+    o.y = e.y + (Math.cos(th) < -0.2 ? -0.05 : 0.05);                 // swung back past the head: behind them
+  };
+  if (c.ph === 'lift') {                                 // squat, grip, stand up with it in front
+    const k = clamp((c.t - 6) / 8, 0, 1);
+    e.arms = 0.95 * (1 - k) - 0.35 * k;
+    if (c.t < 6) { o.x = e.x + e.face * (o.w + 6); o.z = 0; } else hold(e.arms);
+    if (c.t >= 14) { c.ph = 'aim'; c.t = 0; say(e.x, e.y - e.h - 22, pick(['CATCH!', 'HEADS UP!', 'FETCH THIS!', 'INCOMING!']), '#ffd23f'); }
+    return true;
+  }
+  if (c.ph === 'aim') {                                  // square up at a good range, swing it back, let go
+    e.face = sgn(p.x - e.x) || e.face;
+    const side = sgn(e.x - p.x) || 1, want = clamp(dist, 70, 150);
+    e.goTo = [clamp(p.x + side * want, WALL_L + 14, WALL_R - 14), p.y];
+    steerEnemy(e, p.x - e.x, p.y - e.y, dist);
+    const wind = clamp((c.t - (CHUCK_AIM - 16)) / 16, 0, 1), ez = wind * wind * (3 - 2 * wind);
+    e.arms = -0.35 + Math.sin(c.t * 0.25) * 0.05 * (1 - wind) - ez * 1.85;
+    hold(e.arms);
+    if (c.t === CHUCK_AIM - 16) { e.flash = 6; A.tele(); }
+    if (c.t >= CHUCK_AIM) {
+      const H = handAt(e, -0.9), dxp = p.x - e.x, sp = 6.4, T = Math.max(8, Math.abs(dxp) / sp), z0 = Math.max(H.z, 20);
+      o.held = false; o.claimed = null;
+      o.x = e.x + e.face * 8; o.y = e.y + 0.05; o.z = z0;
+      o.vx = e.face * sp; o.vy = clamp((p.y - e.y) / T, -1.4, 1.4);
+      o.vz = (16 + (p.baseZ || 0) - z0 + 0.21 * T * T) / T;
+      o.rotV = e.face * 0.32; o.foeT = 60; o.byFoe = e; o.thrown = 0; o.lastFrom = 'foe';
+      c.ph = 'throw'; c.t = 0; e.goTo = null; A.light(0.8);
+    }
+    return true;
+  }
+  if (c.ph === 'throw') {                                // follow-through: the arms whip over and down
+    e.arms = -2.2 + Math.min(1, c.t / 4) * 2.5 - Math.max(0, c.t - 8) * 0.06;
+    if (c.t >= 14) { e.chuck = null; e.arms = undefined; e.chuckCool = rnd(420, 820) | 0; e.cool = Math.max(e.cool, 20); }
+    return true;
+  }
+  return false;
+}
+let rescueSaid = false;
 function tokensHeld() { return enemies.reduce((n, e) => n + (e.hasToken ? 1 : 0), 0); }
 
 function startEMove(e, name) {
@@ -7078,11 +7370,27 @@ function steerEnemy(e, dx, dy, dist) {
       else if (r < 0.58 && dist > e.t.gap[1] - 6 && p.st !== 'attack' && !e.t.boss) e.feintT = 18;
     }
     const busy = p.st === 'attack' || p.st === 'finish' || p.st === 'cutter';
-    e.giveR = (e.giveR || 0) + ((busy ? 22 : 0) - (e.giveR || 0)) * 0.08;
-    const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR;
+    const charged = (p.charge || 0) > 0.45;                         // they can see a big one winding up: back off out of reach
+    e.giveR = (e.giveR || 0) + ((busy ? 22 : charged ? 34 : 0) - (e.giveR || 0)) * (charged ? 0.14 : 0.08);
+    // the ones waiting spread themselves around you instead of queueing on one side
+    enemies.forEach(o => {
+      if (o === e || o.dead || o.crowd || o.hasToken || o.orbit === undefined) return;
+      const d = wrapA(e.orbit - o.orbit);
+      if (Math.abs(d) < 1.1) e.orbit += sgn(d || 1) * 0.012 * (1.1 - Math.abs(d));
+    });
+    const wary = !e.t.boss && e.hp < e.maxhp * 0.3;                 // badly hurt: keeps its distance
+    e.waryR = (e.waryR || 0) + ((wary ? 26 : 0) - (e.waryR || 0)) * 0.05;
+    const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR + e.waryR;
     tx = p.x + Math.cos(e.orbit) * R;
     ty = p.y + Math.sin(e.orbit) * R * 0.45 + e.laneBias * 0.3;
   }
+  // cornered against a wall with you in front: slip out past you along the other lane instead of backing into the corner
+  if (!e.hasToken && !e.goTo && !e.t.boss && Math.abs(p.x - e.x) < 56 && Math.abs(p.y - e.y) < 22 && (e.x < WALL_L + 40 || e.x > WALL_R - 40) && sgn(p.x - e.x) === sgn(LW / 2 - e.x)) {
+    const up = p.y - DEPTH_TOP > FLOOR_BOT - p.y;
+    if (e.slipY === undefined) e.slipY = up ? -1 : 1;
+    tx = p.x + sgn(LW / 2 - e.x) * 30; ty = clamp(p.y + e.slipY * 34, DEPTH_TOP + 4, FLOOR_BOT - 4);
+  } else if (e.slipY !== undefined && (Math.abs(p.x - e.x) > 70 || Math.abs(p.y - e.y) > 30)) e.slipY = undefined;
+  if (e.goTo) { tx = e.goTo[0]; ty = e.goTo[1]; }      // an errand (fetching something to throw)
   tx = clamp(tx, WALL_L + 10, WALL_R - 10);
   ty = clamp(ty, DEPTH_TOP + 2, FLOOR_BOT - 2);
   // the spot they want is inside a table or counter: stand in front of it or behind it instead
@@ -7143,6 +7451,7 @@ function steerEnemy(e, dx, dy, dist) {
   const m = Math.hypot(mx, my * 2);
   const sp = e.t.speed * (e.hasToken ? 1.5 : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1);
   if (e.feintT > 0) e.x += sgn(p.x - e.x) * (e.feintT > 10 ? 1.7 : -1.3);     // the fake: a sharp step in, then back out
+  if (e.sideT > 0) { e.sideT--; e.y = clamp(e.y + e.sideV, DEPTH_TOP + 1, FLOOR_BOT - 1); e.sideV *= 0.9; }   // dodge step out of the lane
   if (m > 4) {
     e.x += (mx / m) * sp + sx * 0.45;
     e.y += clamp((my / m) * sp * 0.85 + sy * 0.4, -1.7, 1.7);
@@ -7154,7 +7463,14 @@ function steerEnemy(e, dx, dy, dist) {
 
 function updateEnemy(e) {
   trackSteps(e);
-  if (e.held) { e.animT++; return; }
+  if (e.held) {
+    e.animT++; e.holdT = (e.holdT || 0) + 1;
+    if (e.holdT === 30 || (e.holdT > 30 && e.holdT % 70 === 0)) say(e.x, e.y - (e.baseZ || 0) - 74, pick(['PUT ME DOWN!', 'LET GO!', 'HEY HEY HEY!', 'NOT THE HAIR!', 'I CAN WALK!']), '#fff');
+    stepFlyRag(e, 'held');
+    if (e.holdT > holdLimit(e)) breakFree(e);
+    return;
+  }
+  if (e.chuck && (e.st !== 'idle' || e.dead)) dropChuck(e);         // knocked out of it: the thing drops
   if (e.finLock) { e.animT++; if (e.f > 0) e.f--; return; }     // being finished
   if (player.st === 'finish' && player.finMove && FIN_MOVES[player.finMove].sig && !e.dead && !e.crowd
       && (player.finLen - player.f) < FIN_MOVES[player.finMove].hit && ['idle', 'enter', 'tele', 'act', 'rec', 'eblock'].includes(e.st)) {
@@ -7207,6 +7523,13 @@ function updateEnemy(e) {
   if (e.st === 'air') {
     e.airY += e.airV; e.airV -= 0.32;
     e.x += e.vx; e.vx *= 0.86;
+    if (e.airY > 0) stepFlyRag(e, 'air');
+    if (e.airY <= 0 && e.landOnFeet) {                // twisted out of a hold: lands on their feet, ready to swing
+      e.landOnFeet = false; e.airY = 0; e.airV = 0; e.lrag = null;
+      e.setState('hurt', 10); e.cool = 0; e.wakeT = 0; dust(e.x, e.y, 6, 0); A.land(false);
+      e.x = clamp(e.x, WALL_L - 10, WALL_R + 10);
+      return;
+    }
     if (e.airY <= 0) {
       if (e.bounce) {                       // spiked into the floor: one bounce to continue the juggle
         e.bounce = false; e.airY = 1; e.airV = 3.1;
@@ -7220,7 +7543,7 @@ function updateEnemy(e) {
     return;
   }
 
-  if (e.lrag && e.st !== 'down' && e.st !== 'getup') e.lrag = null;
+  if (e.lrag && !LRAG_ST.has(e.st)) e.lrag = null;
   switch (e.st) {
     case 'maimed':
       if (e.f <= 0) { e.setState('idle'); e.cool = rnd(10, 24); }
@@ -7236,6 +7559,7 @@ function updateEnemy(e) {
     case 'thrown': {
       e.x += e.flyV; e.flyV *= 0.995;
       e.airY += e.airV; e.airV -= 0.38;
+      stepFlyRag(e, 'thrown');
       // slam into anyone in the way
       enemies.forEach(o => {
         if (o === e || o.dead || o.st === 'thrown') return;
@@ -7298,6 +7622,8 @@ function updateEnemy(e) {
       break;
     }
     case 'down':
+      if (e.lrag && e.lrag.fly === 'flinch') e.lrag = null;          // a flinch that turned into a knockdown: thrown fresh
+      if (e.lrag && e.lrag.fly) { flyLand(e); e.f = Math.min(e.f, e.t.boss ? 30 : 42); }
       if (!e.lrag && e.animT <= 1) { startLiveRag(e); if (e.lrag) e.f = Math.min(e.f, e.t.boss ? 30 : 42); }
       if (e.lrag) { stepLiveRag(e); if (e.f <= 0) e.setState('getup', e.t.boss ? 46 : 62); break; }
       if (e.f <= 0) { e.setState('getup', 18); }
@@ -7311,6 +7637,7 @@ function updateEnemy(e) {
       if (e.f <= 0) { e.setState('idle'); e.cool = rnd(8, 20); }
       break;
     case 'hurt':
+      if (e.lrag && e.lrag.fly === 'flinch') stepFlinch(e);
       if (e.f <= 0) e.setState('idle');
       break;
     case 'eblock':                                       // guard up; drop it and swing back
@@ -7403,11 +7730,17 @@ function updateEnemy(e) {
       if (e.cool > 0) e.cool--;
       if (e.climbCool > 0) e.climbCool--;
 
+      if (stepChuck(e, dist)) break;
+      dodgeThreats(e);
       steerEnemy(e, dx, dy, dist);
       { const P = enemyWantsUp(e, dist); if (P) { startEnemyClimb(e, P); break; } }
 
       // try to claim an attack token
-      if (!e.hasToken && e.cool <= 0 && tokensHeld() < attackToken + (player.st === 'pinned' ? 2 : 0) && dist < e.t.gap[1] + 40
+      const rescue = p.carry && p.carry.kind === 'foe';             // you've got one of them over your head: the rest rush you
+      if (rescue && !e.hasToken && e.cool > 10) e.cool = 10;
+      if (rescue && !rescueSaid && dist < 200) { rescueSaid = true; say(e.x, e.y - e.h - 8, pick(['PUT HIM DOWN!', 'HEY! DROP HIM!', 'GET OFF HIM!']), '#ff8a65', true); }
+      if (!e.hasToken && e.cool <= 0 && tokensHeld() < attackToken + (player.st === 'pinned' ? 2 : 0) + (rescue ? 1 : 0) && dist < e.t.gap[1] + (rescue ? 90 : 40)
+          && !(e.hp < e.maxhp * 0.3 && !e.t.boss && Math.random() < 0.6)
           && p.st !== 'down' && !p.dead) {
         e.hasToken = true;
       }
@@ -8049,7 +8382,7 @@ function dgEnterRoom(id, dir) {
   enemies = []; shots = []; pickups = []; parts = []; floats = []; loot = R.loot || [];
   if (p.carry) { if (p.carry.ref) p.carry.ref.held = false; p.carry = null; }
   roomBodies = [];
-  if (!loadRoom(dgKey(id))) { clearScene(); clearBlood(); layoutProps(); dgShuffle(); }
+  if (!loadRoom(dgKey(id))) { clearScene(); clearBlood(); layoutProps(); dgShuffle(); }   // (hand layouts come from layoutRoom; dgShuffle only clears the door wall)
   enemies.push(...roomBodies); roomBodies = [];
   const mid = (DEPTH_TOP + FLOOR_BOT) / 2;
   if (dir === 'w') { p.x = WALL_R - 28; p.y = mid; p.face = -1; }
@@ -8077,17 +8410,181 @@ function dgEnterRoom(id, dir) {
     saveCheckpoint();
   }
 }
+
+/* ======================= HAND-LAID ROOMS =======================
+   In the crawl every room comes in three hand-laid versions, set out like the real place:
+   machines and counters against the walls, the middle open to fight in, and the four doorways
+   (back wall middle, front edge middle, the side walls at mid depth) and the lane between the
+   back and front doors always clear. f = furniture (always there), s = loose bits (most of
+   them), w = things to swing. A run picks one per room and keeps it. */
+const DG_LAYOUTS = {
+  gym: [
+    { f: [['bag', 30, 184], ['cooler', 90, 184], ['plant', 110, 186], ['mirror', 136, 177], ['mirror', 156, 177], ['mirror', 176, 177], ['rack', 156, 190],
+          ['plyo', 290, 181], ['rig', 334, 181], ['tread', 420, 181], ['mat', 120, 250], ['mat', 176, 250], ['mat', 330, 250], ['sball', 300, 250]],
+      s: [['bench', 140, 214], ['bench', 346, 214], ['box', 440, 250], ['box', 418, 254], ['ball', 300, 232], ['bell', 196, 198]], w: [['w_barbell', 200, 206], ['w_mop', 70, 240]] },
+    { f: [['tread', 80, 181], ['tread', 128, 181], ['tread', 176, 181], ['plyo', 292, 181], ['plyoHi', 314, 181], ['rig', 362, 181], ['cooler', 414, 184], ['plant', 440, 186],
+          ['mat', 150, 250], ['mat', 340, 250], ['sball', 120, 248]],
+      s: [['bench', 120, 230], ['bench', 360, 236], ['box', 440, 250], ['box', 46, 250], ['ball', 300, 240], ['bell', 260, 214]], w: [['w_barbell', 130, 250], ['w_mop', 380, 252]] },
+    { f: [['rig', 120, 181], ['plyo', 168, 181], ['plyoHi', 190, 181], ['mirror', 300, 177], ['mirror', 320, 177], ['mirror', 340, 177], ['rack', 320, 190],
+          ['cooler', 400, 184], ['bag', 446, 186], ['mat', 200, 250], ['mat', 290, 250], ['sball', 150, 250]],
+      s: [['bench', 330, 216], ['bench', 120, 236], ['box', 40, 250], ['box', 62, 254], ['ball', 240, 226], ['bell', 150, 214]], w: [['w_barbell', 300, 206], ['w_mop', 150, 236]] }],
+  locker: [
+    { f: [['locker', 160, 182], ['locker', 184, 182], ['towelbin', 284, 190], ['wetsign', 150, 232], ['wetsign', 336, 246], ['plant', 450, 238]],
+      s: [['bench', 170, 222], ['bench', 320, 222], ['box', 40, 190], ['box', 304, 196]], w: [['w_mop', 140, 246], ['w_barbell', 330, 232]] },
+    { f: [['locker', 290, 182], ['locker', 314, 182], ['locker', 338, 182], ['towelbin', 186, 190], ['plant', 40, 240], ['wetsign', 120, 226], ['wetsign', 380, 240]],
+      s: [['bench', 140, 238], ['bench', 340, 222], ['box', 430, 190], ['box', 60, 190]], w: [['w_mop', 300, 248], ['w_barbell', 150, 206]] },
+    { f: [['locker', 150, 182], ['locker', 174, 182], ['locker', 306, 182], ['locker', 330, 182], ['towelbin', 380, 190], ['plant', 450, 238], ['wetsign', 200, 222]],
+      s: [['bench', 120, 220], ['bench', 360, 238], ['box', 40, 190], ['box', 440, 250]], w: [['w_mop', 290, 250], ['w_barbell', 120, 246]] }],
+  spin: [
+    { f: [['sbike', 90, 184], ['sbike', 140, 184], ['sbike', 320, 184], ['sbike', 370, 184], ['sbike', 420, 184], ['sbike', 70, 240], ['sbike', 410, 242], ['cooler', 44, 190], ['plant', 456, 252]],
+      s: [['ball', 300, 246], ['box', 36, 250]], w: [['w_mop', 160, 248]] },
+    { f: [['sbike', 100, 186], ['sbike', 150, 186], ['sbike', 330, 186], ['sbike', 380, 186], ['sbike', 120, 238], ['sbike', 170, 238], ['sbike', 310, 238], ['sbike', 360, 238],
+          ['cooler', 436, 188], ['plant', 30, 240]],
+      s: [['ball', 250, 214], ['box', 446, 250]], w: [['w_mop', 200, 214]] },
+    { f: [['sbike', 96, 186], ['sbike', 140, 198], ['sbike', 184, 186], ['sbike', 296, 186], ['sbike', 340, 198], ['sbike', 384, 186], ['sbike', 70, 246], ['sbike', 410, 248],
+          ['cooler', 436, 188], ['plant', 30, 190]],
+      s: [['ball', 240, 226], ['box', 30, 250]], w: [['w_mop', 160, 236]] }],
+  pool: [
+    { f: [['lgchair', 380, 186], ['towelbin', 70, 188], ['towelbin', 96, 190], ['wetsign', 200, 214], ['wetsign', 300, 240], ['bench', 150, 186], ['plant', 30, 240], ['plant', 456, 240]],
+      s: [['ball', 260, 230], ['box', 440, 190]], w: [['w_mop', 120, 246]] },
+    { f: [['lgchair', 110, 186], ['bench', 330, 186], ['towelbin', 400, 188], ['towelbin', 424, 190], ['wetsign', 290, 214], ['wetsign', 170, 240], ['plant', 30, 240], ['plant', 456, 240]],
+      s: [['ball', 200, 230], ['box', 40, 190]], w: [['w_mop', 360, 246]] },
+    { f: [['lgchair', 300, 186], ['bench', 140, 186], ['bench', 380, 186], ['towelbin', 60, 188], ['wetsign', 210, 214], ['wetsign', 340, 240], ['plant', 456, 240], ['plant', 30, 250]],
+      s: [['ball', 120, 236], ['box', 440, 194]], w: [['w_mop', 300, 246]] }],
+  diner: [
+    { f: [['counter', 132, 181], ['counter', 180, 181], ['fryer', 304, 181], ['sauce', 330, 180], ['sauce', 92, 180],
+          ['table', 110, 240], ['chair', 86, 241], ['chair', 134, 241], ['table', 370, 240], ['chair', 346, 241], ['chair', 394, 241]],
+      s: [['box', 30, 188], ['box', 450, 188], ['ball', 300, 200], ['bell', 40, 246]], w: [['w_pan', 300, 210], ['w_spat', 200, 222]] },
+    { f: [['counter', 300, 181], ['counter', 348, 181], ['fryer', 396, 181], ['sauce', 160, 180],
+          ['table', 150, 214], ['chair', 126, 215], ['chair', 174, 215], ['table', 330, 238], ['chair', 306, 239], ['chair', 354, 239]],
+      s: [['box', 40, 188], ['ball', 230, 214], ['bell', 440, 246]], w: [['w_pan', 380, 210], ['w_spat', 120, 246]] },
+    { f: [['counter', 110, 181], ['fryer', 158, 181], ['sauce', 184, 180], ['counter', 300, 181], ['counter', 348, 181], ['sauce', 390, 180],
+          ['table', 170, 240], ['chair', 146, 241], ['chair', 194, 241], ['table', 330, 240], ['chair', 306, 241], ['chair', 354, 241]],
+      s: [['box', 440, 190], ['ball', 240, 214], ['bell', 60, 246]], w: [['w_pan', 240, 226], ['w_spat', 400, 236]] }],
+  kitchen: [
+    { f: [['sink', 64, 184], ['stove', 136, 182], ['stove', 172, 182], ['fridge', 300, 181], ['fryer', 330, 184], ['sauce', 356, 182], ['box', 452, 188], ['prep', 150, 230]],
+      s: [['box', 400, 250], ['ball', 300, 232]], w: [['w_pan', 280, 248], ['w_spat', 130, 252]] },
+    { f: [['fridge', 70, 181], ['sink', 110, 184], ['stove', 290, 182], ['stove', 326, 182], ['fryer', 362, 184], ['sauce', 390, 182], ['prep', 330, 232], ['box', 452, 188]],
+      s: [['box', 40, 250], ['box', 150, 240], ['ball', 200, 214]], w: [['w_pan', 380, 252], ['w_spat', 160, 206]] },
+    { f: [['stove', 120, 182], ['stove', 156, 182], ['fryer', 188, 184], ['fridge', 310, 181], ['sink', 350, 184], ['sauce', 380, 182], ['prep', 150, 238], ['prep', 330, 238], ['box', 452, 190]],
+      s: [['box', 40, 190], ['ball', 240, 226]], w: [['w_pan', 240, 250], ['w_spat', 400, 236]] }],
+  freezer: [
+    { f: [['fbox', 40, 186], ['fbox', 54, 192], ['fbox', 120, 186], ['pallet', 160, 190], ['fbox', 330, 186], ['fbox', 344, 192], ['pallet', 400, 192], ['fridge', 450, 182], ['fbox', 70, 246], ['fbox', 420, 246]],
+      s: [['fbox', 140, 236]], w: [['w_pan', 230, 250]] },
+    { f: [['fridge', 40, 182], ['fbox', 70, 186], ['fbox', 92, 190], ['pallet', 150, 190], ['fbox', 300, 186], ['fbox', 322, 190], ['fbox', 344, 186], ['pallet', 420, 192], ['fbox', 160, 236], ['fbox', 176, 244], ['fbox', 320, 236]],
+      s: [['fbox', 440, 246]], w: [['w_pan', 120, 250]] },
+    { f: [['pallet', 120, 214], ['fbox', 150, 214], ['pallet', 340, 214], ['fbox', 370, 214], ['fbox', 40, 186], ['fridge', 440, 182], ['fbox', 60, 246], ['fbox', 400, 246]],
+      s: [['fbox', 180, 190]], w: [['w_pan', 300, 246]] }],
+  play: [
+    { f: [['table', 180, 214], ['chair', 160, 216], ['chair', 200, 216], ['table', 320, 238], ['chair', 300, 240], ['chair', 340, 240], ['plant', 30, 240], ['bin', 456, 190]],
+      s: [['ball', 250, 196], ['ball', 290, 250], ['sball', 90, 246]], w: [['w_mop', 120, 250]] },
+    { f: [['table', 120, 238], ['chair', 100, 240], ['chair', 140, 240], ['table', 360, 214], ['chair', 340, 216], ['chair', 380, 216], ['plant', 456, 240], ['bin', 30, 190]],
+      s: [['ball', 230, 214], ['sball', 400, 246], ['ball', 160, 196]], w: [['w_mop', 300, 250]] },
+    { f: [['table', 150, 214], ['chair', 130, 216], ['chair', 170, 216], ['table', 330, 214], ['chair', 310, 216], ['chair', 350, 216], ['plant', 30, 240], ['plant', 456, 240], ['bin', 100, 190]],
+      s: [['ball', 300, 246], ['sball', 380, 246], ['ball', 180, 246]], w: [['w_mop', 160, 250]] }],
+  street: [
+    { f: [['shelter', 128, 182], ['newsbox', 300, 184], ['bin', 92, 186], ['bin', 340, 186], ['lamppost', 100, 216], ['lamppost', 380, 216], ['hydrant', 170, 216],
+          ['car', 330, 244], ['cone', 130, 244], ['cone', 148, 248], ['cone', 166, 244]],
+      s: [['bench', 400, 186], ['box', 30, 190], ['box', 52, 194], ['box', 450, 190]], w: [['w_pipe', 168, 232], ['w_sign', 300, 214]] },
+    { f: [['shelter', 350, 182], ['newsbox', 150, 184], ['bin', 110, 186], ['bin', 406, 186], ['lamppost', 130, 216], ['lamppost', 340, 216], ['hydrant', 300, 216],
+          ['car', 140, 244], ['cone', 330, 244], ['cone', 350, 248], ['cone', 370, 244]],
+      s: [['bench', 180, 186], ['box', 436, 190], ['box', 44, 190]], w: [['w_pipe', 300, 236], ['w_sign', 200, 214]] },
+    { f: [['shelter', 128, 182], ['newsbox', 340, 184], ['bin', 92, 186], ['bin', 380, 186], ['lamppost', 110, 216], ['lamppost', 370, 216], ['hydrant', 290, 216],
+          ['cone', 150, 242], ['cone', 170, 246], ['cone', 310, 242], ['cone', 330, 246]],
+      s: [['bench', 300, 186], ['box', 30, 190], ['box', 450, 190], ['box', 60, 246]], w: [['w_pipe', 200, 214], ['w_sign', 380, 240]] }],
+  alley: [
+    { f: [['dumpster', 130, 186], ['dumpster', 320, 186], ['fence', 432, 182], ['tbag', 160, 214], ['tbag', 290, 212], ['tbag', 110, 236], ['pallet', 360, 236], ['bin', 190, 190], ['cone', 400, 250]],
+      s: [['box', 44, 246], ['box', 440, 246], ['box', 70, 190]], w: [['w_pipe', 180, 250], ['w_sign', 310, 254]] },
+    { f: [['dumpster', 100, 186], ['dumpster', 370, 186], ['fence', 180, 182], ['bin', 300, 190], ['tbag', 150, 232], ['tbag', 330, 214], ['tbag', 350, 222], ['pallet', 120, 240], ['cone', 300, 246]],
+      s: [['box', 440, 190], ['box', 40, 246], ['box', 420, 246]], w: [['w_pipe', 240, 214], ['w_sign', 150, 252]] },
+    { f: [['dumpster', 160, 186], ['fence', 330, 182], ['dumpster', 400, 186], ['tbag', 120, 214], ['tbag', 136, 220], ['tbag', 360, 238], ['pallet', 300, 236], ['bin', 60, 190], ['cone', 200, 246], ['cone', 282, 246]],
+      s: [['box', 440, 246], ['box', 40, 246]], w: [['w_pipe', 340, 250], ['w_sign', 200, 214]] }],
+  park: [
+    { f: [['bench', 120, 188], ['bench', 360, 188], ['bin', 80, 190], ['bin', 400, 190], ['lamppost', 100, 216], ['lamppost', 380, 216], ['plant', 160, 246], ['plant', 330, 250]],
+      s: [['box', 452, 246]], w: [['w_pipe', 300, 248], ['w_sign', 190, 252]] },
+    { f: [['bench', 160, 246], ['bench', 330, 246], ['lamppost', 120, 186], ['lamppost', 360, 186], ['bin', 140, 190], ['bin', 380, 190], ['plant', 60, 244], ['plant', 420, 244]],
+      s: [['box', 40, 190]], w: [['w_pipe', 240, 214], ['w_sign', 300, 230]] },
+    { f: [['bench', 300, 188], ['bench', 150, 240], ['lamppost', 92, 216], ['lamppost', 390, 216], ['bin', 180, 190], ['bin', 420, 190], ['plant', 330, 240]],
+      s: [['box', 60, 246], ['box', 450, 190]], w: [['w_pipe', 180, 214], ['w_sign', 380, 250]] }],
+  carpark: [
+    { f: [['car', 140, 194], ['car', 340, 194], ['cone', 220, 214], ['cone', 260, 214], ['bin', 40, 188], ['pallet', 440, 190]],
+      s: [['box', 30, 246], ['box', 452, 246]], w: [['w_pipe', 180, 250]] },
+    { f: [['car', 330, 194], ['car', 150, 246], ['cone', 300, 236], ['cone', 316, 242], ['cone', 332, 236], ['bin', 440, 188], ['pallet', 60, 190]],
+      s: [['box', 400, 246]], w: [['w_pipe', 260, 214]] },
+    { f: [['car', 136, 194], ['car', 350, 246], ['cone', 300, 206], ['cone', 320, 206], ['bin', 420, 188], ['pallet', 330, 188]],
+      s: [['box', 40, 246], ['box', 446, 194]], w: [['w_pipe', 200, 250]] }],
+  hall: [
+    { f: [['coatrack', 92, 184], ['shoecab', 140, 184], ['console', 300, 184], ['laundry', 180, 196], ['mat', 160, 240], ['box', 360, 220], ['box', 382, 226], ['plant', 450, 240], ['dchair', 120, 232]],
+      s: [['bench', 72, 248]], w: [['w_guitar', 170, 252], ['w_pan', 330, 254]] },
+    { f: [['coatrack', 60, 186], ['shoecab', 110, 184], ['console', 170, 184], ['laundry', 320, 196], ['mat', 300, 240], ['box', 130, 236], ['box', 150, 242], ['plant', 30, 240], ['dchair', 380, 232]],
+      s: [['bench', 400, 248]], w: [['w_guitar', 240, 226], ['w_pan', 140, 206]] },
+    { f: [['coatrack', 100, 184], ['console', 140, 184], ['shoecab', 300, 184], ['laundry', 380, 196], ['mat', 240, 214], ['box', 60, 246], ['box', 420, 240], ['plant', 456, 252], ['dchair', 160, 236]],
+      s: [['bench', 300, 246]], w: [['w_guitar', 120, 250], ['w_pan', 380, 226]] }],
+  living: [
+    { f: [['shelf', 64, 181], ['tv', 140, 184], ['aquarium', 300, 186], ['sideboard', 444, 184], ['lamp', 36, 190], ['armchair', 112, 226], ['couch', 170, 214], ['ctable', 170, 238],
+          ['dtable', 360, 222], ['dchair', 336, 224], ['dchair', 384, 224], ['dchair', 360, 240], ['mat', 300, 250], ['plant', 456, 248]],
+      s: [], w: [['w_guitar', 150, 252], ['w_pan', 300, 232]] },
+    { f: [['aquarium', 100, 186], ['shelf', 140, 181], ['tv', 300, 184], ['couch', 300, 216], ['ctable', 300, 240], ['armchair', 360, 226], ['lamp', 36, 190], ['sideboard', 444, 184],
+          ['dtable', 130, 232], ['dchair', 106, 234], ['dchair', 154, 234], ['plant', 456, 248]],
+      s: [], w: [['w_guitar', 200, 214], ['w_pan', 400, 250]] },
+    { f: [['shelf', 64, 181], ['tv', 150, 184], ['ctable', 150, 206], ['couch', 150, 230], ['aquarium', 320, 186], ['sideboard', 444, 184],
+          ['dtable', 340, 226], ['dchair', 316, 228], ['dchair', 364, 228], ['lamp', 296, 188], ['plant', 456, 248], ['mat', 240, 250]],
+      s: [], w: [['w_guitar', 240, 236], ['w_pan', 400, 214]] }],
+  homekit: [
+    { f: [['fridge', 440, 182], ['sink', 380, 184], ['stove', 300, 182], ['dtable', 150, 222], ['dchair', 122, 226], ['dchair', 178, 226], ['dchair', 150, 240], ['plant', 30, 240], ['laundry', 80, 190]],
+      s: [['box', 400, 246]], w: [['w_pan', 300, 250], ['w_guitar', 120, 252]] },
+    { f: [['fridge', 60, 182], ['stove', 120, 182], ['sink', 170, 184], ['dtable', 330, 226], ['dchair', 302, 228], ['dchair', 358, 228], ['plant', 456, 240], ['laundry', 420, 190]],
+      s: [['box', 60, 246]], w: [['w_pan', 160, 240], ['w_guitar', 380, 252]] },
+    { f: [['stove', 140, 182], ['sink', 300, 184], ['fridge', 340, 182], ['dtable', 150, 236], ['dchair', 122, 238], ['dchair', 178, 238], ['laundry', 420, 190], ['plant', 30, 190]],
+      s: [['box', 440, 246]], w: [['w_pan', 300, 240], ['w_guitar', 240, 214]] }],
+  landing: [
+    { f: [['laundry', 140, 190], ['shoecab', 300, 186], ['plant', 30, 240], ['plant', 456, 240], ['console', 420, 186], ['dchair', 330, 236]],
+      s: [['box', 380, 246]], w: [['w_guitar', 200, 252]] },
+    { f: [['console', 120, 186], ['laundry', 340, 190], ['shoecab', 400, 186], ['plant', 30, 190], ['plant', 456, 250], ['dchair', 160, 236]],
+      s: [['box', 100, 246]], w: [['w_guitar', 300, 226]] },
+    { f: [['shoecab', 150, 186], ['console', 330, 186], ['laundry', 410, 190], ['plant', 30, 250], ['dchair', 120, 214], ['dchair', 360, 214]],
+      s: [['box', 440, 250]], w: [['w_guitar', 240, 214]] }]
+};
+// the doorways, the lane between the back and front doors, and the spots shop/treasure items stand on
+const DG_CLEAR = [[206, 170, 274, 206], [206, 234, 274, 262], [20, 196, 82, 232], [398, 196, 460, 232], [222, 200, 258, 236]];
+function dgBlocks(o, zones) {
+  if (o.flat || o.type.startsWith('w_') || o.type === 'mat') return false;
+  return zones.some(([x0, y0, x1, y1]) => o.x + o.w > x0 && o.x - o.w < x1 && o.y + o.d > y0 && o.y - o.d < y1);
+}
+function dgLayoutProps(R) {
+  const key = curRoom(), L = DG_LAYOUTS[key];
+  if (!L) return null;
+  if (R.lay === undefined || R.lay >= L.length) R.lay = (Math.random() * L.length) | 0;
+  const V = L[R.lay], out = [];
+  const zones = DG_CLEAR.slice();
+  if (R.type === 'shop' || R.type === 'treasure') zones.push([140, 196, 340, 236]);
+  const boss = R.type === 'boss' || R.type === 'mini';
+  const put = (t, x, y) => {
+    const o = makeProp(t, x, y);
+    if (dgBlocks(o, zones)) return;                                   // (a safety net: the layouts are drawn to keep these clear)
+    if (boss && !o.flat && !t.startsWith('w_') && y > 200 && y < 236 && o.heavy > 9) return;   // a boss needs the floor
+    out.push(o);
+  };
+  V.f.forEach(([t, x, y]) => put(t, x, y));
+  V.w.forEach(([t, x, y]) => put(t, x, y));
+  V.s.forEach(([t, x, y], i) => { if (i < 2 || Math.random() < 0.8) put(t, x, y); });
+  return out;
+}
 let dgQuiet = false;                                    // (continuing a save: no scenes replayed)
-/* the same rooms, laid out differently every run: mirrored half the time, things nudged about, a few left out */
+/* the hand-laid rooms (DG_LAYOUTS) are used as drawn; anything else is mirrored half the time and nudged
+   about. Either way nothing stands in a doorway and nothing hangs over the back door. */
 function dgShuffle() {
-  const flip = Math.random() < 0.5;
-  props.forEach(o => {
-    if (flip) o.x = LW - o.x;
-    o.x = clamp(o.x + rnd(-18, 18), WALL_L + 34, WALL_R - 34);
-    o.y = clamp(o.y + rnd(-5, 5), DEPTH_TOP + 4, FLOOR_BOT - 2);
-  });
-  props = props.filter((o, i) => i < 2 || Math.random() > 0.15);
-  props.forEach(o => { if (Math.abs(o.x - LW / 2) < 22 && (o.y > FLOOR_BOT - 18 || o.y < DEPTH_TOP + 18)) o.x += o.x < LW / 2 ? -26 : 26; });   // keep the back and front doors clear
+  const hand = !!DG_LAYOUTS[curRoom()];
+  const flip = !hand && Math.random() < 0.5;
+  if (!hand) {
+    props.forEach(o => {
+      if (flip) o.x = LW - o.x;
+      o.x = clamp(o.x + rnd(-18, 18), WALL_L + 34, WALL_R - 34);
+      o.y = clamp(o.y + rnd(-5, 5), DEPTH_TOP + 4, FLOOR_BOT - 2);
+    });
+    props = props.filter((o, i) => i < 2 || Math.random() > 0.15);
+    props = props.filter(o => !dgBlocks(o, DG_CLEAR));
+  }
   if (decor) decor.forEach(d => { if (flip) d.x = LW - d.x; if (Math.abs(d.x - LW / 2) < 20) d.x += 30; });
 }
 
@@ -8156,6 +8653,7 @@ function updateDgDoor() {
       dgEnterRoom(0, null); p.airY = 0;
       banner = { a: 'FLOOR ' + D.floor + ': ' + D.F.name, b: D.F.sub, t: 200 };
     } else dgEnterRoom(D.rooms[D.cur].n[tr.dir], tr.dir);
+    if (state !== 'dgdoor') { D.trans = null; clearEdges(); return; }   // the room opened on a story scene: the walk-in is over (or the room would never wake up)
   }
   clearEdges();
   if (tr.t >= len + (tr.down ? 40 : 18)) { D.trans = null; state = 'play'; stateT = 0; }
@@ -8909,6 +9407,10 @@ const XPROPS = {
   lgchair: { def: { w: 9, d: 6, h: 40, hp: 22, solid: true, heavy: 99, dmg: 0, col: '#eceff1' }, mat: 'metal', stand: 1, quip: 'NO LIFEGUARD ON DUTY',
     draw(R) { R(-9, -40, 2, 40, '#eceff1'); R(7, -40, 2, 40, '#eceff1'); for (let k = 0; k < 5; k++) R(-9, -8 - k * 8, 18, 1, '#cfd8dc');
       R(-8, -44, 16, 4, '#e53935'); R(-8, -52, 2, 8, '#e53935'); R(-6, -50, 12, 2, '#fff'); } },
+  fbox: { def: { w: 11, d: 6, h: 18, hp: 14, solid: true, heavy: 1.0, dmg: 10, col: '#cfd8dc' }, mat: 'wood', quip: '',      // a carton of frozen patties, frosted over
+    draw(R, o, hurt) { R(-11, -18, 22, 18, '#b0bec5'); R(-11, -18, 22, 3, '#eceff1'); R(-11, -10, 22, 5, '#1e88e5'); R(-9, -9, 2, 3, '#e3f2fd'); R(-5, -9, 2, 3, '#e3f2fd');
+      R(-1, -9, 2, 3, '#e3f2fd'); R(3, -9, 2, 3, '#e3f2fd'); R(7, -9, 2, 3, '#e3f2fd'); R(-11, -1, 22, 1, '#78909c'); R(-8, -16, 3, 1, '#ffffff'); R(4, -17, 5, 1, '#ffffff');
+      if (hurt < 0.6) { R(-6, -18, 2, 8, '#546e7a'); R(5, -14, 2, 6, '#546e7a'); } } },
   fence: { def: { w: 22, d: 3, h: 30, hp: 20, solid: true, heavy: 99, dmg: 0, col: '#90a4ae' }, mat: 'metal', quip: 'OFF THE FENCE',
     draw(R) { R(-22, -30, 2, 30, '#78909c'); R(20, -30, 2, 30, '#78909c'); R(-22, -30, 44, 1, '#90a4ae');
       ctx.strokeStyle = '#90a4ae'; ctx.lineWidth = 1; ctx.beginPath();
@@ -8986,6 +9488,8 @@ function layoutRoom() {
   const RM = ROOMS[curRoom()];
   WRK = freshWreck(); falling = []; chunks = []; panes = null;
   decor = (RM && RM.decor || []).map(([kind, x, y, w, h, txt], i) => ({ kind, x, y: y < 48 ? y + 26 : y /* nothing on the wall hides under the HUD */, w, h, txt, hp: kind === 'clock' || kind === 'photo' ? 1 : 2, tilt: 0, fallen: false, seed: i * 7919 + x * 13 }));
+  const hand = dungeon && dungeon.rooms && dungeon.rooms[dungeon.cur] && dgLayoutProps(dungeon.rooms[dungeon.cur]);
+  if (hand) { props = hand; return; }
   if (!RM || !RM.props) { layoutPropsBase(); return; }
   props = [];
   RM.props.forEach(([t, x, y]) => props.push(makeProp(t, x, y)));
@@ -11874,11 +12378,13 @@ function drawActorBody(a, isP) {
       for (const [ox, oy] of [[-d, 0], [d, 0], [0, -d], [0, d]]) drawCharFrame(a.sprName, efr, ex + ox, ey + oy, a.face, wm, 0, a.missing);
       ctx.restore();
     }
-    if (a.lrag && a.lrag.sk && (a.st === 'down' || a.st === 'getup')) inked(a, () => drawSkeleton(a, mode, a.lrag));
+    if (a.lrag && a.lrag.sk && LRAG_ST.has(a.st) && !a.finLock) inked(a, () => drawSkeleton(a, mode, a.lrag));
     else if (a.finPose && a.finLock) {                        // mid-finisher: lifted, flipped, spun
       const fp = a.finPose, fr = FS[a.sprName] && FS[a.sprName].f[fp.fr] ? fp.fr : efr;
       if (fp.dy < 300) inked(a, () => drawCharFrame(a.sprName, fr, a.x, a.y - fp.dy, a.face, impactFrame > 0 ? 'white' : mode, fp.rot || 0, a.missing));
-    } else
+    } else if (a.arms !== undefined && a.chuck && rigOf(a.sprName))
+      inked(a, () => drawArmsPose(a, efr, a.x + lean + push + (a.gaitOff || 0), gy + yoff + (a.dipT > 0 ? 2 : 0), mode, a.arms));
+    else
     inked(a, () => drawCharFrame(a.sprName, efr, a.x + lean + push + (a.gaitOff || 0), gy + yoff + (a.dipT > 0 ? 2 : 0), a.face, mode, 0, a.missing));
   } else if (s.rig && a.st !== 'down') {
     drawRigged(s, s.rig, a.x + lean, gy + yoff, a.face, squash, stretch, mode, poseFor(a, isP));
@@ -12866,7 +13372,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612010203', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612011707', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -13235,16 +13741,47 @@ function boot() {
     featGive: id => featDone(id),
     titleItems: () => titleItems(),
     clean: v => { CLEAN_SHOT = !!v; },
+    noProps: () => { props.length = 0; },
+    addProp: (t, x, y) => { const o = makeProp(t, x, y); props.push(o); return props.length - 1; },
+    rigInfo: k => { const r = rigOf(k); const set = FS[k]; return r && { fname: r.fname, w: r.w, h: r.h, tcx: r.tcx, tcy: r.tcy, anchor: set.meta.anchor, limbs: r.limbs.map(l => [l.k, l.px, l.py, +l.a0.toFixed(2), +l.len.toFixed(1)]), st: set.f.idle0.stumps, stw: set.f.walk0 && set.f.walk0.stumps }; },
+    propTypes: () => Object.keys(PROPT).map(k => { const t = PROPT[k]; return k + ' w' + t.w + ' d' + t.d + ' h' + t.h + (t.solid ? ' S' : '') + ' hv' + t.heavy + (t.hp ? ' hp' + t.hp : ''); }).join('\n'),
+    launchProp: (t, x, y, vx) => { const o = makeProp(t, x, y); o.z = 10; o.vx = vx; o.vz = 1; o.thrown = 70; o.lastFrom = 'player'; props.push(o); },
+    foesAI: () => enemies.filter(e => !e.dead && !e.crowd).map(e => ({ x: Math.round(e.x), y: Math.round(e.y), st: e.st, tok: !!e.hasToken, orbit: e.orbit === undefined ? null : +e.orbit.toFixed(2), side: e.sideT || 0, chuck: e.chuck ? e.chuck.ph : null, hp: e.hp })),
+    setFoe: (i, o) => { const e = enemies.filter(z => !z.dead && !z.crowd)[i]; if (e) Object.assign(e, o); },
+    chuckNow: () => { enemies.forEach(e => { e.chuckCool = 0; e.chuckForce = true; e.hasToken = false; e.cool = 30; }); },
+    chuckState: () => { const e = enemies.find(z => z.chuck) || enemies.find(z => !z.dead && !z.crowd); if (!e) return null; const c = e.chuck; const o = c ? c.o : props.find(q => q.foeT > 0); return { st: e.st, ph: c ? c.ph : null, t: c ? c.t : 0, arms: e.arms === undefined ? null : +e.arms.toFixed(2), ex: Math.round(e.x), o: o ? { x: Math.round(o.x), y: Math.round(o.y), z: Math.round(o.z), vx: +o.vx.toFixed(1), foeT: o.foeT || 0, held: !!o.held } : null }; },
+    pHP: () => player.hp,
+    ragOf: () => { const e = enemies.find(z => !z.crowd && (z.held || z.st === 'thrown' || z.st === 'air' || z.st === 'down' || z.st === 'getup' || z.dead)) || enemies.find(z => !z.crowd); if (!e) return null; const r = e.lrag || (e.dead ? e.rag : null); return { st: e.st, dead: !!e.dead, held: !!e.held, holdT: e.holdT || 0, sk: !!(r && r.sk), fly: r ? r.fly || null : null, ang: r && r.sk ? +r.sk.ang.toFixed(2) : null, cz: r && r.sk ? +r.sk.cz.toFixed(1) : null, id: r && r.sk ? (r.sk.id || (r.sk.id = Math.random())) : null, limbW: r && r.sk ? +r.sk.L.reduce((t, l) => t + Math.abs(l.w), 0).toFixed(2) : 0, x: Math.round(e.x) }; },
+    hitMeFoe: () => { const e = enemies.find(z => !z.dead && !z.crowd && !z.held) || { x: player.x + 20, y: player.y }; return hitPlayer(e, { dmg: 5, kind: 'white' }); },
     dg: () => dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), state, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, items: (r.items || []).map(i => ({ kind: i.kind, name: i.name, price: i.price, x: i.x, y: i.y, taken: !!i.taken })) })), room: ROUNDS[round] && ROUNDS[round].room, name: ROUNDS[round] && ROUNDS[round].name } : null,
     dgGo: (dir, down) => { if (dungeon) dgGo(dir, down); },
     dgWarp: id => { if (dungeon) dgEnterRoom(id, null); },
     dgCash: n => { if (dungeon) dungeon.cash += n; },
+    dgDebug: () => ({ trans: dungeon && dungeon.trans ? Object.keys(dungeon.trans) : null, lesson: !!lesson, spawnQ: spawnQ.slice(), spawnDelay, wifeOn, raid: !!raid, raidDone, hotYoga, scene: !!scene, next: dungeon && dungeon.next, st: state, cur: dungeon && dungeon.cur, cleared: dungeon && dungeon.rooms[dungeon.cur].cleared, alive: enemies.filter(e => !e.dead && !e.crowd && !e.leaving).length, foes: enemies.map(e => e.type + ':' + e.st + (e.dead ? ':dead' : '') + (e.crowd ? ':crowd' : '') + (e.leaving ? ':leaving' : '')) }),
     dgStory: () => dungeon ? { story: dungeon.story, floor: dungeon.floor, next: dungeon.next || 0 } : null,
     lessonEnd: () => { if (lesson) endLesson(true); },
+    dgAllDoors: () => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; ['w', 'e', 'n', 's'].forEach((k, i) => { if (R.n[k] == null) R.n[k] = (dungeon.cur + i + 1) % dungeon.rooms.length; }); R.cleared = true; },
+    dgLay: (k, v, type) => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; const ST = { gym: 1, locker: 1, spin: 1, pool: 1, diner: 2, kitchen: 2, freezer: 2, play: 2, street: 3, alley: 3, park: 3, carpark: 3, hall: 4, living: 4, homekit: 4, landing: 4 };
+      ROUNDS[dungeon.cur].room = k; ROUNDS[dungeon.cur].stage = ST[k] || 1; ROUNDS[dungeon.cur].mood = DG_FLOORS[(ST[k] || 1) - 1].moods[0]; R.lay = v; if (type) R.type = type; roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null);
+      return props.map(o => [o.type, Math.round(o.x), Math.round(o.y)]); },
+    dgPockets: () => { const out = [];
+      Object.entries(DG_LAYOUTS).forEach(([k, vs]) => vs.forEach((V, vi) => {
+        const ps = V.f.concat(V.s).map(([t, x, y]) => ({ t, x, y, ...PROPT[t] })).filter(o => o.solid && !o.t.startsWith('w_'));
+        ps.forEach(o => {
+          const gl = (o.x - o.w) - WALL_L, gr = WALL_R - (o.x + o.w);
+          if (gl > 0 && gl < 24) out.push(k + vi + ' ' + o.t + '@' + o.x + ' left gap ' + gl);
+          if (gr > 0 && gr < 24) out.push(k + vi + ' ' + o.t + '@' + o.x + ' right gap ' + gr);
+          if (o.y - o.d - DEPTH_TOP > 0 && o.y - o.d - DEPTH_TOP < 14 && o.y < 200) out.push(k + vi + ' ' + o.t + '@' + o.x + ',' + o.y + ' back gap ' + (o.y - o.d - DEPTH_TOP));
+          ps.forEach(q => { if (q === o || q.x < o.x) return; const g = (q.x - q.w) - (o.x + o.w); if (g > 0 && g < 16 && Math.abs(q.y - o.y) < o.d + q.d) out.push(k + vi + ' ' + o.t + '@' + o.x + ' / ' + q.t + '@' + q.x + ' crevice ' + g); });
+        });
+      }));
+      return out; },
+    dgBlocked: () => props.filter(o => dgBlocks(o, DG_CLEAR)).map(o => o.type + '@' + Math.round(o.x) + ',' + Math.round(o.y)),
     dgRoomAs: k => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; ROUNDS[dungeon.cur].room = k; roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null); },
     unlocks: on => { if (on === true) CLASS_KEYS.forEach(k => { UNLOCKS[k] = true; }); else if (on === false) UNLOCKS = {}; saveJSON('lastclass.unlocks', UNLOCKS); return Object.assign({}, UNLOCKS); },
     setCls: k => { CLS = k; },
     pl: () => ({ groove: player.groove || 0, pace: Math.round(player.pace || 0), cls: CLS, sheet: playerSheet(), maxhp: player.maxhp, st: player.st, fin: player.finMove || null }),
+    dims: () => ({ LW, LH, WALL_L, WALL_R, DEPTH_TOP, FLOOR_BOT, FLOOR_TOP }),
     dgKill: () => { enemies.forEach(e => { if (!e.dead) killEnemy(e); }); spawnQ = []; },
     resetBinds: () => { SET.binds = {}; SET.mouse = true; rebuildBinds(); saveSet(); },
     eve: () => eve ? { t: eve.t, end: EVE_END } : null,
