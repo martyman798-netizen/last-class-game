@@ -2372,12 +2372,13 @@ function drawWallDamage() {
     if (!p.dmg) return;
     const r = srand(p.seed), cx = p.x + p.w * (0.3 + r() * 0.4), cy = p.y + p.h * (0.3 + r() * 0.4);
     if (p.dmg >= 3) {                                    // a hole with jagged edges
-      ctx.fillStyle = '#07050d'; ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.fillStyle = '#8fb8d8';
-      for (let i = 0; i < 6; i++) {
-        const ex = p.x + r() * p.w, top = r() < 0.5;
-        ctx.beginPath(); ctx.moveTo(ex - 6, top ? p.y : p.y + p.h); ctx.lineTo(ex + 6, top ? p.y : p.y + p.h);
-        ctx.lineTo(ex + r() * 4 - 2, top ? p.y + 4 + r() * 12 : p.y + p.h - 4 - r() * 12); ctx.fill();
+      const sky = ctx.createLinearGradient(0, p.y, 0, p.y + p.h); sky.addColorStop(0, '#0a0d22'); sky.addColorStop(1, '#1a1636');   // the night outside, through the hole
+      ctx.fillStyle = sky; ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = 'rgba(255,240,200,.7)'; for (let i = 0; i < 3; i++) ctx.fillRect(Math.round(p.x + 4 + r() * (p.w - 8)), Math.round(p.y + 3 + r() * p.h * 0.5), 1, 1);
+      for (let i = 0; i < 6; i++) {                     // what's left in the frame: dull glass teeth with one lit edge
+        const ex = p.x + r() * p.w, top = r() < 0.5, ty = top ? p.y + 4 + r() * 10 : p.y + p.h - 4 - r() * 10, tx = ex + r() * 4 - 2, by = top ? p.y : p.y + p.h;
+        ctx.fillStyle = 'rgba(70,96,128,.85)'; ctx.beginPath(); ctx.moveTo(ex - 5, by); ctx.lineTo(ex + 5, by); ctx.lineTo(tx, ty); ctx.fill();
+        ctx.strokeStyle = 'rgba(190,220,245,.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ex - 5, by); ctx.lineTo(tx, ty); ctx.stroke();
       }
     } else crackLines(cx, cy, p.dmg * 4, Math.min(p.w, p.h) * 0.45, p.seed);
   });
@@ -4644,9 +4645,11 @@ const WEAK = {
   swat: 'the riot shove is red - jump it. he is slow to recover after.',
   soldier: 'tough. parry the rifle butt, jump the shove.'
 };
+let lastCardT = -1e9;
 function newFoeCard(type) {
   const t = TYPES[type];
-  const full = SET.cards !== false && !cardsOff && !t.elite && !t.crowd && !tutorial && state === 'play';
+  const full = SET.cards !== false && !cardsOff && !t.elite && !t.crowd && !tutorial && state === 'play' && classTime - lastCardT > 600;
+  if (full) lastCardT = classTime;
   introCard = { type, t: 0, full };
   if (full) { state = 'intro'; stateT = 0; M.muffle(true); }
   A.rank();
@@ -4828,7 +4831,7 @@ function startRound(flowing) {
   }
   if (endlessMode) growEndless();
   const r = ROUNDS[round];
-  if (!flowing) banner = { a: r.name, b: (endlessMode ? 'ENDLESS  -  best wave ' + endlessBest.wave : 'ROUND ' + (round + 1) + '/' + ROUNDS.length) + '  -  ' + r.sub, t: 150 };
+  if (!flowing) banner = { a: r.name, b: (endlessMode ? 'ENDLESS  -  best wave ' + endlessBest.wave : dungeon ? r.sub : 'ROUND ' + (round + 1) + '/' + ROUNDS.length + '  -  ' + r.sub), t: 110, T: 110 };
   spawnQ = spawnQ.concat(r.wave);
   spawnDelay = flowing ? 20 : 55;
   if (!flowing) layoutProps();                 // mid-fight the room stays as wrecked as you left it
@@ -5584,7 +5587,8 @@ function spawnEnemy(type) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const e = new Actor(t.spr, side < 0 ? WALL_L - 44 : WALL_R + 44, rnd(DEPTH_TOP + 4, FLOOR_BOT - 6));
   e.type = type; e.t = t;
-  e.hp = e.maxhp = Math.round(t.hp * (t.boss ? BOSS_HP_K : HP_K) * DIFF().hp * endlessK());   // longer fights
+  const fl = dungeon ? dungeon.floor : stageOf(round), early = endlessMode || ngPlus || t.boss ? 1 : fl <= 1 ? 0.75 : fl === 2 ? 0.9 : 1;   // the first floors go down quicker while you learn
+  e.hp = e.maxhp = Math.round(t.hp * (t.boss ? BOSS_HP_K : HP_K) * DIFF().hp * endlessK() * early);   // longer fights
   e.limbDmg = {};
   e.missing = new Set(); e.hop = false; e.crawl = false;
   e.poise = t.poise; e.maxpoise = t.poise;
@@ -5775,6 +5779,7 @@ function drawBarks() {
 function say(x, y, txt, col, big) {
   const same = floats.find(f => f.txt === txt && Math.abs(f.x - x) < 40 && 44 - f.life < 22);
   if (same) { same.life = 44; same.x = x; return; }
+  if (big && floats.some(f => f.big && 44 - f.life < 40)) big = false;   // one big word at a time: the next one says it small
   const num = /^-?\d+$/.test(String(txt));
   if (num) {                                            // a flurry on one target reads as one number going up
     const n = floats.find(f => f.num && Math.sign(+f.txt || 1) === Math.sign(+txt || 1) && Math.abs(f.x - x) < 34 && Math.abs(f.y - y) < 34 && 44 - f.life < 26);
@@ -5829,7 +5834,7 @@ function addCombo() {
   // every 5 hits pays back stamina, so pressing the advantage funds itself
   if (combo % 5 === 0) {
     p.stam = Math.min(p.maxstam, p.stam + 6);
-    say(p.x, p.y - 72, '+STAMINA', '#4fc3f7');
+    HUD.stamPop = 14;
   }
   // deep combos start giving health back
   if (combo >= (perk('life') ? 8 : 12)) p.hp = Math.min(p.maxhp, p.hp + 1);
@@ -6175,7 +6180,7 @@ function killEnemy(e) {
   // last one standing in the round: slow motion and a close-up
   const left = enemies.some(z => !z.dead) || spawnQ.length || (worldEv && worldEv.phase !== 'done') || evPending() || !stageEnd(round);
   if (!left && state === 'play') {
-    slowMo = 84; focus = { x: e.x, y: e.y - e.h * 0.5, fin: focus && focus.fin };
+    slowMo = 84; focus = { x: e.x, y: e.y - e.h * 0.5, fin: focus && focus.fin, clear: true };
     hitStop = 0; flashScreen = 8;
     M.muffle(true);
     A.heavy(0.55);
@@ -6227,7 +6232,7 @@ function hitPlayer(e, mv) {
 
   if (p.blocking && !unblockable) {
     if (has('parry') && p.blockT <= C().parry + perk('parry')) {          // PARRY
-      A.parry();
+      A.parry(); p.blockEnd = -1e9;                                     // a parry earns the next clean press straight away
       hitStop = 11; shake = 5; flashScreen = 6;
       ring(p.x + p.face * 14, p.y - 30, '#fff', 5, 30);
       say(p.x, p.y - 60, 'PARRY!', '#4fc3f7', true); styleAdd('parry', 20); startZen(p);
@@ -6578,13 +6583,13 @@ function updatePlayer() {
     startDodge(ax, ay); clearEdges(); return;
   }
   if (!air && wantBlock && p.stam > 2) {
-    if (p.st !== 'block') { p.setState('block'); p.blockT = 0; }
+    if (p.st !== 'block') { p.setState('block'); p.blockT = classTime - (p.blockEnd || -1e9) < 16 ? 99 : 0; }   // mashing block is a plain block: the parry needs a clean press
     p.blocking = true; p.blockT++;
     if (threat) p.face = sgn(threat.x - p.x);
     p.vx *= 0.5; p.vy *= 0.5;
     stepPhysics(p); clearEdges(); return;
   }
-  if (p.st === 'block') p.setState('idle');
+  if (p.st === 'block') { p.blockEnd = classTime; p.setState('idle'); }
 
   if (!air && wantWhistle) {                               // FINISH: spend a charge on whoever's stunned
     eat(['u']); T.whistleEdge = false;
@@ -8496,35 +8501,36 @@ const lessonWanted = () => !ngPlus && !endlessMode && !(dungeon && !dungeon.stor
 const lessonFoe = () => lesson && lesson.foe && !lesson.foe.dead ? lesson.foe : null;
 function lessonKeepDown() { const e = lessonFoe(); if (e && !['down', 'held', 'thrown', 'getup'].includes(e.st)) e.setState('down', 400); }
 const LESSON = [
-  { say: 'WALK UP TO HIM', hint: () => 'move: ' + act('move'),
+  { say: 'WALK UP TO YOUR CLIENT', hint: () => 'move: ' + act('move'),
     check: () => { const e = lessonFoe(); return e && Math.abs(e.x - player.x) < 58 && Math.abs(e.y - player.y) < 16; } },
-  { say: 'PUNCH HIM', hint: () => act('light') + ' to punch  -  keep pressing for a three-hit combo',
+  { say: 'PUNCH', hint: () => act('light') + ' to punch  -  keep pressing for a three-hit combo',
     check: () => tutCount('style:l1', 'style:l2', 'style:l3', 'style:dash', 'style:counter') >= 3 },
   { say: 'NOW A HEAVY HIT', hint: () => act('heavy') + ' hits harder  -  hold it down to charge it up',
     check: () => tutHas('do:heavy'), done: () => { const e = lessonFoe(); if (e) { e.setState('down', 200); e.vx = player.face * 3; } } },
-  { say: 'GRAB HIM WHILE HE IS DOWN', hint: () => 'stand over him and ' + act('grab') + '  -  then ' + act('light') + ' to throw him',
+  { say: 'GRAB THEM WHILE THEY ARE DOWN', hint: () => 'stand over them and ' + act('grab') + '  -  then ' + act('light') + ' to throw',
     tick: lessonKeepDown, check: () => tutHas('style:throw'), patience: 1800 },
-  { say: 'HE SWINGS BACK: BLOCK', hint: () => 'hold ' + act('block') + ' and take the hit on your guard',
+  { say: 'THEY SWING BACK: BLOCK', hint: () => 'hold ' + act('block') + ' and take the hit on your guard',
     setup: () => { lesson.attack = true; }, check: () => tutHas('block') || tutHas('parry') },
-  { say: 'PARRY', hint: () => 'tap ' + act('block') + ' right as his fist comes in  -  a parry leaves him wide open',
+  { say: 'PARRY', hint: () => 'tap ' + act('block') + ' right as the hit comes in  -  a parry leaves them wide open',
     check: () => tutHas('parry'), patience: 1500 },
   { say: 'DODGE', hint: () => act('dodge'), check: () => tutHas('dodge') || tutHas('perfect') || tutHas('roll'), patience: 1500 },
-  { say: 'NOW TAKE HIM DOWN', hint: () => 'your way  -  when your gold bar is full, ' + act('finish') + ' finishes him',
+  { say: 'NOW TAKE THEM DOWN', hint: () => 'your way  -  when your gold bar is full, ' + act('finish') + ' finishes them',
     setup: () => { const e = lessonFoe(); if (e) { e.maxhp = lesson.hp0; e.hp = Math.ceil(lesson.hp0 * 0.7); } lesson.fight = true; },
     check: () => !lessonFoe() }
 ];
 function startLesson(e) {
   lesson = { i: -1, t: 0, wait: 70, foe: e, hp0: e.maxhp, attack: false, fight: false, nice: 0 };
-  e.maxhp = e.hp = 9999;                                 // he can't go down before the last step
+  e.maxhp = e.hp = 9999;                                 // they can't go down before the last step
   if (!PAUSE_ITEMS.includes('SKIP LESSON')) PAUSE_ITEMS.splice(1, 0, 'SKIP LESSON');
-  banner = { a: 'FIRST LESSON', b: 'just you and him. the rest can wait', t: 120 };
+  banner = { a: 'FIRST LESSON', b: 'just the two of you. the rest can wait', t: 120 };
 }
 function endLesson(skipped) {
   const e = lessonFoe(); if (e && skipped) { e.maxhp = lesson.hp0; e.hp = Math.min(e.hp, lesson.hp0); }
   lesson = null; SET.lessonDone = true; saveSet();
   const i = PAUSE_ITEMS.indexOf('SKIP LESSON'); if (i >= 0) PAUSE_ITEMS.splice(i, 1);
-  spawnDelay = Math.max(spawnDelay, skipped ? 30 : 90);
-  if (!skipped) banner = { a: 'LESSON OVER', b: 'that is all of it. here come the rest of them', t: 150 };
+  spawnDelay = Math.max(spawnDelay, skipped ? 60 : 150);   // a breath before the class arrives
+  const p = player; if (p && p.hp < p.maxhp) { say(p.x, p.y - 44, '+' + Math.ceil(p.maxhp - p.hp) + ' HP', '#8bc34a'); p.hp = p.maxhp; }   // practice bruises don't carry into the real fight
+  if (!skipped) banner = { a: 'LESSON OVER', b: 'patched up. here come the rest of them', t: 150 };
 }
 function stepLesson() {
   const L0 = lesson, p = player;
@@ -9855,6 +9861,22 @@ function drawNight() {                                   // after the room's bac
   const b = ARTX & 2 ? null : NIGHT.bb;
   if (b && (atmosParts() & 1)) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.42 + 0.04 * Math.sin(classTime * 0.05); ctx.drawImage(NIGHT.bloom, b[0], b[1], b[2], b[3], b[0], b[1], b[2], b[3]); ctx.restore(); }
   ctx.imageSmoothingEnabled = sm;
+}
+/* depth is hard to read in a still picture: whoever is close and in your lane (your hits reach them)
+   gets a thin lit ring at their feet, and so do you while anyone does */
+function drawLaneMarks() {
+  if (state !== 'play' || !player || player.dead || CLEAN_SHOT) return;
+  const p = player, col = (NIGHT.N || NEON.gym).b; let any = false;
+  ctx.save(); ctx.lineWidth = 1; ctx.strokeStyle = col;
+  enemies.forEach(e => {
+    if (e.dead || e.crowd || e.held || e.st === 'down' || e.st === 'ko' || (e.baseZ || 0) > 4) return;
+    const dx = Math.abs(e.x - p.x), dy = Math.abs(e.y - p.y);
+    if (dx > 80 || dy >= DEPTH_BAND) return;
+    any = true; ctx.globalAlpha = 0.5 * (1 - dx / 100);
+    ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, 11, 3.2, 0, 0, 7); ctx.stroke();
+  });
+  if (any) { ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 11, 3.2, 0, 0, 7); ctx.stroke(); }
+  ctx.restore();
 }
 function drawNeonWash() {                                // the two neon colours, coming in from the sides, over everyone
   if (!nightOn() || !NIGHT.N) return;
@@ -12325,9 +12347,11 @@ function drawEve() {
   // him, on his feet
   if (!inBed && !gone) {
     const clipDoor = doorOpen && hx > DOORX + 2;
+    // leaving: he steps back to the wall as he crosses to the door, so he goes out through it, not past it
+    const outK = t >= EVE_POST + 140 ? clamp((hx - (BAGX - 6)) / Math.max(1, DOORX + 6 - (BAGX - 6)), 0, 1) : 0, lift = Math.round(outK * 15);
     if (clipDoor) { ctx.save(); ctx.beginPath(); ctx.rect(-300, -200, DOORX + 20 + 300, 600); ctx.clip(); }
-    drawCharFrame(sheet, hfr, hx, 227 - hop, hf, null, 0, null);
-    if (bagGone) { R(hx - 7 * hf - 4, 205 - hop, 9, 6, '#263238'); R(hx - 7 * hf - 2, 203 - hop, 5, 2, '#37474f'); }   // the bag on his shoulder
+    drawCharFrame(sheet, hfr, hx, 227 - hop - lift, hf, null, 0, null);
+    if (bagGone) { R(hx - 7 * hf - 4, 205 - hop - lift, 9, 6, '#263238'); R(hx - 7 * hf - 2, 203 - hop - lift, 5, 2, '#37474f'); }   // the bag on his shoulder
     if (clipDoor) ctx.restore();
   }
   // a new outfit: a little sparkle on him and in the mirror
@@ -13154,6 +13178,7 @@ function render() {
   if (state !== 'title') drawChunkShadows();
   drawAtmosBack();
   drawLightPools();
+  drawLaneMarks();
 
   if (state === 'title') { ctx.restore(); drawTitle(); if (menu) drawMenu(); if (SPLASH.t > 0) drawSplash(); return; }
 
@@ -13358,8 +13383,8 @@ function render() {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, LW, 26 * k); ctx.fillRect(0, LH - 26 * k, LW, 26 * k);
     ctx.textAlign = 'center';
-    const txt = focus.fin || ROUNDS[round].ko || 'ROUND CLEAR';
-    ctx.globalAlpha = flickerOn(84 - slowMo); bigText(txt, LW / 2, LH - 32, 26, '#ffd23f', { grad: '#fffbe6', glow: (NIGHT.N || NEON.gym).a }); ctx.globalAlpha = 1;
+    const txt = focus.fin || (focus.clear ? ROUNDS[round].ko || (dungeon ? 'ROOM CLEAR' : 'ROUND CLEAR') : null);   // a mid-fight finisher has no caption
+    if (txt) { ctx.globalAlpha = flickerOn(84 - slowMo); bigText(txt, LW / 2, LH - 32, 26, '#ffd23f', { grad: '#fffbe6', glow: (NIGHT.N || NEON.gym).a }); ctx.globalAlpha = 1; }
     ctx.textAlign = 'left';
   } else {
     if (player.furyT > 0) {                          // fury: the edges of the screen burn
@@ -13375,7 +13400,7 @@ function render() {
     }
     if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); if (dungeon) dgDrawHUD(); }
     if (worldEv && !CLEAN_SHOT) drawWorldEvent();
-    if (banner && state !== 'over' && state !== 'win' && !CLEAN_SHOT) drawBanner();
+    if (banner && state !== 'over' && state !== 'win' && state !== 'scene' && state !== 'intro' && state !== 'levelup' && !CLEAN_SHOT) drawBanner();
   }
   if (state === 'clear' && clear) drawClear();
   if (state === 'stage') drawStageCard();
@@ -14001,7 +14026,8 @@ function drawStatusPanel() {
   hudBar(bx, y + 12, bw, 8, r, hc, { ghost: HUD.ghost, ticks: 25 / p.maxhp });
   // stamina + finisher pips
   const sr = p.stam / p.maxstam;
-  hudBar(bx, y + 23, bw - 30, 4, sr, sr < 0.2 ? (classTime % 10 < 5 ? '#ff9800' : '#ffb74d') : '#4fc3f7');
+  if (HUD.stamPop > 0) HUD.stamPop--;
+  hudBar(bx, y + 23, bw - 30, 4, sr, HUD.stamPop > 0 && HUD.stamPop % 4 < 2 ? '#e1f5fe' : sr < 0.2 ? (classTime % 10 < 5 ? '#ff9800' : '#ffb74d') : '#4fc3f7');   // a combo refill flashes the bar
   const seg = p.maxsuper / 3;
   for (let i = 0; i < 3; i++) { const f = clamp((p.super - i * seg) / seg, 0, 1); finPip(bx + bw - 26 + i * 9, y + 22, f, f >= 1); }
   // fury
@@ -14117,7 +14143,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612012242', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612021358', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
