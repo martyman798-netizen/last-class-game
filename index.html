@@ -6141,6 +6141,7 @@ function killEnemy(e) {
   if (goreX && !e.dead && !e.crowd && !e.finLock && Math.random() < 0.3) spawnGibs(e, player.face || 1);   // EXTRA: sometimes, a big kill spills
   if (!e.dead && !e.crowd) { gainXP(e.t.boss ? 40 : 6); absurdKO(e); featKO(e); }
   if (e.t.boss && raid) raidEnd();
+  if (e.t.boss && !e.dead && !e.crowd && !enemies.some(z => z !== e && z.t.boss && !z.dead)) momBossDown(e);
   if (e.t.police) say(e.x, e.y - 46, pick(['OFFICER DOWN-ISH', 'I NEED A NAP', 'TELL MY SERGEANT...', 'BACKUP...?', 'NOT IN THE TRAINING']), '#90caf9', true);
   e.dead = true; e.setState('ko'); e.deadT = 0; e.cutT = 0; e.finLock = false;
   e.rag = makeRagdoll(e, player.face);
@@ -8166,6 +8167,7 @@ function update() {
   if (menu) { menuQ.length = 0; clearEdges(); return; }
   if (state === 'play' && !paused && isPortrait()) togglePause();
   if (paused || mapOpen) { clearEdges(); return; }
+  if (stepMoments()) return;                           // a boss's entrance holds the fight
   simT++;
   if (flashScreen > 0) flashScreen--;
   if (hurtVig > 0) hurtVig--;
@@ -8689,6 +8691,7 @@ function dgTake(it) {
   } else if (it.kind === 'heal') { p.hp = Math.min(p.maxhp, p.hp + 45); banner = { a: 'PROTEIN BAR', b: '+45 health', t: 90 }; }
   if (it.kind !== 'heal') dungeon.items.push(it.name);
   A.rank(); ring(p.x, p.y - 20, '#ffd23f', 6, 50); flashScreen = 6;
+  if (it.kind !== 'heal') momItem(it.name);
 }
 
 /* ---------- going into a room ---------- */
@@ -8922,7 +8925,7 @@ function stepDungeon(alive) {
   (R.items || []).forEach(it => {
     if (it.taken || Math.abs(p.x - it.x) > 10 || Math.abs(p.y - it.y) > 9 || p.airY > 4) return;
     if (!it.free && D.cash < it.price) { if (!(it.nope > 0)) { say(it.x, it.y - 40, 'NOT ENOUGH CASH', '#ff5252'); A.tone(200, 140, 0.1, 'square', 0.06); } it.nope = 50; return; }
-    if (!it.free) D.cash -= it.price;
+    if (!it.free) { D.cash -= it.price; momCoins(it.x, it.y - 24, it.price); say(it.x, it.y - 46, '-$' + it.price, '#ffd23f'); }
     it.taken = true; dgTake(it);
   });
   (R.items || []).forEach(it => { if (it.nope > 0) it.nope--; });
@@ -8940,17 +8943,19 @@ function stepDungeon(alive) {
 function dgCleared(R) {
   const D = dungeon, p = player;
   R.cleared = true; D.roomsCleared++;
-  const n = R.type === 'boss' ? 12 : 3 + (Math.random() * 4 | 0);
-  for (let i = 0; i < n; i++) pickups.push({ x: clamp(p.x + rnd(-60, 60), WALL_L + 20, WALL_R - 20), y: clamp(p.y + rnd(-20, 20), DEPTH_TOP + 6, FLOOR_BOT - 4), t: 0, cash: R.type === 'boss' ? 3 : 1 + (Math.random() < 0.25 ? 1 : 0), vx: rnd(-1.5, 1.5), vz: rnd(2, 4), z: 4 });
+  momClear(R);
+  const n = R.type === 'boss' ? 12 : 3 + (Math.random() * 4 | 0), B = R.type === 'boss' && MOM.bossDown;   // a boss pays out from where they fell
+  if (B) { for (let i = 0; i < 14; i++) pickups.push({ x: clamp(B.x + rnd(-10, 10), WALL_L + 20, WALL_R - 20), y: clamp(B.y + 30 + rnd(-6, 6), DEPTH_TOP + 6, FLOOR_BOT - 4), t: -i, cash: 3, vx: rnd(-2.6, 2.6), vz: rnd(4, 7), z: 10 }); }
+  for (let i = 0; i < (B ? 0 : n); i++) pickups.push({ x: clamp(p.x + rnd(-60, 60), WALL_L + 20, WALL_R - 20), y: clamp(p.y + rnd(-20, 20), DEPTH_TOP + 6, FLOOR_BOT - 4), t: 0, cash: R.type === 'boss' ? 3 : 1 + (Math.random() < 0.25 ? 1 : 0), vx: rnd(-1.5, 1.5), vz: rnd(2, 4), z: 4 });
   if (Math.random() < 0.3) pickups.push({ x: clamp(p.x + rnd(-40, 40), WALL_L + 20, WALL_R - 20), y: clamp(p.y + rnd(-10, 10), DEPTH_TOP + 6, FLOOR_BOT - 4), t: 0, burger: true });
   if (Math.random() < 0.12 || R.type === 'boss') dropLoot(LW / 2 + rnd(-40, 40), (DEPTH_TOP + FLOOR_BOT) / 2, R.type === 'boss' ? 2 : 1);
   if (R.type === 'boss' && D.story) {
     if (ROUNDS[R.id].final) { unlockClass('swim'); endingScene(); return; }
     unlockClass({ 1: 'dance', 2: 'kick', 3: 'run' }[D.floor]);
-    banner = { a: { 1: 'CLASS IS OVER', 2: 'KITCHEN CLOSED', 3: 'TIMBER' }[D.floor] || 'FLOOR CLEAR', b: 'time to move on', t: 150 }; D.next = 170; A.rank(); return;
+    banner = { a: { 1: 'CLASS IS OVER', 2: 'KITCHEN CLOSED', 3: 'TIMBER' }[D.floor] || 'FLOOR CLEAR', b: 'time to move on', t: 190, T: 190, neon: true }; D.next = 230; A.rank(); return;
   }
-  if (R.type === 'boss') { banner = { a: D.floor < 4 ? 'FLOOR CLEAR' : 'THE HOUSE IS QUIET', b: D.floor < 4 ? 'a hole in the floor. jump in.' : 'walk into the light, coach', t: 200 }; M.play(D.F.music); A.rank(); }
-  else { banner = { a: 'ROOM CLEAR', b: 'the doors are open', t: 70 }; A.round(); }
+  if (R.type === 'boss') { banner = { a: D.floor < 4 ? 'FLOOR CLEAR' : 'THE HOUSE IS QUIET', b: D.floor < 4 ? 'a hole in the floor. jump in.' : 'walk into the light, coach', t: 200, T: 200, neon: true }; M.play(D.F.music); A.rank(); }
+  else { banner = { a: 'ROOM CLEAR', b: 'the doors are open', t: 80, T: 80, neon: true }; A.round(); }
 }
 /* the story, between floors: the walk to the next place (the stage card), then its first room */
 function dgStoryNext() {
@@ -8971,7 +8976,7 @@ function updateDgDoor() {
       loot = []; dgGenFloor(D.floor + 1); ROUNDS = D.rounds;
       dgEnterRoom(0, null); p.airY = 0;
       banner = { a: 'FLOOR ' + D.floor + ': ' + D.F.name, b: D.F.sub, t: 200 };
-    } else dgEnterRoom(D.rooms[D.cur].n[tr.dir], tr.dir);
+    } else { dgEnterRoom(D.rooms[D.cur].n[tr.dir], tr.dir); A.tone(150, 90, 0.08, 'square', 0.08); A.noise(0.16, 0.18, 1800); dust(p.x, p.y, 6, DG_DIRS[tr.dir][0] || 1); }
     if (state !== 'dgdoor') { D.trans = null; clearEdges(); return; }   // the room opened on a story scene: the walk-in is over (or the room would never wake up)
   }
   clearEdges();
@@ -8979,6 +8984,11 @@ function updateDgDoor() {
 }
 function drawDgDoor() {
   const tr = dungeon.trans, len = tr.down ? 34 : 16, t = tr.t;
+  if (!tr.down && !ATQ.low) return;                                 // (drawDoorSlide does it)
+  if (tr.down && t < len) {                                         // falling through the hole: the floor rushes up past you
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.25 * t / len).toFixed(3) + ')';
+    for (let i = 0; i < 18; i++) { const x = (i * 53 + t * 7) % LW, l = 20 + (i * 17) % 40; ctx.fillRect(x, (i * 97 + t * 14) % (LH + l) - l, 1, l); }
+  }
   const a = t < len ? t / len : Math.max(0, 1 - (t - len) / (tr.down ? 40 : 18));
   ctx.fillStyle = 'rgba(6,4,12,' + a.toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH);
   drawTracking(a * (tr.down ? 1 : 0.6)); drawStatic(a * (tr.down ? (t < len ? 0.2 : 0.12) : 0.07));
@@ -9857,7 +9867,9 @@ function bakeNight() {                                   // the room as it is, r
 function drawNight() {                                   // after the room's back half is drawn, before anyone stands in it
   if (!nightOn() || !NIGHT.map) return;
   const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = !!(ARTX & 256);   // the light map at game pixels: sharper, and much cheaper to stretch
+  const lk = litK(); if (lk > 0) ctx.globalAlpha = 1 - 0.72 * lk;
   if (!(ARTX & 1)) { if (NIGHT.shade && !(ARTX & 128)) ctx.drawImage(NIGHT.shade, 0, 0); else { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(NIGHT.map, 0, 0); ctx.restore(); } }
+  ctx.globalAlpha = 1;
   const b = ARTX & 2 ? null : NIGHT.bb;
   if (b && (atmosParts() & 1)) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.42 + 0.04 * Math.sin(classTime * 0.05); ctx.drawImage(NIGHT.bloom, b[0], b[1], b[2], b[3], b[0], b[1], b[2], b[3]); ctx.restore(); }
   ctx.imageSmoothingEnabled = sm;
@@ -9876,6 +9888,182 @@ function drawLaneMarks() {
     ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, 11, 3.2, 0, 0, 7); ctx.stroke();
   });
   if (any) { ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 11, 3.2, 0, 0, 7); ctx.stroke(); }
+  ctx.restore();
+}
+
+/* ============================== MOMENTS: the big beats get a little show ==============================
+   Through a door: the old room slides away and the next slides in (a lit tape seam between them).
+   A room cleared: a pulse of light, and each door unlocks with a clunk and lights up.
+   A boss walks in: the lights drop, a spotlight bangs on, their name switches on like a sign, their bar fills.
+   A boss goes down: the frame freezes, shockwaves, confetti, and the room's lights come back on - and stay on.
+   An item: light rays behind you and the thing held up over your head. Buying: the cash flies out of your corner. */
+const MOM = { old: null, tmp: null, clear: null, unlock: [], bossIn: null, barK: 1, bossDown: null, item: null, coins: [], conf: [], lit: 0, litRooms: new Set(), litKey: null, dark: null };
+const momRoomKey = () => dungeon ? 'dg' + dungeon.floor + ':' + dungeon.cur : 'r' + round;
+const easeIO = k => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+function copyCanvas(src, c) {
+  if (!c || c.width !== src.width || c.height !== src.height) { c = document.createElement('canvas'); c.width = src.width; c.height = src.height; }
+  const g = c.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(src, 0, 0); return c;
+}
+function doorSpot(dir) {                                  // where a doorway is, for the light
+  const mid = (DEPTH_TOP + FLOOR_BOT) / 2;
+  return dir === 'w' ? [WALL_L - 4, mid] : dir === 'e' ? [WALL_R + 4, mid] : dir === 'n' ? [LW / 2, FLOOR_TOP - 22] : [LW / 2, FLOOR_BOT + 4];
+}
+function momClear(R) {                                    // the room's done: light pulse, doors unlock one by one
+  MOM.clear = { t: 0 };
+  MOM.unlock = Object.keys(R.n).map((d, i) => ({ d, t: -14 - i * 9 }));
+}
+function momBossIn(e) {
+  MOM.bossIn = { t: 0, e }; MOM.barK = 0; e.introDone = true; banner = null;
+  A.tone(220, 90, 0.35, 'sawtooth', 0.05);               // the lights go down
+}
+function momBossDown(e) {
+  const N = NIGHT.N || NEON.gym;
+  MOM.bossDown = { t: 0, x: e.x, y: e.y - 30 };
+  hitStop = Math.max(hitStop, 14); flashScreen = Math.max(flashScreen, 14); CHROMA.t = Math.max(CHROMA.t, 12); shake = Math.max(shake, 10);
+  ring(e.x, e.y - 30, '#ffffff', 6, 120);
+  A.heavy && A.heavy(1.4); A.noise(0.6, 0.5, 900);
+}
+function momItem(name) { MOM.item = { t: 0, name: String(name || '?') }; [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => A.tone(f, f, 0.12, 'square', 0.05), 120 + i * 85)); }
+function momCoins(x, y, n) {                              // cash flies from your corner to the stand
+  const r = HUD.miniRect, fx = r ? r.x + 8 : LW - 120, fy = r ? r.y + r.h - 6 : 30;
+  for (let i = 0; i < Math.min(8, 2 + n / 3 | 0); i++) MOM.coins.push({ t: -i * 3, fx, fy, x, y: y - 10, last: i === Math.min(8, 2 + n / 3 | 0) - 1 });
+}
+function momEnterRoom() {                                 // a new room: its lights are on if you've beaten its boss
+  const k = momRoomKey(); MOM.lit = MOM.litRooms.has(k) ? 1 : 0; MOM.litKey = k;
+  MOM.clear = null; MOM.unlock = []; MOM.bossIn = null; MOM.barK = 1; MOM.item = null; MOM.conf = [];
+}
+// runs every frame of play; returns true while the boss's entrance holds the fight
+function stepMoments() {
+  if (MOM.litKey !== momRoomKey()) momEnterRoom();
+  if (MOM.clear && ++MOM.clear.t > 40) MOM.clear = null;
+  MOM.unlock.forEach(u => {
+    if (++u.t === 0) { const [x, y] = doorSpot(u.d); A.tone(180, 110, 0.07, 'square', 0.09); A.tone(1200, 1500, 0.05, 'square', 0.03); dust(clamp(x, WALL_L + 6, WALL_R - 6), clamp(y, DEPTH_TOP, FLOOR_BOT), 4, u.d === 'w' ? 1 : -1); }
+  });
+  MOM.unlock = MOM.unlock.filter(u => u.t < 50);
+  if (MOM.item && ++MOM.item.t > 90) MOM.item = null;
+  MOM.coins.forEach(c => { if (++c.t === 22) { A.tone(1320, 1320, 0.05, 'square', 0.05); if (c.last) setTimeout(() => A.tone(1760, 1760, 0.12, 'square', 0.05), 60); burst(c.x, c.y, 3, '#ffd23f', 1.2); } });
+  MOM.coins = MOM.coins.filter(c => c.t < 22);
+  MOM.conf.forEach(c => { c.x += c.vx; c.y += c.vy; c.vy = Math.min(1.6, c.vy + 0.04); c.vx *= 0.99; c.vx += Math.sin((c.life + c.ph) * 0.15) * 0.05; c.r += c.vr; c.life--; });
+  MOM.conf = MOM.conf.filter(c => c.life > 0 && c.y < LH + 10);
+  if (MOM.bossDown) {
+    const B = MOM.bossDown, t = ++B.t, N = NIGHT.N || NEON.gym;
+    if (t === 4) ring(B.x, B.y, N.a, 4, 220);
+    if (t === 10) ring(B.x, B.y, N.b, 4, 300);
+    if (t >= 16 && t < 70 && t % 2 === 0) for (let i = 0; i < 4; i++)
+      MOM.conf.push({ x: rnd(0, LW), y: rnd(-30, -4), vx: rnd(-0.6, 0.6), vy: rnd(0.4, 1.2), r: rnd(0, 6), vr: rnd(-0.3, 0.3), life: rnd(150, 260), ph: rnd(0, 40), col: pick([N.a, N.b, '#ffd23f', '#ffffff', '#b388ff']) });
+    if (t === 60) { MOM.litRooms.add(momRoomKey()); A.tone(100, 100, 0.12, 'square', 0.08); }        // the breaker clunks...
+    if (t >= 60) MOM.lit = Math.min(1, MOM.lit + 1 / 70);                                                   // ...and the lights come up
+    if (t > 240) MOM.bossDown = null;
+  }
+  if (MOM.bossIn) {
+    const I = MOM.bossIn, t = ++I.t;
+    if (t === 14) { A.tone(70, 45, 0.3, 'square', 0.12); A.noise(0.12, 0.4, 600); }            // the spotlight bangs on
+    if (t >= 44 && t < 96) { MOM.barK = Math.min(1, (t - 44) / 50); if (t % 4 === 0) A.tone(300 + MOM.barK * 600, 320 + MOM.barK * 600, 0.04, 'square', 0.03); }
+    if (t === 100) { MOM.barK = 1; A.tone(660, 990, 0.2, 'square', 0.06); }
+    if ((t > 40 && startPressed()) || t > 150 || !I.e || I.e.dead) { MOM.bossIn = null; MOM.barK = 1; eat(['space', 'enter', 'j', 'k']); return false; }
+    clearEdges(); eat(['space', 'enter', 'j', 'k']);
+    return true;
+  }
+  if (state === 'play' && !lesson && !cardsOff && !tutorial) {   // a boss is in and on their feet: their entrance (not in test mode)
+    const b = enemies.find(e => e.t.boss && !e.dead && !e.introDone && e.st !== 'enter' && e.x > WALL_L + 10 && e.x < WALL_R - 10);
+    if (b) { momBossIn(b); return true; }
+  }
+  return false;
+}
+function litK() {                                          // how far the lights are up (they stutter on, like tubes)
+  if (MOM.lit <= 0) return 0;
+  const B = MOM.bossDown; if (B && B.t >= 60 && B.t < 100) return MOM.lit * flickerOn((B.t - 60) * 0.6);
+  return MOM.lit;
+}
+function drawMomentsBack() {                               // on the floor, behind people: the item's rays
+  const I = MOM.item; if (!I || !player) return;
+  const p = player, k = Math.min(1, I.t / 8) * Math.min(1, (90 - I.t) / 20), cx = p.x, cy = p.y - 36 - (p.airY || 0);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2 + I.t * 0.03, w = 0.13;
+    ctx.globalAlpha = 0.16 * k; ctx.fillStyle = i % 2 ? '#ffd23f' : '#fff6c8';
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a - w) * 90, cy + Math.sin(a - w) * 90); ctx.lineTo(cx + Math.cos(a + w) * 90, cy + Math.sin(a + w) * 90); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawMomentsFront() {                              // over the world, under the HUD
+  const N = NIGHT.N || NEON.gym;
+  if (MOM.clear) { const k = 1 - MOM.clear.t / 40; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.14 * k * k; ctx.fillStyle = '#fff6e0'; ctx.fillRect(0, 0, LW, LH); ctx.restore(); }
+  MOM.unlock.forEach(u => {                                // the doorway lights up: a bright frame, then a steady glow
+    if (u.t < 0) return;
+    const [x, y] = doorSpot(u.d), k = u.t < 6 ? 1 : Math.max(0.35, 1 - (u.t - 6) / 40), side = u.d === 'w' || u.d === 'e';
+    softGlow(x - (side ? 18 : 34), y - (side ? 34 : 16), side ? 36 : 68, side ? 68 : 32, N.b, 0.6 * k);
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.8 * k).toFixed(2) + ')';
+    if (side) ctx.fillRect(Math.round(clamp(x, 1, LW - 3)), Math.round(y - 24), 2, 48); else ctx.fillRect(Math.round(x - 22), Math.round(clamp(y, 1, LH - 3)), 44, 2);
+  });
+  const I = MOM.item;
+  if (I && player) {                                       // the thing, held up over your head
+    const p = player, rise = Math.min(1, I.t / 12), y = p.y - 62 - (p.airY || 0) - rise * 6, k = Math.min(1, (90 - I.t) / 20);
+    ctx.save(); ctx.globalAlpha = k;
+    softGlow(p.x - 14, y - 14, 28, 28, '#ffd23f', 0.7);
+    ctx.fillStyle = '#1b1630'; ctx.fillRect(Math.round(p.x - 6), Math.round(y - 6), 12, 12);
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(p.x - 6) + 0.5, Math.round(y - 6) + 0.5, 11, 11);
+    ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff6c8'; ctx.fillText(I.name.replace(/^THE /, '')[0], Math.round(p.x), Math.round(y + 3));
+    if (I.t % 6 < 3) { ctx.fillStyle = '#fff'; const sp = 8 + (I.t % 18); ctx.fillRect(Math.round(p.x + sp), Math.round(y - sp / 2), 1, 1); ctx.fillRect(Math.round(p.x - sp), Math.round(y + 2), 1, 1); }
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+  MOM.conf.forEach(c => {                                  // confetti: little strips that flip as they fall
+    const w = Math.max(0.6, Math.abs(Math.cos(c.r)) * 3);
+    ctx.globalAlpha = Math.min(1, c.life / 30); ctx.fillStyle = c.col; ctx.fillRect(Math.round(c.x - w / 2), Math.round(c.y), Math.round(w) || 1, 2);
+  });
+  ctx.globalAlpha = 1;
+  const B = MOM.bossIn;
+  if (B && B.e) {                                          // the boss's entrance: dark, a spotlight, their name
+    const t = B.t, e = B.e, dk = Math.min(1, t / 12) * (t > 135 ? Math.max(0, (150 - t) / 15) : 1), on = t >= 14;
+    const c = MOM.dark || (MOM.dark = document.createElement('canvas')); c.width = LW; c.height = LH;
+    const g = c.getContext('2d'); g.clearRect(0, 0, LW, LH); g.fillStyle = 'rgba(4,2,10,' + (0.78 * dk).toFixed(3) + ')'; g.fillRect(0, 0, LW, LH);
+    if (on) {
+      g.globalCompositeOperation = 'destination-out';
+      const sx = e.x, sy = e.y - 20, gr = g.createRadialGradient(sx, sy, 6, sx, sy, 46); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.save(); g.translate(sx, sy); g.scale(1, 1.5); g.translate(-sx, -sy); g.fillRect(sx - 50, sy - 50, 100, 100); g.restore();
+      g.globalCompositeOperation = 'source-over';
+    }
+    ctx.drawImage(c, 0, 0);
+    if (on) {                                              // the beam from the rig above, and its pool on the floor
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.14 * dk * (t < 18 ? (t % 2) : 1); ctx.fillStyle = '#fff4d6';
+      ctx.beginPath(); ctx.moveTo(e.x - 8, 0); ctx.lineTo(e.x + 8, 0); ctx.lineTo(e.x + 34, e.y + 4); ctx.lineTo(e.x - 34, e.y + 4); ctx.fill();
+      ctx.globalAlpha = 0.25 * dk; ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, 30, 7, 0, 0, 7); ctx.fill(); ctx.restore();
+    }
+    if (t > 22) {
+      ctx.textAlign = 'center'; const u = t - 22;
+      ctx.globalAlpha = dk * flickerOn(u); bigText(e.t.label || 'THE BOSS', LW / 2, 74, e.t.label && e.t.label.length > 20 ? 20 : 26, N.a, { grad: '#ffffff', glow: N.a });
+      ctx.globalAlpha = dk * flickerOn(u - 10); ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#e8e0ff';
+      ctx.fillText(dungeon && dungeon.F ? 'TONIGHT\'S MAIN EVENT  -  ' + dungeon.F.name : 'TONIGHT\'S MAIN EVENT', LW / 2, 90);
+      if (t > 100) { ctx.globalAlpha = dk * flickerOn(t - 100); bigText('FIGHT!', LW / 2, LH - 70, 24, '#ffd23f', { grad: '#fff6c8' }); }
+      if (t > 40) { ctx.globalAlpha = dk * 0.7; ctx.font = '6px monospace'; ctx.fillStyle = '#8a80a8'; ctx.fillText(isTouch() ? 'tap to start' : 'press attack to start', LW / 2, LH - 46); }
+      ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    }
+  }
+}
+function drawMomentsHUD() {                                // the coins in flight sit over the HUD
+  MOM.coins.forEach(c => {
+    if (c.t < 0) return;
+    const k = easeIO(c.t / 22), x = c.fx + (c.x - c.fx) * k, y = c.fy + (c.y - c.fy) * k - Math.sin(k * Math.PI) * 30;
+    ctx.fillStyle = '#7a5a00'; ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5); ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4); ctx.fillStyle = '#fff6c8'; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 1, 1);
+  });
+}
+/* through a door: the old room slides off, the new one slides in (both drawn without the HUD) */
+function drawDoorSlide() {
+  const D = dungeon, tr = D && D.trans; if (state !== 'dgdoor' || !tr || tr.down || ATQ.low) return;
+  const len = 16;
+  if (tr.t === len - 1) { MOM.old = copyCanvas(cv, MOM.old); return; }
+  if (tr.t < len || !MOM.old) return;
+  const k = easeIO(Math.min(1, (tr.t - len) / 18)), d = DG_DIRS[tr.dir], W = cv.width, H = cv.height, N = NIGHT.N || NEON.gym;
+  MOM.tmp = copyCanvas(cv, MOM.tmp);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#06040c'; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(MOM.old, Math.round(-d[0] * k * W), Math.round(-d[1] * k * H));
+  ctx.drawImage(MOM.tmp, Math.round(d[0] * (1 - k) * W), Math.round(d[1] * (1 - k) * H));
+  if (k < 0.98) {                                           // the seam: a bright tape line with a smear of colour either side
+    const sx = d[0] > 0 ? (1 - k) * W : d[0] < 0 ? k * W : 0, sy = d[1] > 0 ? (1 - k) * H : d[1] < 0 ? k * H : 0, r = RES;
+    if (d[0]) { ctx.fillStyle = N.a; ctx.globalAlpha = 0.5; ctx.fillRect(sx - 4 * r, 0, 3 * r, H); ctx.fillStyle = N.b; ctx.fillRect(sx + 1 * r, 0, 3 * r, H); ctx.globalAlpha = 0.9; ctx.fillStyle = '#fff'; ctx.fillRect(sx - r, 0, 2 * r, H); }
+    else { ctx.fillStyle = N.a; ctx.globalAlpha = 0.5; ctx.fillRect(0, sy - 4 * r, W, 3 * r); ctx.fillStyle = N.b; ctx.fillRect(0, sy + 1 * r, W, 3 * r); ctx.globalAlpha = 0.9; ctx.fillStyle = '#fff'; ctx.fillRect(0, sy - r, W, 2 * r); }
+  }
   ctx.restore();
 }
 function drawNeonWash() {                                // the two neon colours, coming in from the sides, over everyone
@@ -13178,7 +13366,7 @@ function render() {
   if (state !== 'title') drawChunkShadows();
   drawAtmosBack();
   drawLightPools();
-  drawLaneMarks();
+  drawLaneMarks(); drawMomentsBack();
 
   if (state === 'title') { ctx.restore(); drawTitle(); if (menu) drawMenu(); if (SPLASH.t > 0) drawSplash(); return; }
 
@@ -13343,6 +13531,7 @@ function render() {
   });
   ctx.globalAlpha = 1; ctx.textAlign = 'left';
   ctx.restore();
+  drawMomentsFront(); drawDoorSlide();
 
   if (flashScreen > 0) {
     ctx.fillStyle = 'rgba(255,255,255,' + (flashScreen / 24 * (SET.flash ? 1 : 0.2)) + ')';
@@ -13398,9 +13587,9 @@ function render() {
       const v = atmosLayer('hurtvig', g => { const gr = g.createRadialGradient(LW / 2, LH / 2, LH * 0.38, LW / 2, LH / 2, LW * 0.62); gr.addColorStop(0, 'rgba(255,0,0,0)'); gr.addColorStop(1, 'rgba(200,10,20,.9)'); g.fillStyle = gr; g.fillRect(0, 0, LW, LH); });
       ctx.globalAlpha = Math.min(0.55, hurtVig / 16 * 0.55); ctx.drawImage(v, 0, 0); ctx.globalAlpha = 1;
     }
-    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); if (dungeon) dgDrawHUD(); }
+    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); if (dungeon) dgDrawHUD(); drawMomentsHUD(); }
     if (worldEv && !CLEAN_SHOT) drawWorldEvent();
-    if (banner && state !== 'over' && state !== 'win' && state !== 'scene' && state !== 'intro' && state !== 'levelup' && !CLEAN_SHOT) drawBanner();
+    if (banner && !MOM.bossIn && state !== 'over' && state !== 'win' && state !== 'scene' && state !== 'intro' && state !== 'levelup' && !CLEAN_SHOT) drawBanner();
   }
   if (state === 'clear' && clear) drawClear();
   if (state === 'stage') drawStageCard();
@@ -13431,7 +13620,7 @@ function drawBossBar() {
   const b = enemies.find(e => e.t.boss && !e.dead);
   if (!b) return;
   const w = 300, x = (LW - w) / 2, y = LH - 13;
-  const k = clamp(b.hp / b.maxhp, 0, 1);
+  const k = clamp(b.hp / b.maxhp, 0, 1) * MOM.barK;
   ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x - 3, y - 11, w + 6, 20);
   ctx.font = 'bold 7px monospace'; ctx.textAlign = 'left';
   ctx.fillStyle = b.phase === 3 ? '#ff5252' : '#ffd23f';
@@ -14121,7 +14310,7 @@ function drawHUD() {
 
 function drawBanner() {
   const a = clamp(Math.min(banner.t, (banner.T || 150) - banner.t) / 18, 0, 1);
-  ctx.globalAlpha = a;
+  ctx.globalAlpha = banner.neon ? Math.min(1, banner.t / 18) * flickerOn((banner.T || 150) - banner.t) : a;
   const inK = Math.min(1, banner.t / 10), w = Math.round(LW * (1 - (1 - inK) * (1 - inK)));   // a strip that snaps open
   ctx.fillStyle = 'rgba(8,5,18,.78)'; ctx.fillRect(LW / 2 - w / 2, 98, w, 50);
   ctx.fillStyle = banner.c || '#ff6b35'; ctx.fillRect(LW / 2 - w / 2, 98, w, 2); ctx.fillRect(LW / 2 - w / 2, 146, w, 2);
@@ -14143,7 +14332,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612021358', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612110109', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -14526,6 +14715,8 @@ function boot() {
     puntIt: (i, v) => { if (props[i]) punt(props[i], v, 0, 2, 'player'); },
     ragPush: vx => { const e = enemies.find(z => z.dead && z.rag); if (e) { e.rag.vx = vx; e.rag.vz = Math.min(e.rag.vz, 0); } return !!e; },
     artx: v => { ARTX = v; },
+    momState: () => ({ bossIn: !!MOM.bossIn, bossDown: !!MOM.bossDown, lit: MOM.lit, conf: MOM.conf.length, unlock: MOM.unlock.length, barK: MOM.barK }),
+    momItemTest: () => { momItem('IRON BODY'); if (player) momCoins(player.x + 30, player.y - 20, 12); },
     mapState: () => ({ open: mapOpen, paused, items: PAUSE_ITEMS.slice(), tick: simT, btns: hudBtnsOn(), mini: HUD.miniRect || null, mapA: HUD.mapA }),
     floatsNow: () => floats.map(f => ({ txt: String(f.txt), num: !!f.num, big: !!f.big })),
     sayAt: (x, y, t, big) => say(x, y, t, '#fff', big),
