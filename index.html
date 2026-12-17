@@ -9648,10 +9648,15 @@ function updateTitle() {
   clearEdges(); eat(['space', 'enter', 'j', 'k']);
 }
 const titleRow = i => titlePage ? { x: 34, y: 92 + i * 34 - (i === 3 ? 4 : 0), w: 236, h: i === 3 ? 16 : 28 }
-                                 : { x: 34, y: 104 + i * 18, w: 128, h: 15 };
+                                 : titleCols() ? { x: 34 + (i < titlePer() ? 0 : 138), y: 104 + (i % titlePer()) * titleStep(), w: 128, h: titleStep() - 4 }   // a long list (saves, NEW GAME+) goes in two columns
+                                 : { x: 34, y: 104 + i * titleStep(), w: 128, h: titleStep() - 3 };
+// on a phone the rows get as tall as the space allows (thumbs); the last row must end above y 248
+const titleStep = () => { const n = titleCols() ? titlePer() : titleItems().length; return !isTouch() ? 18 : Math.max(18, Math.min(22, Math.floor((248 - 104 - 18) / Math.max(1, n - 1)))); };
+const titlePer = () => Math.ceil(titleItems().length / 2);
+const titleCols = () => !titlePage && titleItems().length > 8;   // eight rows end at y 245; a ninth would run off the screen
 function titleTap(x, y) {
   const items = titleItems();
-  for (let i = 0; i < items.length; i++) { const r = titleRow(i); if (x >= r.x - 10 && x <= r.x + r.w + 40 && y >= r.y - 1.5 && y <= r.y + r.h + 1.5) { titleSel = i; titleChoose(items[i]); return; } }   // (a little generous: thumbs)
+  for (let i = 0; i < items.length; i++) { const r = titleRow(i); if (x >= r.x - (titleCols() ? 4 : 10) && x <= r.x + r.w + (titleCols() ? 4 : 40) && y >= r.y - 1.5 && y <= r.y + r.h + 1.5) { titleSel = i; titleChoose(items[i]); return; } }   // (a little generous: thumbs)
 }
 
 /* ---------- settings and controls screens (from the title or the pause menu) ---------- */
@@ -15149,7 +15154,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612171415', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612171427', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -15252,7 +15257,13 @@ function drawTitle() {
     else if (it === 'ENDLESS' && endlessBest.wave) { note = 'best: wave ' + endlessBest.wave; col = '#ff6b35'; }
     else if (it === 'TRAINING' && !SET.tutDone) { note = 'new here? start here'; col = '#ffd23f'; }
     else if (it === 'CHALLENGES') { note = FEATS.filter(f => featHas(f.id)).length + '/' + FEATS.length + (MODS_DEF.some(m => modOn(m.id)) ? '   MODS ON' : ''); col = '#ffd23f'; }
-    if (note && slide >= 1) { ctx.fillStyle = col; ctx.fillText(note, r.x + r.w + 10 + dx, r.y + 10); }
+    if (note && slide >= 1 && titleCols()) {                          // two columns: the note goes inside the row, on the right
+      if (it === 'TRAINING') note = 'start here';
+      ctx.font = 'bold 8px monospace'; const lw = ctx.measureText(it).width; ctx.font = '6px monospace';
+      while (note.length > 3 && ctx.measureText(note).width > r.w - lw - 18) note = note.slice(0, -2) + '.';
+      ctx.fillStyle = sel ? '#1b1630' : col; ctx.textAlign = 'right'; ctx.fillText(note, r.x + r.w - 5 + dx, r.y + 10); ctx.textAlign = 'left';
+    }
+    else if (note && slide >= 1) { ctx.fillStyle = col; ctx.fillText(note, r.x + r.w + 10 + dx, r.y + 10); }
   });
   ctx.font = '6px monospace'; ctx.fillStyle = '#6b6388';
   ctx.fillText(isTouch() && !GP.active ? 'tap to choose' : titlePage ? 'up/down choose   enter select   esc back' : 'up/down choose   enter select', 34, LH - 10);
