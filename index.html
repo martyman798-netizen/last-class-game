@@ -84,6 +84,8 @@
   /* the top-right pills: SETTINGS (the pause menu) and BAG (straight into the backpack) */
   .hpill{width:auto!important;height:24px!important;padding:0 9px;border-radius:5px!important;gap:5px;font-family:'LC Body',monospace;font-size:8px;letter-spacing:.06em;
          background:rgba(20,15,36,.86)!important;color:#fff;border:2px solid #000;box-shadow:inset 0 2px 0 rgba(255,255,255,.12),inset 0 -2px 0 rgba(0,0,0,.4),0 2px 0 rgba(0,0,0,.45)}
+  .hpill::after{content:'';position:absolute;left:0;right:0;top:-9px;bottom:-9px}   /* the pill stays small, the finger target doesn't */
+  #bWhistle::after{content:'';position:absolute;inset:-8px;border-radius:50%}
   .hpill svg{display:block} #bPause svg{color:#b8aed0} #bBag svg{color:#ffb74d}
   .hpill.on{background:#ff6b35!important;color:#1b1630}
   #bWhistle.go{box-shadow:0 0 0 3px #ff6b35,0 0 22px 6px #ffd23f,inset 0 3px 0 rgba(255,255,255,.5)}
@@ -5017,7 +5019,7 @@ function updateIntroCard() {
 }
 function introTap(x, y) {
   const b = introBtn();
-  if (introCard && introCard.t > 30 && x >= b.x && x <= b.x + b.w && y >= b.y - 4 && y <= b.y + b.h + 4) closeCard();
+  if (introCard && ((introCard.t > 30 && x >= b.x && x <= b.x + b.w && y >= b.y - 4 && y <= b.y + b.h + 4) || introCard.t > 45)) closeCard();   // it says TAP TO CONTINUE: anywhere works (after a beat, so a swipe in flight can't skip it)
 }
 function wrapText(str, x, y, maxW, lh) {
   const words = str.split(' '); let line = '';
@@ -5924,12 +5926,12 @@ function pauseChoose(i) {
   else if (it === 'QUIT TO TITLE') { togglePause(); if (!tutorial && !dungeon) saveBest(); if (dungeon) { dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; } dgWant = false; endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0;
     player = makePlayer(); enemies = []; shots = []; pickups = []; clearBlood(); layoutProps(); }
 }
-const pauseStep = () => PAUSE_ITEMS.length > 7 ? 15 : 17;      // the crawl's MAP (and SKIP LESSON) make the list longer
+const pauseStep = () => isTouch() ? (PAUSE_ITEMS.length <= 7 ? 20 : PAUSE_ITEMS.length === 8 ? 18 : 16) : PAUSE_ITEMS.length > 7 ? 15 : 17;   // on a phone: as tall as the list allows      // the crawl's MAP (and SKIP LESSON) make the list longer
 const pauseRow = i => ({ x: LW / 2 - 66, y: 62 + i * pauseStep(), w: 132, h: pauseStep() - 3 });
 function pauseTap(x, y) {
   for (let i = 0; i < PAUSE_ITEMS.length; i++) {
     const r = pauseRow(i);
-    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { pauseSel = i; pauseChoose(i); return; }
+    if (x >= r.x - 8 && x <= r.x + r.w + 8 && y >= r.y - 1.5 && y <= r.y + r.h + 1.5) { pauseSel = i; pauseChoose(i); return; }   // (a little generous: thumbs)
   }
 }
 
@@ -9555,10 +9557,12 @@ function drawFloorMap() {
   });
   // the key, and what you're carrying
   const ky = Math.max(py + H + 24, 214), lx = LW / 2 - 186; ctx.textAlign = 'left'; ctx.font = '6px monospace';
-  [['boss', 'BOSS'], ['mini', 'MID-BOSS'], ['shop', 'SHOP'], ['treasure', 'SUPPLY CLOSET'], ['start', 'START']].forEach(([t, n], i) => {
-    const x = lx + i * 64; roomGlyph({ type: t }, x, ky - 5, 1); ctx.fillStyle = '#b8aed0'; ctx.fillText(n, x + 8, ky);
-  });
-  ctx.fillStyle = '#8bc34a'; ctx.fillText('v = cleared', lx + 5 * 64, ky);
+  const kinds = [['boss', 'BOSS'], ['mini', 'MID-BOSS'], ['shop', 'SHOP'], ['treasure', 'CLOSET'], ['challenge', 'CHALLENGE'], ['arcade', 'ARCADE'], ['rest', 'BREAK ROOM'], ['start', 'START']]
+    .filter(([t]) => D.rooms.some(r => r.type === t));                       // only the kinds this floor has
+  const wOf = n => 8 + Math.ceil(ctx.measureText(n).width) + 10;
+  let kx = Math.round(LW / 2 - (kinds.reduce((a, [, n]) => a + wOf(n), 0) + ctx.measureText('v = cleared').width) / 2);
+  kinds.forEach(([t, n]) => { roomGlyph({ type: t }, kx, ky - 5, 1); ctx.fillStyle = '#b8aed0'; ctx.fillText(n, kx + 8, ky); kx += wOf(n); });
+  ctx.fillStyle = '#8bc34a'; ctx.fillText('v = cleared', kx, ky);
   ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace';
   const left = D.rooms.filter(r => (r.type === 'fight' || r.type === 'mini') && !r.cleared).length;
   ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash + '     ' + (left ? left + (left === 1 ? ' FIGHT' : ' FIGHTS') + ' LEFT' : 'EVERY FIGHT DONE') + '     ' + D.items.length + (D.items.length === 1 ? ' ITEM' : ' ITEMS'), LW / 2, ky + 14);
@@ -9632,7 +9636,7 @@ const titleRow = i => titlePage ? { x: 34, y: 92 + i * 34 - (i === 3 ? 4 : 0), w
                                  : { x: 34, y: 104 + i * 18, w: 128, h: 15 };
 function titleTap(x, y) {
   const items = titleItems();
-  for (let i = 0; i < items.length; i++) { const r = titleRow(i); if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { titleSel = i; titleChoose(items[i]); return; } }
+  for (let i = 0; i < items.length; i++) { const r = titleRow(i); if (x >= r.x - 10 && x <= r.x + r.w + 40 && y >= r.y - 1.5 && y <= r.y + r.h + 1.5) { titleSel = i; titleChoose(items[i]); return; } }   // (a little generous: thumbs)
 }
 
 /* ---------- settings and controls screens (from the title or the pause menu) ---------- */
@@ -9687,14 +9691,14 @@ function menuKey(k) {
     else setAdjust(it, it === 'MUSIC' || it === 'SOUND FX' ? (SET[it === 'MUSIC' ? 'music' : 'sfx'] >= 10 ? -10 : 1) : 0);
   }
 }
-const setRow = i => ({ x: LW / 2 - 110, y: 40 + i * 14, w: 220, h: 12 });
+const setRow = i => ({ x: i < 10 ? LW / 2 - 226 : LW / 2 + 6, y: 44 + (i % 10) * 19, w: 220, h: 16 });   // two columns: twenty settings fit, and each row is a thumb tall
 function menuTap(x, y) {
   if (menu.kind === 'feats') { featsTap(x, y); return; }
   if (menu.kind === 'controls') { closeMenu(); return; }
   if (menu.kind === 'keys') { keysTap(x, y); return; }
   for (let i = 0; i < SET_ITEMS.length; i++) {
     const r = setRow(i);
-    if (y < r.y || y > r.y + r.h || x < r.x || x > r.x + r.w) continue;
+    if (y < r.y - 1.5 || y > r.y + r.h + 1.5 || x < r.x || x > r.x + r.w) continue;
     menu.sel = i;
     const it = SET_ITEMS[i];
     if (it === 'BACK') closeMenu();
@@ -15107,7 +15111,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612170040', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612170135', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -15245,7 +15249,7 @@ function layoutTouch() {
   const px = v => Math.round(v) + 'px';
   const kn = px(P * 0.4);
   set('knob', { width: kn, height: kn }); set('aknob', { width: kn, height: kn });
-  const B = Math.round(P * 0.62), Wh = Math.round(P * 0.36);      // BLOCK is big now: you need it
+  const B = Math.round(P * 0.62), Wh = Math.max(40, Math.round(P * 0.4));   // FINISH: never smaller than a fingertip      // BLOCK is big now: you need it
   const op = (!SET.padPos || SET.padPos === 'float') ? '0.35' : TL.side ? '' : '0.6'; TL.op = op; finBtnOn = null;
   if (TL.side) {
     const lc = Math.max(lb / 2, P / 2 + 16), rc = W - Math.max(rb / 2, P / 2 + 16);
@@ -15258,7 +15262,7 @@ function layoutTouch() {
     if (finUp + Wh < H - 74) set('bWhistle', { width: px(Wh), height: px(Wh), right: px(W - rc - Wh / 2), bottom: px(finUp), opacity: op });
     else if (up >= Wh + 14) set('bWhistle', { width: px(Wh), height: px(Wh), right: px(W - rc - Wh / 2), bottom: px(Math.max(6, (up - Wh) / 2)), opacity: op });   // no room above: under the pad
     else set('bWhistle', { width: px(Wh), height: px(Wh), right: px(W - rc + B / 2 + 12), bottom: px(up + P + 22 + (B - Wh) / 2), opacity: op });            // last resort: beside BLOCK
-    set('bPause', { right: px(Math.max(6, W - rc - 44)), top: px(8) }); set('bBag', { right: px(Math.max(6, W - rc - 44)), top: px(38) });
+    set('bPause', { right: px(Math.max(6, W - rc - 44)), top: px(8) }); set('bBag', { right: px(Math.max(6, W - rc - 44)), top: px(46) });   // a finger's gap between them
   } else {
     const up = low ? 8 : Math.round(Math.max(8, H * 0.42 - P / 2));
     set('stick', { width: px(P), height: px(P), left: px(8), right: '', bottom: px(up), opacity: op });
@@ -15496,6 +15500,15 @@ function boot() {
     momState: () => ({ bossIn: !!MOM.bossIn, bossDown: !!MOM.bossDown, lit: MOM.lit, conf: MOM.conf.length, unlock: MOM.unlock.length, barK: MOM.barK }),
     champ: k => { const e = enemies.find(e => !e.dead && !e.crowd); if (e) makeChamp(e, k); return e && e.champ; }, dgTypes: () => dungeon && dungeon.rooms.map(r => r.type),
     ottLearn: ids => { ids.forEach(i => learned.add(i)); }, ottInfo: () => ({ frozen: enemies.filter(e => e.frozenT > 0 && !e.dead).length, chilled: enemies.filter(e => e.chillT > 0 && !e.dead).length, burning: enemies.filter(e => e.burnT > 0 && !e.dead).length, sets: Object.keys(ITAG).filter(setOn), tags: tagSet(), abs: Object.keys(ABSURD).length }),
+    qa: () => {
+      const tr = f => { try { return f(); } catch (e) { return null; } };
+      return { state, paused: !!paused, menu: menu && menu.kind, mapOpen, titlePage: !!titlePage, bag: !!bagCard, dungeon: !!dungeon,
+        title: tr(() => titleItems().map((t, i) => [t, titleRow(i)])), pause: PAUSE_ITEMS.map((t, i) => [t, pauseRow(i)]), set: SET_ITEMS.map((t, i) => [t, setRow(i)]),
+        intro: tr(() => introCard ? introBtn() : null), mini: HUD.miniRect || null, hudBtns: tr(() => hudBtnsOn() ? HUD_BTNS() : []), skip: SKIP_BTN, badge: LVL_BADGE, bagDone: bagDone(),
+        cards: CLASS_KEYS.map((k, i) => [k, cardRect(i)]), mir: CLASS_KEYS.map((k, i) => [k, mirTab(i)]), mirCard: mirCard(), sel: CLASS_KEYS[selIdx], eve: !!eve, mirror: !!(eve && eve.mirror),
+        lesson: !!lesson, holding: enemies.some(e => e.held && !e.dead), p: player ? { x: Math.round(player.x), y: Math.round(player.y), air: Math.round(player.airY || 0), st: player.st, mv: player.st === 'attack' && player.move ? player.move.name : null, block: !!player.blocking, face: player.face, hp: player.hp, cls: player.cls } : null,
+        T: { dx: T.dx, dy: T.dy, block: !!T.block, charging: !!T.charging }, set0: { cam: SET.cam, assist: SET.assist, padPos: SET.padPos, padSize: SET.padSize } };
+    },
     momItemTest: () => { momItem('IRON BODY'); if (player) momCoins(player.x + 30, player.y - 20, 12); },
     mapState: () => ({ open: mapOpen, paused, items: PAUSE_ITEMS.slice(), tick: simT, btns: hudBtnsOn(), mini: HUD.miniRect || null, mapA: HUD.mapA }),
     floatsNow: () => floats.map(f => ({ txt: String(f.txt), num: !!f.num, big: !!f.big })),
