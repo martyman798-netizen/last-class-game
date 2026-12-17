@@ -798,7 +798,7 @@ cv.addEventListener('pointerdown', e => {
   const x = (e.clientX - r.left) / r.width * LW, y = (e.clientY - r.top) / r.height * LH;
   if (menu) menuTap(x, y);
   else if (paused) pauseTap(x, y);
-  else if (state === 'title' && newerBuild && x > UPDATE_BOX.x && y > UPDATE_BOX.y && y < UPDATE_BOX.y + UPDATE_BOX.h) location.reload();
+  else if (state === 'title' && ((newerBuild && x > UPDATE_BOX.x && y > UPDATE_BOX.y && y < UPDATE_BOX.y + UPDATE_BOX.h) || (canUpdate() && x >= UPD_BTN.x - 4 && y >= UPD_BTN.y - 6))) runUpdate();
   else if (state === 'title') titleTap(x, y);
   else if (mapOpen) closeMap();
   else if (state === 'play' && dungeon && miniMapAt(x, y)) openMap();
@@ -15149,7 +15149,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612170913', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612171415', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -15161,8 +15161,48 @@ function askForNewerBuild() {
     }).catch(() => {});
   } catch (e) { /* offline or blocked: nothing to say */ }
 }
-const buildLabel = b => /^\d{12}$/.test(b) ? 'v ' + b.slice(6, 8) + '.' + b.slice(4, 6) + ' ' + b.slice(8, 10) + ':' + b.slice(10) : 'dev';
-const UPDATE_BOX = { x: LW - 186, y: LH - 44, w: 176, h: 30 };
+const buildLabel = b => {                                // the stamp is UTC; show it in the player's own time
+  if (!/^\d{12}$/.test(b)) return 'dev';
+  const d = new Date(Date.UTC(+b.slice(0, 4), +b.slice(4, 6) - 1, +b.slice(6, 8), +b.slice(8, 10), +b.slice(10)));
+  const p2 = n => String(n).padStart(2, '0');
+  return 'v ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+};
+const UPDATE_BOX = { x: LW - 186, y: LH - 54, w: 176, h: 30 };
+/* CHECK FOR UPDATES: a button in the title's bottom-right corner (with the version on it). In the app it asks the
+   app to fetch the new game right now and reload (window.LCApp, from app 1.3); in a browser it reloads the newest
+   page; an older app without the bridge is told to close and reopen. */
+const UPD_BTN = { x: LW - 120, y: LH - 19, w: 114, h: 15 };
+let upd = { st: 'idle', t: 0 };
+let fakeApp = false;                                   // tests only
+const inApp = () => fakeApp || location.host === 'appassets.androidplatform.net';
+const canUpdate = () => !DESKTOP && /^\d{12}$/.test(BUILD);
+function runUpdate() {
+  if (!canUpdate() || upd.st === 'checking' || upd.st === 'loading') return;
+  upd = { st: 'checking', t: 0 }; A.tele();
+  fetch(LIVE_URL + 'version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : Promise.reject()).then(t => {
+    t = (t || '').trim();
+    if (!/^\d{12}$/.test(t)) throw 0;
+    const appSays = r => { upd = { st: r === 0 ? 'latest' : r === -2 ? 'reopen' : 'fail', t: 0 }; };
+    if (inApp() && window.LCApp && LCApp.checkUpdate) { upd = { st: 'loading', t: 0 }; window.lcUpdateResult = appSays; LCApp.checkUpdate(BUILD); return; }   // the app downloads it and reloads
+    if (t <= BUILD) { upd = { st: 'latest', t: 0 }; return; }
+    newerBuild = t;
+    if (!inApp()) { upd = { st: 'loading', t: 0 }; location.replace(LIVE_URL + '?v=' + t); return; }                             // a browser: the newest page
+    upd = { st: 'reopen', t: 0 };                                                                                               // an app without the bridge
+  }).catch(() => { upd = { st: 'offline', t: 0 }; });
+}
+function drawUpdateBtn() {
+  if (!canUpdate()) return;
+  upd.t++; if (['latest', 'offline', 'fail'].includes(upd.st) && upd.t > 240) upd = { st: 'idle', t: 0 };
+  const b = UPD_BTN, busy = upd.st === 'checking' || upd.st === 'loading';
+  const txt = { idle: 'CHECK FOR UPDATES', checking: 'CHECKING...', loading: 'UPDATING...', latest: 'UP TO DATE', offline: 'NO CONNECTION', fail: 'COULDN\'T UPDATE', reopen: 'NEW ONE READY' }[upd.st];
+  ctx.fillStyle = upd.st === 'latest' ? 'rgba(40,90,30,.85)' : upd.st === 'reopen' ? 'rgba(100,70,10,.9)' : 'rgba(13,10,24,.8)'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.strokeStyle = upd.st === 'latest' ? '#8bc34a' : '#6b6388'; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+  ctx.save(); ctx.translate(b.x + 9, b.y + 7.5); ctx.rotate(busy ? classTime * 0.2 : 0);                 // the circular arrow
+  ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, 0, 3.5, 0.4, 5.6); ctx.stroke(); ctx.fillStyle = '#ffd23f'; ctx.fillRect(2, -4, 3, 2); ctx.restore();
+  ctx.font = 'bold 6px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(txt, b.x + 17, b.y + 7);
+  ctx.font = '5px monospace'; ctx.fillStyle = '#8a80a8'; ctx.fillText(buildLabel(BUILD), b.x + 17, b.y + 13);
+  if (upd.st === 'reopen') { ctx.font = 'bold 6px monospace'; ctx.textAlign = 'right'; ctx.fillStyle = '#ffd23f'; ctx.fillText('close the app fully, then open it again', LW - 8, b.y - 4); ctx.textAlign = 'left'; }
+}
 function drawTitle() {
   askForNewerBuild();
   if (TITLE_BG.ok) { ctx.drawImage(TITLE_BG, 0, 0, LW, LH); }
@@ -15218,14 +15258,14 @@ function drawTitle() {
   ctx.fillText(isTouch() && !GP.active ? 'tap to choose' : titlePage ? 'up/down choose   enter select   esc back' : 'up/down choose   enter select', 34, LH - 10);
   ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.textAlign = 'right';
   if (best > 0 && !titlePage) ctx.fillText('BEST ' + String(best).padStart(6, '0'), LW - 12, 16);
-  ctx.font = '6px monospace'; ctx.fillStyle = '#4a4266'; ctx.fillText(buildLabel(BUILD) === 'dev' ? '' : buildLabel(BUILD), LW - 8, LH - 6);
   ctx.textAlign = 'left';
-  if (newerBuild) {                                     // there's a newer game out there
+  drawUpdateBtn();
+  if (newerBuild && upd.st !== 'reopen') {                                     // there's a newer game out there
     const b = UPDATE_BOX, on = (stateT >> 4) % 2;
     ctx.fillStyle = on ? '#8bc34a' : '#689f38'; ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.fillStyle = '#10200a'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
     ctx.fillText('NEW VERSION READY!', b.x + b.w / 2, b.y + 11);
-    ctx.font = '6px monospace'; ctx.fillText('close the app fully and open it again', b.x + b.w / 2, b.y + 22);
+    ctx.font = '6px monospace'; ctx.fillText('tap here to update', b.x + b.w / 2, b.y + 22);
     ctx.textAlign = 'left';
   }
 }
@@ -15547,6 +15587,7 @@ function boot() {
         lesson: !!lesson, holding: enemies.some(e => e.held && !e.dead), p: player ? { x: Math.round(player.x), y: Math.round(player.y), air: Math.round(player.airY || 0), st: player.st, mv: player.st === 'attack' && player.move ? player.move.name : null, block: !!player.blocking, face: player.face, hp: player.hp, cls: player.cls } : null,
         T: { dx: T.dx, dy: T.dy, block: !!T.block, charging: !!T.charging }, set0: { cam: SET.cam, assist: SET.assist, padPos: SET.padPos, padSize: SET.padSize } };
     },
+    upd: () => ({ st: upd.st, build: BUILD }), updInApp: v => { fakeApp = !!v; },
     momItemTest: () => { momItem('IRON BODY'); if (player) momCoins(player.x + 30, player.y - 20, 12); },
     mapState: () => ({ open: mapOpen, paused, items: PAUSE_ITEMS.slice(), tick: simT, btns: hudBtnsOn(), mini: HUD.miniRect || null, mapA: HUD.mapA }),
     floatsNow: () => floats.map(f => ({ txt: String(f.txt), num: !!f.num, big: !!f.big })),
