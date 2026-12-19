@@ -2624,6 +2624,13 @@ function drawFX() {
       ctx.stroke(); lit.push(f);
     } else if (f.k === 'rocket') {
       ctx.globalAlpha = 1; ctx.fillStyle = f.col; ctx.fillRect(X - 1, Y - 3, 2, 4); ctx.fillStyle = '#ffffff'; ctx.fillRect(X - 1, Y + 1, 2, 1);
+    } else if (f.k === 'lines') {                                     // anime impact lines round a big hit
+      ctx.globalAlpha = t; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
+      for (let i = 0; i < 14; i++) {
+        const a = ((f.seed * 37 + i * 97) % 628) / 100, r0 = 12 + (1 - t) * 10, r1 = 26 + (1 - t) * 26 + (i % 3) * 6;
+        ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * r0, f.y + Math.sin(a) * r0 * 0.8); ctx.lineTo(f.x + Math.cos(a) * r1, f.y + Math.sin(a) * r1 * 0.8); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     } else if (f.k === 'flash') lit.push(f);
   }
   ctx.globalAlpha = 1;
@@ -4921,19 +4928,33 @@ const FCAM = { z: 1, x: LW / 2, y: LH / 2, on: false, hold: 0 };
 /* PHONE CAMERA: on a small screen the fight is shown closer (fighters ~30% bigger), the view follows you with a
    little look-ahead and leans toward the nearest trouble; enemies out of view get an arrow on the screen edge.
    CAM = the transform this frame, so screen-space effects can find things in the room (camPt). */
-const PCAM = { z: 1, x: LW / 2, y: LH / 2 };
+const PCAM = { z: 1, x: LW / 2, y: LH / 2, zt: 1, hold: 0, kick: 0 };
 const CAM = { z: 1, x: LW / 2, y: LH / 2 };
-const camClose = () => SET.cam ? SET.cam === 'close' : isTouch();
+const camClose = () => SET.cam ? SET.cam === 'close' : true;   // the fight camera is the default everywhere now (WIDE in settings shows the whole room)
 const assistOn = () => SET.assist === undefined ? isTouch() : !!SET.assist;
 function camPt(x, y) { return [(x - CAM.x) * CAM.z + LW / 2, (y - CAM.y) * CAM.z + LH / 2]; }
+/* THE FIGHT CAMERA: the room shown 1.5x (a sprite pixel is then a whole number of screen pixels at any
+   resolution, so the art stays sharp), framing you and whoever is close enough to matter. When they spread
+   further than the view holds it eases out (1.25, then the whole room) and only comes back in once things have
+   stayed close for a second. Big hits punch it in a touch (PCAM.kick). */
+const CAM_IN = 1.5;
 function stepPhoneCam() {
-  const p = player, want = camClose() && p && !p.dead && (state === 'play' || state === 'dgdoor') && !MOM.bossIn && !CLEAN_SHOT ? 1.3 : 1;
-  PCAM.z += (want - PCAM.z) * 0.06; if (Math.abs(PCAM.z - want) < 0.002) PCAM.z = want;
+  const p = player, on = camClose() && p && !p.dead && (state === 'play' || state === 'dgdoor') && !MOM.bossIn && !CLEAN_SHOT;
+  PCAM.kick *= 0.82; if (PCAM.kick < 0.002) PCAM.kick = 0;
   if (!p) return;
-  let tx = p.x + p.face * 26, ty = p.y - 40 - (p.airY || 0) * 0.5;
-  const near = enemies.filter(e => !e.dead && !e.crowd && Math.abs(e.x - p.x) < 170);
-  if (near.length) { const mx = near.reduce((a, e) => a + e.x, 0) / near.length, my = near.reduce((a, e) => a + e.y, 0) / near.length - 40; tx = tx * 0.72 + mx * 0.28; ty = ty * 0.8 + my * 0.2; }
-  const k = state === 'dgdoor' ? 1 : 0.09; PCAM.x += (tx - PCAM.x) * k; PCAM.y += (ty - PCAM.y) * k;
+  const near = on ? enemies.filter(e => !e.dead && !e.crowd && Math.abs(e.x - p.x) < 240 && e.x > WALL_L - 20 && e.x < WALL_R + 20) : [];
+  let x0 = p.x - 46, x1 = p.x + 46;
+  near.forEach(e => { x0 = Math.min(x0, e.x - 26); x1 = Math.max(x1, e.x + 26); });
+  const span = x1 - x0, want = !on ? 1 : span < LW / CAM_IN - 24 ? CAM_IN : span < LW / 1.25 - 20 ? 1.25 : 1;
+  if (want < PCAM.zt) { PCAM.zt = want; PCAM.hold = 0; }                       // out: at once (never leave someone off screen for long)
+  else if (want > PCAM.zt) { if (++PCAM.hold > 50) { PCAM.zt = want; PCAM.hold = 0; } }   // back in: once it has stayed close a moment
+  else PCAM.hold = 0;
+  const zk = PCAM.zt < PCAM.z ? 0.09 : 0.045;
+  PCAM.z += (PCAM.zt - PCAM.z) * zk; if (Math.abs(PCAM.z - PCAM.zt) < 0.003) PCAM.z = PCAM.zt;
+  // where it looks: the middle of the fight, a little ahead of you; the floor stays in view
+  let tx = p.x + p.face * 24, ty = p.y - 44 - (p.airY || 0) * 0.5;
+  if (near.length) { tx = (x0 + x1) / 2 * 0.6 + tx * 0.4; ty = ty * 0.8 + (near.reduce((a, e) => a + e.y, 0) / near.length - 44) * 0.2; }
+  const k = state === 'dgdoor' ? 1 : 0.1; PCAM.x += (tx - PCAM.x) * k; PCAM.y += (ty - PCAM.y) * k;
 }
 function drawOffscreen() {                                // arrows on the screen edge for the ones the close camera leaves out
   if (CAM.z <= 1.01 || state !== 'play') return;
@@ -5991,6 +6012,8 @@ function impact(x, y, dir, big) {
                  g: 0, life: rnd(7, big ? 13 : 10), col: i % 3 ? '#fff' : '#ffd23f' });
   }
   camKX += dir * (big ? 4 : 2); camKY += big ? 2 : 1;
+  if (big) ofx.push({ k: 'lines', x, y, dir, life: 7, max: 7, seed: (x * 7 + y * 13) | 0 });
+  PCAM.kick = Math.min(0.08, PCAM.kick + (big ? 0.05 : 0.012));
 }
 function dust(x, y, n, dir) {
   for (let i = 0; i < n; i++) parts.push({
@@ -8639,7 +8662,7 @@ function update() {
   }
 
   if (!(witchT > 0) || classTime % 3 === 0) stepShots();
-  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
   if (treeReq) { treeReq = false; if (state === 'play' && progression() && !(dungeon && !dungeon.story)) openTree(); }
@@ -9768,7 +9791,7 @@ function drawMenu() {
   });
   ctx.textAlign = 'center'; ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388';
   const it = SET_ITEMS[menu.sel];
-  ctx.fillText(it === 'CAMERA' ? 'CLOSE: the fight shown bigger, following you (phones). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
+  ctx.fillText(it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
                GP.active ? 'up/down choose   left/right change   A select   B back' : 'arrows choose   left/right change   enter select   esc back', LW / 2, LH - 7);
   ctx.textAlign = 'left';
 }
@@ -12277,6 +12300,76 @@ function drawItemBar() {
   });
 }
 
+/* ---------- MOTION: squash and stretch, smears, impact lines ----------
+   The pixel frames stay NutG's; on top of them the body gathers before a hit (squash, a lean back), snaps out
+   stretched into it, and settles with a little overshoot; jumps stretch and landings squash. Every swing leaves a
+   smear - an arc the shape of the move, the class colour round a white core - that keeps going a few frames after
+   the hit (follow-through). Big hits draw radial impact lines and punch the camera in. */
+function playerSquash(a) {
+  let sx = 1, sy = 1, lx = 0;
+  if (a.landT > 0) { const k = a.landT / 7; sx += 0.13 * k; sy -= 0.11 * k; }
+  else if ((a.airY || 0) > 1) { const v = a.airV || 0; if (v > 1.5) { sx -= 0.05; sy += 0.08; } else if (v < -2) { sx -= 0.03; sy += 0.05; } }
+  if (a.st === 'attack' && a.move && a.move.dmg) {
+    const mv = a.move, tot = mv.wind + mv.act + mv.rec, t = tot - a.f, big = mv.dmg >= 14;
+    if (t < mv.wind) { const k = (t + 1) / mv.wind; sx += (big ? 0.08 : 0.04) * k; sy -= (big ? 0.07 : 0.03) * k; lx = -a.face * (big ? 2 : 1) * k; }
+    else if (t < mv.wind + 3) { const k = 1 - (t - mv.wind) / 3; sx += (big ? 0.16 : 0.09) * k; sy -= 0.04 * k; lx = a.face * (big ? 3 : 2) * k; }
+    else { const r = (t - mv.wind - 3) / Math.max(1, mv.rec + mv.act - 3), o = Math.sin(r * Math.PI) * Math.exp(-r * 2.5); sx -= 0.05 * o; sy += 0.04 * o; }
+  }
+  return [sx, sy, Math.round(lx)];
+}
+function stepMotion() {
+  const p = player; if (!p) return;
+  const air = p.airY || 0;
+  if (p.landT > 0) p.landT--;
+  if ((p._mAir || 0) > 8 && air <= 0.5) p.landT = 7;
+  p._mAir = air;
+}
+// the arc each move draws: centre (dx, dy from the feet, facing right), radius (x reach), from-angle, to-angle, width
+const SMEAR = {
+  l1: { line: true, dy: -38, w: 3 }, airL: { dx: 0, dy: -26, r: 0.5, a0: -0.4, a1: 1.3, w: 5 },
+  l2: { dx: 2, dy: -22, r: 0.55, a0: 1.1, a1: -0.4, w: 5 }, l3: { dx: 0, dy: -36, r: 0.6, a0: -2.0, a1: 0.6, w: 8 },
+  heavy: { dx: 0, dy: -36, r: 0.62, a0: -2.2, a1: 0.7, w: 9 }, counter: { dx: 2, dy: -34, r: 0.6, a0: -1.7, a1: 0.5, w: 6 },
+  dash: { dx: 2, dy: -34, r: 0.6, a0: -1.3, a1: 0.5, w: 6 }, launch: { dx: 4, dy: -32, r: 0.55, a0: 0.9, a1: -1.6, w: 8 },
+  air: { dx: 0, dy: -30, r: 0.5, a0: -0.8, a1: 1.2, w: 5 }, airH: { dx: 0, dy: -30, r: 0.7, a0: -1.8, a1: 1.4, w: 9 }
+};
+function drawArc(cx, cy, R, a0, a1, face, W, col, alpha) {
+  const N = 10, pt = a => [cx + Math.cos(face > 0 ? a : Math.PI - a) * R, cy + Math.sin(a) * R];
+  ctx.lineCap = 'round';
+  for (const [c, wk] of [[col, 1], ['#ffffff', 0.45]]) {
+    ctx.strokeStyle = c;
+    for (let i = 1; i <= N; i++) {
+      const u = i / N, [x0, y0] = pt(a0 + (a1 - a0) * (u - 1 / N)), [x1, y1] = pt(a0 + (a1 - a0) * u);
+      ctx.globalAlpha = alpha * (0.12 + 0.78 * u); ctx.lineWidth = Math.max(0.6, W * wk * Math.pow(u, 1.1));
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+}
+function drawSmears() {
+  const p = player;
+  if (p && !p.dead && p.st === 'attack' && p.move && SMEAR[p.move.name]) {
+    const mv = p.move, S = SMEAR[mv.name], tot = mv.wind + mv.act + mv.rec, t = tot - p.f, u = (t - mv.wind + 1) / mv.act;
+    if (u > 0 && u < 1 + 4 / mv.act) {                                  // during the hit and four frames after
+      const lead = Math.min(1, 0.6 + 0.6 * u), fade = u <= 1 ? 1 : 1 - (u - 1) * mv.act / 4;
+      const col = (CLASSES[CLS] || {}).col || '#ffd23f', reach = mv.reach + (p.weapon ? 12 : 0), y = p.y - (p.airY || 0);
+      if (S.line) {
+        const x0 = p.x + p.face * 10, x1 = p.x + p.face * (reach - 2) * lead;
+        ctx.globalAlpha = 0.7 * fade; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x0, y + S.dy - 1); ctx.lineTo(x1, y + S.dy); ctx.lineTo(x0, y + S.dy + 2); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.min(x0, x1), y + S.dy, Math.abs(x1 - x0) * 0.7, 1); ctx.globalAlpha = 1;
+      } else {
+        const tail = u <= 1 ? 0 : Math.min(0.9, (u - 1) * mv.act / 4);  // follow-through: the tail catches up with the head
+        drawArc(p.x + p.face * (S.dx || 0), y + S.dy, reach * S.r, S.a0 + (S.a1 - S.a0) * tail, S.a0 + (S.a1 - S.a0) * lead, p.face, S.w, col, 0.85 * fade);
+      }
+    }
+  }
+  if (!BIGWARN()) enemies.forEach(e => {                               // their big swings smear too (red), unless the warning arcs already show them
+    if (e.dead || e.crowd || e.st !== 'act' || !e.move || !(e.move.dmg >= 12) || !e.move.act) return;
+    const u = 1 - e.f / e.move.act; if (u < 0 || u > 0.8) return;
+    const R = Math.min(46, (e.move.reach || 40) * 0.6), y = e.y - (e.airY || 0);
+    drawArc(e.x + e.face * 2, y - (e.h || 60) * 0.55, R, -1.7, -1.7 + 2.2 * Math.min(1, u * 1.6), e.face, 5, e.move.kind === 'red' ? '#ff5252' : '#ffb74d', 0.6 * (1 - u));
+  });
+}
+
 /* ---------- MORE CRAWL: new rooms and champions ----------
    THE CHALLENGE locks you in with champions and pays out an item; THE ARCADE is a claw machine ($5 a go: cash,
    health, an item, nothing - or an ambush); THE BREAK ROOM heals you once. Champions are regulars with a twist
@@ -14030,8 +14123,11 @@ function drawActorBody(a, isP) {
   if (isP && PF) {
     playerFrame(a); const gx = a.x + lean + (a.gaitOff || 0);
     if (impactFrame > 0 && (a.st === 'finish' || impE)) mode = 'white';
-    inked(a, () => drawPlayerFrame(a, gx, gy + yoff - (a.st === 'finish' ? (a.finDy || 0) : 0) + (a.dipT > 0 ? 2 : 0), mode));
-    if (a.weapon && !['down', 'mantle', 'roll', 'cutter', 'finish'].includes(a.st)) drawHeldWeapon(a, gx, gy + yoff);
+    const [psx, psy, plx] = a.st === 'finish' ? [1, 1, 0] : playerSquash(a), sqd = psx !== 1 || psy !== 1, fy0 = gy + yoff;   // squash and stretch, from the feet
+    if (sqd) { ctx.save(); ctx.translate(gx + plx, fy0); ctx.scale(psx, psy); ctx.translate(-(gx + plx), -fy0); }
+    inked(a, () => drawPlayerFrame(a, gx + plx, gy + yoff - (a.st === 'finish' ? (a.finDy || 0) : 0) + (a.dipT > 0 ? 2 : 0), mode));
+    if (a.weapon && !['down', 'mantle', 'roll', 'cutter', 'finish'].includes(a.st)) drawHeldWeapon(a, gx + plx, gy + yoff);
+    if (sqd) ctx.restore();
   } else if (!isP && FS[a.sprName]) {
     let push = 0;
     if (a.moveName === 'headbutt' && a.st === 'act') push = a.face * 8;
@@ -14062,8 +14158,8 @@ function drawActorBody(a, isP) {
   }
   ctx.globalAlpha = 1;
 
-  // swing arc
-  if ((a.st === 'attack' || a.st === 'act') && a.move && a.move.reach) {
+  // swing arc (the player's own moves have the smears now: drawSmears)
+  if ((a.st === 'attack' || a.st === 'act') && a.move && a.move.reach && !(isP && SMEAR[a.move.name])) {
     const mv = a.move, total = mv.wind + mv.act + mv.rec, el = total - a.f;
     if (el >= mv.wind && el < mv.wind + mv.act) {
       const k = (el - mv.wind) / Math.max(1, mv.act);
@@ -14161,10 +14257,11 @@ function render() {
   stepFinCam(); stepPhoneCam();
   CAM.z = 1; CAM.x = LW / 2; CAM.y = LH / 2;
   if (FCAM.z > 1.002 || PCAM.z > 1.002) {          // the close-up on finishers and the last kill (eases in, holds, eases out), and the phone camera
-    const w = clamp((FCAM.z - 1) / 0.4, 0, 1), Z = Math.max(FCAM.z, PCAM.z), crisp = Z > 1.995;
+    const w = clamp((FCAM.z - 1) / 0.4, 0, 1), Z0 = Math.max(FCAM.z, PCAM.z + PCAM.kick), crisp = Z0 > 1.995, crisp15 = !crisp && Math.abs(Z0 - CAM_IN) < 0.004, Z = crisp15 ? CAM_IN : Z0;
     const cx = PCAM.x + (FCAM.x - PCAM.x) * (FCAM.z > 1.002 ? w : 0), cy = PCAM.y + (FCAM.y - PCAM.y) * (FCAM.z > 1.002 ? w : 0);
     let fx = clamp(cx, LW / (2 * Z), LW - LW / (2 * Z)), fy = clamp(cy, LH / (2 * Z), LH - LH / (2 * Z));
     if (crisp) { fx = Math.round(fx); fy = Math.round(fy); }      // settled at 2x: whole pixels, so the art stays sharp
+    else if (crisp15) { const g = CAM_IN * RES; fx = Math.round(fx * g) / g; fy = Math.round(fy * g) / g; }   // settled at 1.5x: on the screen's pixel grid
     ctx.translate(LW / 2, LH / 2); ctx.scale(crisp ? 2 : Z, crisp ? 2 : Z); ctx.translate(-fx, -fy);
     CAM.z = crisp ? 2 : Z; CAM.x = fx; CAM.y = fy;
   }
@@ -14259,7 +14356,7 @@ function render() {
 
   drawNeonWash();
   drawHints();                                     // what you could climb or cutter right now
-  drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawChamps();
+  drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawChamps(); drawSmears();
   if (state === 'scene' && scene) drawSceneWorld();
   shots.forEach(s => {
     if (s.kind === 'grease') {                     // a blob of fryer oil
@@ -15154,7 +15251,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612171427', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612191344', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -15588,6 +15685,9 @@ function boot() {
     artx: v => { ARTX = v; },
     momState: () => ({ bossIn: !!MOM.bossIn, bossDown: !!MOM.bossDown, lit: MOM.lit, conf: MOM.conf.length, unlock: MOM.unlock.length, barK: MOM.barK }),
     champ: k => { const e = enemies.find(e => !e.dead && !e.crowd); if (e) makeChamp(e, k); return e && e.champ; }, dgTypes: () => dungeon && dungeon.rooms.map(r => r.type),
+    phitStart: name => { const p = player; p.move = classMove(PMOVES[name]); p.hitSet = new Set(); p.hitLanded = false; p.lunge = null; p.chain = 0; p.setState('attack', p.move.wind + p.move.act + p.move.rec); return true; },
+    setCam: v => { SET.cam = v; },
+    camState: () => ({ z: PCAM.z, zt: PCAM.zt, kick: PCAM.kick, kicked: PCAM.kick > 0, cam: CAM.z }),
     ottLearn: ids => { ids.forEach(i => learned.add(i)); }, ottInfo: () => ({ frozen: enemies.filter(e => e.frozenT > 0 && !e.dead).length, chilled: enemies.filter(e => e.chillT > 0 && !e.dead).length, burning: enemies.filter(e => e.burnT > 0 && !e.dead).length, sets: Object.keys(ITAG).filter(setOn), tags: tagSet(), abs: Object.keys(ABSURD).length }),
     qa: () => {
       const tr = f => { try { return f(); } catch (e) { return null; } };
