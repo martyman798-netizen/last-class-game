@@ -356,6 +356,7 @@ const M = {
   },
   stop() { this.cur = null; this.tr = null; },
   muffle(on) {
+    FM.muffled = !!on;
     if (!this.lp) return;
     this.lp.frequency.setTargetAtTime(on ? 650 : 16000, A.ctx.currentTime, 0.06);
   },
@@ -374,6 +375,7 @@ const M = {
     }
   },
   tick(tr, step, t, sp) {
+    if (fileMusicOn()) return;
     const s = step % 16, bar = (step / 16 | 0), nb = tr.chords.length;
     const secName = tr.form[(bar / nb | 0) % tr.form.length], sec = tr[secName] || tr.A;
     const prog = sec.chords === 'B' && tr.chordsB ? tr.chordsB : tr.chords, bi = bar % nb;
@@ -2160,7 +2162,7 @@ const BODY_CAP = 26;
 function clearScene() {                       // a fresh room: no debris, no puddles, whole windows
   if (debrisCtx) debrisCtx.clearRect(0, 0, LW, LH);
   wrecks = [];
-  puddles = []; panes = null; wallCracks = []; geysers = []; ofx = []; blasts = [];
+  puddles = []; panes = null; wallCracks = []; geysers = []; ofx = []; blasts = []; bhz = []; bpats = []; SPECIAL = null;
 }
 function dot(x, y, w, h, col) { debrisCtx.fillStyle = col; debrisCtx.fillRect(Math.round(x), Math.round(y), w, h); }
 function debrisGlass(x, y, n) { for (let i = 0; i < n; i++) dot(x + rnd(-22, 22), y + rnd(-6, 8), pick([1, 2]), 1, pick(['#cfe8ff', '#ffffff', '#8fb8d8'])); }
@@ -4829,6 +4831,342 @@ const ELITES = {
                        rage: { near: [['belly', 'hammer'], ['hammer', 'hammer'], ['belly', 'belly']],
                                far: [['flop', 'flop'], ['burger', 'flop'], ['burger', 'burger']] } } }
 };
+/* ---------- THE SOUNDTRACK: real tracks per floor (Pixabay, chosen by NutG's team) ----------
+   The synth tunes still play on the title, the night before and anything outside the crawl. In the crawl each
+   floor has its track, each floor boss its own, and the opening scene with the class has one. Files stream from
+   music/ next to the page (in the Android app: from the live site, cached by the WebView); <audio> elements with
+   their own volume (no Web Audio routing, so nothing can be silenced by CORS). If a file can't load, the synth
+   carries on. Fades over ~1 s when the track changes. */
+const MUSIC = {
+  class: { f: 'class', n: 'Happy Childrens Tunes', by: 'Gameotoon (slimeyfox)' },
+  f1: { f: 'f1', n: 'Electronic Arcade Game', by: 'atlasaudio' },  b1: { f: 'b1', n: 'Arcade Drift', by: 'kissan4' },
+  f2: { f: 'f2', n: 'Synthwave Arcade Rush', by: 'kissan4' },     b2: { f: 'b2', n: 'Arcade Darkterror', by: 'slimeyfox' },
+  f3: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets' }, b3: { f: 'b3', n: 'Gaming Stream Arcade Session', by: 'Alex Morgan' },
+  f4: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets' }, final: { f: 'final', n: 'Chiptune Hard Boss Mode', by: 'nickpanek' }
+};
+const FM = { cur: null, els: {}, bad: {}, muffled: false, t: 0 };
+const musicBase = () => location.host === 'appassets.androidplatform.net' ? LIVE_URL + 'music/' : 'music/';
+function fmEl(id) {
+  const f = MUSIC[id].f;
+  if (FM.els[f]) return FM.els[f];
+  const a = new Audio(); a.loop = true; a.preload = 'auto'; a.volume = 0; a.src = musicBase() + f + '.mp3';
+  a.addEventListener('error', () => { FM.bad[f] = true; });
+  return (FM.els[f] = { a, v: 0, to: 0, f });
+}
+function wantMusic() {
+  if (!dungeon || ['title', 'eve', 'select', 'wake', 'credits', 'over', 'ending'].includes(state)) return null;
+  const R = dungeon.rooms && dungeon.rooms[dungeon.cur], fl = Math.min(4, dungeon.floor || 1);
+  if (state === 'scene' && dungeon.story && fl === 1 && R && R.type === 'start') return 'class';
+  if (R && R.type === 'boss' && !R.cleared && enemies.some(e => !e.dead && e.t.boss)) return fl === 4 ? 'final' : 'b' + fl;
+  if (R && R.type === 'boss' && R.cleared && FM.cur && FM.cur[0] === 'b') return FM.cur;        // the boss's tune rides out the victory
+  return 'f' + fl;
+}
+function stepMusic() {
+  if (++FM.t % 6) return;                                       // ten times a second is plenty
+  let want = SET.music > 0 && M.on && A.on ? wantMusic() : null;
+  if (want && FM.bad[MUSIC[want].f]) want = null;
+  const wantF = want && MUSIC[want].f;
+  if (want !== FM.cur) FM.cur = want;
+  const vol = (SET.music / 10) * 0.8 * (FM.muffled ? 0.35 : 1) * (document.hidden ? 0 : 1);
+  for (const k in FM.els) {
+    const E = FM.els[k], target = k === wantF ? vol : 0;
+    E.v += (target - E.v) * 0.25; if (Math.abs(target - E.v) < 0.01) E.v = target;
+    try { E.a.volume = Math.max(0, Math.min(1, E.v)); } catch (e) {}
+    if (E.v === 0 && target === 0 && !E.a.paused) E.a.pause();
+  }
+  if (wantF) {
+    const E = fmEl(want);
+    if (E.a.paused && !document.hidden) { const p = E.a.play(); if (p && p.catch) p.catch(() => {}); }
+  }
+}
+const fileMusicOn = () => !!(FM.cur && !FM.bad[MUSIC[FM.cur].f] && FM.els[MUSIC[FM.cur].f] && !FM.els[MUSIC[FM.cur].f].a.paused);
+
+/* ---------- BOSS PATTERNS: things to dodge ----------
+   Every boss has its own attacks on top of the old ones, and a SPECIAL with its own entrance (the room dims, a
+   name plate slides in, the camera leans in). They're built from a few hazards, each with a clear warning first:
+     shot   - something thrown or rolled: rolling ones (on the floor) you jump or step out of their lane;
+              flying ones you block, dodge or step aside
+     lob    - thrown high, lands where the red ring is
+     drop   - falls from the sky onto the shadow
+     lane   - a strip lights up across the floor, then something sweeps it (step out, or jump if it's low)
+     wave   - a ring along the floor from the boss: jump it
+     pillar - a column of light over a marked spot: get off it
+   bpats = running timelines (one per pattern), bhz = the live hazards. */
+let bhz = [], bpats = [], SPECIAL = null;
+const BCOL = { flower: '#ff4fa3', manager: '#ffd23f', pete: '#ff5252', yoga: '#ce93d8' };
+Object.assign(EMOVES, {
+  // THE 6AM REGULAR
+  kbowl:    { kind: 'red',   wind: 24, act: 30, rec: 20, pat: 'kbowl',  anim: 'volley', label: 'kettlebell bowling - jump them or change lanes' },
+  shaker:   { kind: 'white', wind: 18, act: 20, rec: 18, pat: 'shaker', anim: 'volley', label: 'protein shakers - out of the rings' },
+  grind:    { kind: 'red',   wind: 46, act: 120, rec: 30, pat: 'grind', special: 'RISE AND GRIND', anim: 'stomp', label: 'special' },
+  // THE MANAGER
+  paper:    { kind: 'white', wind: 16, act: 16, rec: 16, pat: 'paper',  anim: 'jab', label: 'paperwork' },
+  deepfry:  { kind: 'red',   wind: 20, act: 24, rec: 18, pat: 'deepfry', anim: 'jab', label: 'deep fry - the floor burns' },
+  review:   { kind: 'red',   wind: 46, act: 150, rec: 30, pat: 'review', special: 'QUARTERLY REVIEW', anim: 'jab', label: 'special' },
+  // LEGDAY PETE
+  platetoss:{ kind: 'red',   wind: 22, act: 24, rec: 20, pat: 'platetoss', anim: 'slap', label: 'plate toss - jump the plates' },
+  clapwave: { kind: 'red',   wind: 26, act: 14, rec: 24, pat: 'clapwave',  anim: 'clap', label: 'sonic clap - jump or change lanes' },
+  prattempt:{ kind: 'red',   wind: 46, act: 130, rec: 34, pat: 'prattempt', special: 'PR ATTEMPT', anim: 'pound', label: 'special' },
+  // THE WIFE'S YOGA INSTRUCTOR
+  chakra:   { kind: 'white', wind: 20, act: 40, rec: 20, pat: 'chakra', anim: 'om', label: 'chakra spiral' },
+  sunsalute:{ kind: 'red',   wind: 18, act: 60, rec: 20, pat: 'sunsalute', anim: 'om', label: 'sun salutation - stay off the light' },
+  innerpeace:{ kind: 'red',  wind: 46, act: 170, rec: 34, pat: 'innerpeace', special: 'INNER PEACE', anim: 'om', label: 'special' }
+});
+// they borrow the pose of an old move (anim) and nothing breaks if a limb is missing
+Object.keys(EMOVES).forEach(k => { const m = EMOVES[k]; if (m.pat && m.anim && !NEEDS[k]) NEEDS[k] = []; });
+const BOSS_KIT = {
+  flower:  { near: [['shaker']], far: [['kbowl'], ['shaker'], ['kbowl', 'shaker']], special: 'grind' },
+  manager: { near: [['paper']], far: [['paper'], ['deepfry'], ['paper', 'deepfry']], special: 'review' },
+  pete:    { near: [['clapwave']], far: [['platetoss'], ['clapwave'], ['platetoss', 'clapwave']], special: 'prattempt' },
+  yoga:    { near: [['chakra']], far: [['chakra'], ['sunsalute'], ['chakra', 'sunsalute']], special: 'innerpeace' }
+};
+Object.entries(BOSS_KIT).forEach(([k, K]) => {
+  const T = TYPES[k]; if (!T) return;
+  T.near = T.near.concat(K.near); T.far = T.far.concat(K.far); T.special = K.special;
+  if (T.phases && T.phases.rage) { T.phases.rage.near = T.phases.rage.near.concat(K.near); T.phases.rage.far = T.phases.rage.far.concat(K.far, K.far); }
+});
+// the special comes at 70% and 35% health, then every ~22 s once they're desperate
+function bossSpecialDue(e) {
+  const sp = e.t.special; if (!sp || !e.t.boss || e.crowd || SPECIAL) return null;
+  const k = e.hp / e.maxhp;
+  e.spN = e.spN || 0;
+  if ((e.spN === 0 && k < 0.7) || (e.spN === 1 && k < 0.35) || (e.spN >= 2 && classTime - (e.spAt || 0) > 1320)) { e.spN++; e.spAt = classTime; return [sp]; }
+  return null;
+}
+
+/* ---- the hazards ---- */
+const LANES = () => [DEPTH_TOP + 10, (DEPTH_TOP + FLOOR_BOT) / 2, FLOOR_BOT - 10];
+function laneNear(y) { return LANES().reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a); }
+function bShot(o) { bhz.push(Object.assign({ t: 0, type: 'shot', z: 30, vz: 0, g: 0, r: 9, life: 260, dmg: 10, hit: 'white', ground: false }, o)); }
+function bLob(x0, y0, x1, y1, kind, dmg, T, onLand) { bhz.push({ type: 'lob', t: 0, T, x0, y0, x1, y1, x: x0, y: y0, z: 30, kind, dmg, r: 18, onLand }); }
+function bDrop(x, y, kind, dmg, delay) { bhz.push({ type: 'drop', t: 0, T: delay || 50, x, y, z: 260, kind, dmg, r: 16 }); }
+function bLane(y, dir, warn, kind, dmg, opt) { bhz.push(Object.assign({ type: 'lane', t: 0, warn, y, dir, kind, dmg, x0: WALL_L, x1: WALL_R, fire: 22, jump: false }, opt || {})); }
+function bWave(x, y, col, dmg, speed) { bhz.push({ type: 'wave', t: 0, x, y, r: 6, sp: speed || 3, col, dmg, max: 260, hitDone: false }); }
+function bPillar(x, y, warn, dmg, col) { bhz.push({ type: 'pillar', t: 0, x, y, warn, dmg, col: col || '#fff59d', w: 14, burst: 14 }); }
+const pHit = (h, name, dmg, kind, kd) => {
+  const r = hitPlayer({ x: h.x + (player.x >= h.x ? -0.5 : 0.5), y: h.y, baseZ: 0, t: {} }, { name, kind: kind || 'red', dmg, label: name, knockdown: !!kd, hitsAir: true });
+  return r;
+};
+function stepBossHZ() {
+  // the timelines
+  for (const P of bpats) {
+    P.t++;
+    if (P.e.dead && !P.keep) { P.done = true; continue; }
+    if (P.e && !P.e.dead) { P.e.poise = Math.max(P.e.poise || 0, P.e.maxpoise || 0); }   // nothing staggers a boss mid-pattern
+    PATS[P.name](P, P.t, P.e);
+    if (P.t >= P.dur) P.done = true;
+  }
+  bpats = bpats.filter(P => !P.done);
+  if (SPECIAL && ++SPECIAL.t > SPECIAL.dur) SPECIAL = null;
+  const p = player, pa = p.airY || 0;
+  for (const h of bhz) {
+    h.t++;
+    if (h.type === 'shot') {
+      h.x += h.vx; h.y += h.vy;
+      if (h.wave) h.y += Math.sin(h.t * h.wave[1]) * h.wave[0];
+      if (h.home && h.t < h.home) { const a = Math.atan2((p.y - h.y) * 2, p.x - h.x), sp = Math.hypot(h.vx, h.vy); h.vx += (Math.cos(a) * sp - h.vx) * 0.04; h.vy += (Math.sin(a) * sp * 0.5 - h.vy) * 0.04; }
+      if (h.ground) {                                               // rolling: off the walls once, sweeps the furniture
+        if ((h.x < WALL_L + 4 && h.vx < 0) || (h.x > WALL_R - 4 && h.vx > 0)) { if (h.bounce > 0) { h.bounce--; h.vx = -h.vx * 0.8; A.heavy(0.3); dust(h.x, h.y, 4, 0); } else h.dead = true; }
+        if (h.t % 6 === 0) parts.push({ x: h.x, y: h.y, vx: -h.vx * 0.1, vy: -0.3, g: 0.05, life: 10, col: 'rgba(200,190,170,.7)', s: 1 });
+        props.forEach(o => { if (!o.gone && o.heavy < 9 && Math.abs(o.x - h.x) < o.w + 6 && Math.abs(o.y - h.y) < o.d + 6) { punt(o, sgn(h.vx) * 4, 0, 2); damageProp(o, 5); } });
+      }
+      if (h.y < DEPTH_TOP - 6 || h.y > FLOOR_BOT + 8) h.vy = -h.vy;
+      if (h.x < WALL_L - 30 || h.x > WALL_R + 30 || h.t > h.life) h.dead = true;
+      const zOK = h.ground ? pa < 12 : Math.abs((pa + 28) - h.z) < 26;
+      if (!h.dead && !p.dead && Math.abs(p.x - h.x) < h.r + 4 && Math.abs(p.y - h.y) < 9 && zOK) {
+        const r = pHit(h, h.label || h.kind, h.dmg, h.hit, h.kd);
+        if (r !== 'ignore') { h.dead = !h.ground || r === 'parry'; burst(h.x, h.y - h.z, 8, h.col || '#fff'); if (r === 'parry' && h.ground) h.vx = -h.vx; }
+      }
+    } else if (h.type === 'lob') {
+      const k = h.t / h.T; h.x = h.x0 + (h.x1 - h.x0) * k; h.y = h.y0 + (h.y1 - h.y0) * k; h.z = 30 + Math.sin(k * Math.PI) * 90 - k * 30;
+      if (h.t >= h.T) {
+        h.dead = true; A.heavy(0.4); ring(h.x1, h.y1, '#ffb74d', 5, h.r + 4);
+        if (!p.dead && Math.hypot(p.x - h.x1, (p.y - h.y1) * 2.2) < h.r && pa < 16) pHit({ x: h.x1, y: h.y1 }, h.kind, h.dmg, 'red');
+        if (h.onLand) h.onLand(h.x1, h.y1);
+      }
+    } else if (h.type === 'drop') {
+      h.z = Math.max(0, 260 * (1 - h.t / h.T) * (1 - h.t / h.T));
+      if (h.t >= h.T) {
+        h.dead = true; shake = Math.max(shake, 4); A.heavy(0.5); dust(h.x, h.y, 6, 0); ring(h.x, h.y, '#ffffff', 4, h.r + 4);
+        fxChunks(h.x, h.y, 6, h.kind === 'plate' || h.kind === 'dumbbell' ? 'metal' : 'plastic', 0, 0.6);
+        if (!p.dead && Math.hypot(p.x - h.x, (p.y - h.y) * 2.2) < h.r && pa < 20) pHit(h, h.kind, h.dmg, 'red', true);
+        enemies.forEach(e => { if (!e.dead && !e.crowd && !e.t.boss && Math.hypot(e.x - h.x, (e.y - h.y) * 2.2) < h.r) { e.hp -= 8; e.flash = 6; if (e.hp <= 0) killEnemy(e); } });   // it lands on whoever is there
+      }
+    } else if (h.type === 'lane') {
+      if (h.t === h.warn) { A.noise(0.3, 0.6, h.kind === 'laser' ? 4000 : 900, 0, 1); if (h.kind === 'laser') A.tone(1600, 1200, 0.3, 'sawtooth', 0.06); }
+      if (h.t > h.warn && h.t <= h.warn + h.fire) {
+        if (h.t % 3 === 0) parts.push({ x: rnd(h.x0, h.x1), y: h.y + rnd(-3, 3), vx: h.dir * rnd(2, 4), vy: rnd(-0.5, 0), g: 0, life: 10, col: h.col || '#ff5252', s: 1 });
+        if (!h.hitDone && !p.dead && Math.abs(p.y - h.y) < 9 && p.x > h.x0 && p.x < h.x1 && !(h.jump && pa > 14)) { h.hitDone = true; pHit(h, h.label || 'laser', h.dmg, 'red', h.kd); }
+      }
+      if (h.t > h.warn + h.fire) h.dead = true;
+    } else if (h.type === 'wave') {
+      h.r += h.sp; const d = Math.hypot(p.x - h.x, (p.y - h.y) * 2.2);
+      if (!h.hitDone && !p.dead && Math.abs(d - h.r) < 7 && pa < 8) { h.hitDone = true; pHit(h, 'shockwave', h.dmg, 'red', true); }
+      if (h.r > h.max) h.dead = true;
+    } else if (h.type === 'pillar') {
+      if (h.t === h.warn) { A.noise(0.25, 0.5, 3000, 0, 1); flashScreen = Math.max(flashScreen, 1); for (let i = 0; i < 10; i++) parts.push({ x: h.x + rnd(-h.w / 2, h.w / 2), y: h.y, vx: 0, vy: rnd(-3, -1), g: 0, life: rnd(12, 20), col: h.col, s: 1.5 }); }
+      if (h.t >= h.warn && h.t < h.warn + h.burst && !h.hitDone && !p.dead && Math.abs(p.x - h.x) < h.w / 2 + 4 && Math.abs(p.y - h.y) < 14) { h.hitDone = true; pHit(h, 'light', h.dmg, 'red', true); }
+      if (h.t >= h.warn + h.burst) h.dead = true;
+    }
+  }
+  bhz = bhz.filter(h => !h.dead);
+}
+function runPat(e, name) {
+  const D = { kbowl: 60, shaker: 50, grind: 130, paper: 30, deepfry: 50, review: 170, platetoss: 40, clapwave: 20, prattempt: 150, chakra: 80, sunsalute: 120, innerpeace: 190 }[name] || 60;
+  bpats.push({ e, name, t: 0, dur: D, keep: true });
+}
+function startSpecial(e, mv) {
+  SPECIAL = { e, t: 0, dur: mv.wind + 70, name: mv.special, col: BCOL[e.t.spr] || '#ff4fa3' };
+  A.round(); A.tone(80, 160, 0.8, 'sawtooth', 0.12); haptic([[60, 40, 60], 0.8]); PCAM.kick = Math.min(0.08, PCAM.kick + 0.06);
+  say(e.x, e.y - 90, mv.special + '!', SPECIAL.col, true); logEv('special');
+}
+
+/* ---- each boss's timelines (P.t counts frames from the moment the move lands) ---- */
+const PATS = {
+  // THE 6AM REGULAR: kettlebells bowled down three lanes, one after another; the one you're in comes last
+  kbowl(P, t, e) {
+    if (t === 1) { const L = LANES(), me = laneNear(player.y); P.order = L.filter(y => y !== me).concat([me]); P.from = e.x < LW / 2 ? WALL_L + 6 : WALL_R - 6; }
+    [0, 14, 28].forEach((at, i) => {
+      if (t === 1 + at) bLane(P.order[i], P.from < LW / 2 ? 1 : -1, 24, 'kettle', 0, { fire: 0, col: '#ffb74d' });
+      if (t === 25 + at) { bShot({ x: P.from, y: P.order[i], vx: (P.from < LW / 2 ? 1 : -1) * 4.2, vy: 0, z: 4, ground: true, kind: 'kettle', dmg: 14, hit: 'red', r: 8, bounce: 0, kd: true, col: '#90a4ae', label: 'kettlebell' }); A.heavy(0.3); }
+    });
+  },
+  // three shakers lobbed at you and round you; protein everywhere (sticky)
+  shaker(P, t, e) {
+    if (t === 1) { const p = player; [[0, 0], [-34, 8], [34, -8]].forEach(([dx, dy], i) => bLob(e.x, e.y, clamp(p.x + dx, WALL_L + 10, WALL_R - 10), clamp(p.y + dy, DEPTH_TOP + 4, FLOOR_BOT - 4), 'shaker', 10, 46 + i * 6, (x, y) => { addPuddle(x, y, 22, 6, 'soda'); splashAt(x, y, ['#f8bbd0', '#ffffff', '#ff80ab'], 10); })); A.tone(600, 900, 0.2, 'triangle', 0.06); }
+  },
+  // SPECIAL: the alarm goes; three shockwaves from her stomp and dumbbells raining round you
+  grind(P, t, e) {
+    if (t === 1 || t === 36 || t === 72) { bWave(e.x, e.y, '#ff4fa3', 14, 3.2); shake = Math.max(shake, 8); quake(e.x, 1); A.heavy(0.7); dust(e.x, e.y, 10, 0); e.sqT = 7; }
+    if (t % 12 === 6 && t < 110) { const p = player; bDrop(clamp(p.x + rnd(-50, 50), WALL_L + 10, WALL_R - 10), clamp(p.y + rnd(-20, 20), DEPTH_TOP + 4, FLOOR_BOT - 4), 'dumbbell', 12, 44); }
+    if (t % 30 === 1) A.tone(1800, 1800, 0.15, 'square', 0.07);        // the alarm clock
+  },
+  // THE MANAGER: a fan of paperwork, fluttering
+  paper(P, t, e) {
+    if (t === 1) { const a0 = Math.atan2((player.y - e.y) * 0.5, player.x - e.x); for (let i = -2; i <= 2; i++) { const a = a0 + i * 0.22; bShot({ x: e.x + e.face * 10, y: e.y, vx: Math.cos(a) * 2.2, vy: Math.sin(a) * 1.2, z: 34, wave: [0.5, 0.18], kind: 'paper', dmg: 7, col: '#ffffff', label: 'paperwork' }); } A.tone(2000, 1400, 0.1, 'triangle', 0.05); }
+  },
+  // grease buckets: the floor where they land catches fire
+  deepfry(P, t, e) {
+    if (t === 1 || t === 10 || t === 19) { const p = player, i = (t - 1) / 9; bLob(e.x, e.y, clamp(p.x + (i - 1) * 30 + rnd(-6, 6), WALL_L + 10, WALL_R - 10), clamp(p.y + rnd(-10, 10), DEPTH_TOP + 4, FLOOR_BOT - 4), 'bucket', 9, 40, (x, y) => { const q = addPuddle(x, y, 20, 6, 'oil'); ignite(q); q.fireT = 220; }); }
+  },
+  // SPECIAL: the slideshow. Lasers sweep two of the three lanes, three times, then the coffee goes everywhere
+  review(P, t, e) {
+    if ([1, 40, 79].includes(t)) { const L = LANES(), safe = L[(Math.random() * 3) | 0]; L.forEach(y => { if (y !== safe) bLane(y, e.face, 30, 'laser', 15, { col: '#ff1744', label: 'laser pointer' }); }); }
+    if (t === 125) { for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; bShot({ x: e.x, y: e.y, vx: Math.cos(a) * 2.4, vy: Math.sin(a) * 1.2, z: 30, kind: 'cup', dmg: 8, col: '#6d4c41', label: 'hot coffee' }); } A.tele(); }
+  },
+  // LEGDAY PETE: two plates rolled at you; they come back off the wall
+  platetoss(P, t, e) {
+    if (t === 1 || t === 14) { const p = player, dy = (p.y - e.y) / 60; bShot({ x: e.x + e.face * 12, y: e.y, vx: e.face * 3.6, vy: dy, z: 6, ground: true, kind: 'plate', dmg: 15, hit: 'red', r: 9, bounce: 1, kd: true, col: '#424242', label: 'weight plate' }); A.heavy(0.35); }
+  },
+  // a clap you can see: the wave runs both ways down his lane
+  clapwave(P, t, e) {
+    if (t === 1) { const y = e.y; [-1, 1].forEach(d => bShot({ x: e.x + d * 12, y, vx: d * 3.8, vy: 0, z: 16, ground: true, kind: 'sonic', dmg: 13, hit: 'red', r: 10, bounce: 0, col: '#ffd23f', label: 'thunder clap' })); flashScreen = Math.max(flashScreen, 2); A.tone(90, 60, 0.4, 'sawtooth', 0.14); shake = Math.max(shake, 6); }
+  },
+  // SPECIAL: the PR. Three slams that shake the street, and plates raining off the bar
+  prattempt(P, t, e) {
+    if (t === 1 || t === 44 || t === 88) { bWave(e.x, e.y, '#ff5252', 16, 3.6); shake = Math.max(shake, 10); quake(e.x, 2); A.heavy(0.9); dust(e.x, e.y, 14, 0); e.sqT = 8; hitStop = Math.max(hitStop, 4); }
+    if (t % 10 === 5 && t < 120) { const p = player; bDrop(clamp(p.x + rnd(-60, 60), WALL_L + 10, WALL_R - 10), clamp(p.y + rnd(-22, 22), DEPTH_TOP + 4, FLOOR_BOT - 4), 'plate', 13, 42); }
+  },
+  // THE YOGA INSTRUCTOR: eight chakras gather round him, then spiral out
+  chakra(P, t, e) {
+    if (t === 1) { P.orbs = []; A.tone(300, 600, 0.6, 'sine', 0.08); }
+    if (t <= 30) { if (t % 4 === 1 && P.orbs.length < 8) P.orbs.push(P.orbs.length); }
+    if (t === 31) { const spin = e.face; P.orbs.forEach(i => { const a = i / 8 * Math.PI * 2 + t * 0.1; bShot({ x: e.x + Math.cos(a) * 20, y: e.y + Math.sin(a) * 8, vx: Math.cos(a + spin * 0.5) * 2.2, vy: Math.sin(a + spin * 0.5) * 1.1, z: 30, kind: 'chakra', ci: i, dmg: 9, col: CHAKRA[i % 7], label: 'chakra' }); }); P.orbs = []; A.tone(900, 300, 0.3, 'sine', 0.1); }
+  },
+  // light columns marching across the room from his side; the gaps are the way through
+  sunsalute(P, t, e) {
+    if (t === 1) { P.dir = e.x < LW / 2 ? 1 : -1; P.x = P.dir > 0 ? WALL_L + 30 : WALL_R - 30; }
+    if (t % 10 === 1 && t < 90) { LANES().forEach((y, i) => { if ((((t / 10) | 0) + i) % 3 !== 0) bPillar(P.x, y, 26, 13, '#fff59d'); }); P.x += P.dir * 50; }
+  },
+  // SPECIAL: he floats; om rings, two chakra spirals and lotus circles under you
+  innerpeace(P, t, e) {
+    e.airY = Math.min(22, (e.airY || 0) + 1);
+    if ([1, 50, 100].includes(t)) { bWave(e.x, e.y, '#ce93d8', 13, 3); A.tone(200, 180, 0.8, 'sine', 0.12); }
+    if (t === 30 || t === 120) PATS.chakra(P, 1, e), P.ch = t;
+    if (P.ch && t === P.ch + 30) PATS.chakra(P, 31, e);
+    if (t < P.ch + 30 && P.orbs && t % 4 === 1 && P.orbs.length < 8) P.orbs.push(P.orbs.length);
+    if (t === 80) { const zm = { move: { zones: 3 }, phase: 3, x: e.x, y: e.y }; lotusBloom(Object.assign(Object.create(e), zm)); }
+    if (t >= 182) e.airY = Math.max(0, e.airY - 3);
+  }
+};
+const CHAKRA = ['#e53935', '#ff9800', '#ffd23f', '#43a047', '#1e88e5', '#3949ab', '#8e24aa'];
+
+/* ---- drawing: warnings on the floor (under everyone), the things themselves (over) ---- */
+function drawBossFloor() {
+  for (const h of bhz) {
+    if (h.type === 'lane') {
+      const warnK = Math.min(1, h.t / h.warn), live = h.t > h.warn, blink = !live && h.warn - h.t < 10 && (h.t >> 1) % 2;
+      ctx.globalAlpha = live ? 0.55 : 0.12 + 0.18 * warnK; ctx.fillStyle = live ? (h.col || '#ff1744') : blink ? '#ffffff' : (h.col || '#ff5252');
+      ctx.fillRect(h.x0, Math.round(h.y - 7), h.x1 - h.x0, 14);
+      if (!live) { ctx.globalAlpha = 0.5; ctx.fillStyle = h.col || '#ff5252'; for (let x = h.x0 + ((classTime * 2 * h.dir) % 24 + 24) % 24; x < h.x1; x += 24) { ctx.beginPath(); ctx.moveTo(x, h.y - 4); ctx.lineTo(x + h.dir * 5, h.y); ctx.lineTo(x, h.y + 4); ctx.fill(); } }
+      ctx.globalAlpha = 1;
+    } else if (h.type === 'lob' || h.type === 'drop') {
+      const tx = h.type === 'lob' ? h.x1 : h.x, ty = h.type === 'lob' ? h.y1 : h.y, k = h.t / h.T, r = h.r;
+      ctx.strokeStyle = (h.T - h.t < 12 && (h.t >> 1) % 2) ? '#ffffff' : '#ff5252'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(tx, ty, r, r * 0.45, 0, 0, 7); ctx.stroke();
+      ctx.globalAlpha = 0.15 + 0.35 * k; ctx.fillStyle = '#ff1744'; ctx.beginPath(); ctx.ellipse(tx, ty, r * k, r * 0.45 * k, 0, 0, 7); ctx.fill();
+      ctx.globalAlpha = 0.35 * k + 0.1; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(tx, ty, 6 + 6 * k, 2 + 2 * k, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    } else if (h.type === 'wave') {
+      ctx.strokeStyle = h.col; ctx.globalAlpha = 0.9 * (1 - h.r / h.max); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * 0.45, 0, 0, 7); ctx.stroke();
+      ctx.lineWidth = 1; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r - 3, (h.r - 3) * 0.45, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+    } else if (h.type === 'pillar' && h.t < h.warn) {
+      const k = h.t / h.warn, blink = h.warn - h.t < 8 && (h.t >> 1) % 2;
+      ctx.globalAlpha = 0.25 + 0.4 * k; ctx.fillStyle = blink ? '#ffffff' : h.col; ctx.beginPath(); ctx.ellipse(h.x, h.y, h.w / 2 + 2, 5, 0, 0, 7); ctx.fill();
+      ctx.globalAlpha = 0.12 * k; ctx.fillRect(h.x - 1, h.y - 120, 2, 120); ctx.globalAlpha = 1;
+    } else if (h.type === 'shot') {
+      ctx.globalAlpha = 0.3; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r * 0.8, 2.5, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    }
+  }
+}
+function drawBossHZ() {
+  const lit = [];
+  for (const h of bhz) {
+    const X = Math.round(h.x), Y = Math.round(h.y - (h.z || 0));
+    if (h.type === 'shot' || h.type === 'lob' || h.type === 'drop') {
+      const sp = h.t * (h.ground ? Math.abs(h.vx || 0) * 0.12 : 0.3), K = h.kind;
+      if (K === 'kettle') { FR('#263238', X - 5, Y - 9, 10, 9); FR('#455a64', X - 4, Y - 8, 3, 3); const hx = Math.round(Math.cos(sp) * 3); FR('#263238', X - 3 + hx, Y - 13, 6, 2); FR('#263238', X - 3 + hx, Y - 12, 1, 3); FR('#263238', X + 2 + hx, Y - 12, 1, 3); }
+      else if (K === 'plate') { ctx.fillStyle = '#212121'; ctx.beginPath(); ctx.ellipse(X, Y - 9, 9, 9, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#616161'; ctx.beginPath(); ctx.ellipse(X, Y - 9, 3, 3, 0, 0, 7); ctx.fill(); FR('#9e9e9e', X + Math.round(Math.cos(sp) * 6) - 1, Y - 9 + Math.round(Math.sin(sp) * 6) - 1, 2, 2); }
+      else if (K === 'sonic') { const d = sgn(h.vx); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { ctx.globalAlpha = 1 - i * 0.3; ctx.beginPath(); ctx.ellipse(X - d * i * 5, Y - 14, 4 + i, 14 - i * 2, 0, d > 0 ? -1.3 : Math.PI - 1.3, d > 0 ? 1.3 : Math.PI + 1.3); ctx.stroke(); } ctx.globalAlpha = 1; lit.push([X, Y - 14, 20, [255, 210, 63]]); }
+      else if (K === 'shaker') { const r = Math.round(sp * 2) % 4; FR('#ff80ab', X - 3, Y - 8, 6, 8); FR('#ffffff', X - 3, Y - 10, 6, 2); FR('#212121', X - 2, Y - 12, 4, 2); if (r === 1) FR('#ffffff', X - 1, Y - 6, 2, 3); }
+      else if (K === 'dumbbell') { FR('#263238', X - 8, Y - 6, 4, 6); FR('#263238', X + 4, Y - 6, 4, 6); FR('#90a4ae', X - 4, Y - 4, 8, 2); }
+      else if (K === 'paper') { const f = Math.round(Math.sin(h.t * 0.4) * 2); FR('#ffffff', X - 3, Y - 3 + f, 7, 5 - Math.abs(f)); FR('#90a4ae', X - 2, Y - 2 + f, 5, 1); }
+      else if (K === 'bucket') { FR('#9e9e9e', X - 4, Y - 7, 8, 7); FR('#ffb300', X - 3, Y - 8, 6, 2); FR('#616161', X - 4, Y - 1, 8, 1); }
+      else if (K === 'cup') { FR('#ffffff', X - 2, Y - 5, 5, 5); FR('#6d4c41', X - 2, Y - 6, 5, 1); FR('#e53935', X - 2, Y - 3, 5, 1); }
+      else if (K === 'chakra') { ctx.fillStyle = h.col; ctx.beginPath(); ctx.arc(X, Y, 4, 0, 7); ctx.fill(); FR('#ffffff', X - 1, Y - 2, 2, 2); lit.push([X, Y, 12, hexRGB(h.col)]); }
+      else { ctx.fillStyle = h.col || '#fff'; ctx.beginPath(); ctx.arc(X, Y, 4, 0, 7); ctx.fill(); }
+    } else if (h.type === 'lane' && h.t > h.warn && h.kind === 'laser') {
+      const k = 1 - (h.t - h.warn) / h.fire;
+      ctx.globalAlpha = k; FR('#ff1744', h.x0, Math.round(h.y - 26), h.x1 - h.x0, 3); FR('#ffffff', h.x0, Math.round(h.y - 25), h.x1 - h.x0, 1); ctx.globalAlpha = 1;
+      lit.push([LW / 2, h.y - 25, 60, [255, 23, 68], 'wide', h]);
+    } else if (h.type === 'pillar' && h.t >= h.warn) {
+      const k = 1 - (h.t - h.warn) / h.burst, w = Math.round(h.w * (0.6 + 0.4 * k));
+      ctx.globalAlpha = 0.85 * k; FR(h.col, h.x - w / 2, h.y - 150, w, 150); FR('#ffffff', h.x - w / 4, h.y - 150, Math.max(1, w / 2), 150); ctx.globalAlpha = 1;
+      lit.push([h.x, h.y - 30, 30, [255, 245, 157]]);
+    }
+  }
+  if (lit.length && !(ARTX & 64)) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = false;
+    for (const [x, y, R, c, wide, h] of lit) { ctx.globalAlpha = 0.35; if (wide) ctx.drawImage(glowOf(c), h.x0, y - 10, h.x1 - h.x0, 20); else ctx.drawImage(glowOf(c), x - R, y - R, R * 2, R * 2); }
+    ctx.restore();
+  }
+}
+// the SPECIAL's entrance: the room dims round the boss, a name plate slides in
+function drawSpecial() {
+  if (!SPECIAL) return;
+  const S = SPECIAL, e = S.e, t = S.t, inK = Math.min(1, t / 16), outK = Math.min(1, (S.dur - t) / 20), k = Math.min(inK, outK);
+  const [sx, sy] = camPt(e.x, e.y - 40);
+  ctx.save();
+  ctx.globalAlpha = 0.5 * k; ctx.fillStyle = '#05020c';
+  ctx.beginPath(); ctx.rect(0, 0, LW, LH); ctx.ellipse(sx, sy, 70, 60, 0, 0, 7, true); ctx.fill('evenodd');
+  ctx.globalAlpha = 1;
+  const slide = Math.min(1, t / 14), y = LH - 70, x = -220 + slide * 230;
+  ctx.globalAlpha = k; FR('rgba(10,6,20,.9)', x, y, 230, 30); FR(S.col, x, y, 230, 2); FR(S.col, x, y + 28, 230, 2);
+  ctx.font = 'bold 7px monospace'; ctx.fillStyle = S.col; ctx.textAlign = 'left'; ctx.fillText('SPECIAL', x + 10, y + 11);
+  ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#ffffff'; ctx.fillText(S.name, x + 10, y + 24);
+  ctx.restore();
+}
+
 /* The training dummy: stands there and takes it, or swings slowly when the lesson needs it. */
 Object.assign(ELITES, {
   dummy: { base: 'shades', spr: 'shades_dummy', hue: 200, keep: ELITES.shadesX.keep, label: 'TRAINING DUMMY', role: 'dummy',
@@ -7948,6 +8286,7 @@ function startEMove(e, name) {
   }
   e.move = mv; e.moveName = name; e.lf = null;
   e.setState('tele', mv.wind);
+  if (mv.special) startSpecial(e, mv);
   if (mv.dmg && (e.x - player.x) * player.face < 0 && Math.abs(e.x - player.x) < 110 && Math.abs(e.y - player.y) < 34)
     A.tone(1500, 1500, 0.05, 'square', 0.06);                 // a tick: someone behind you is about to swing
   e.hitDone = false;
@@ -8371,6 +8710,7 @@ function updateEnemy(e) {
         if (e.move.shock) { shake = 7 * (0.7 + 0.3 * massOf(e)); ring(e.x, e.y, '#ff8a65', 6, e.move.reach); quake(e.x, 1); e.sqT = 7; dust(e.x, e.y, 6 + 3 * massOf(e), 0); hitStop = Math.max(hitStop, 2 + Math.round(massOf(e))); }
         if (e.move.flash) cameraFlash(e);
         if (e.move.zones) lotusBloom(e);
+        if (e.move.pat) runPat(e, e.move.pat);
         if (e.move.summon && enemies.filter(o => !o.dead && !o.crowd).length < 3) {
           spawnQ.push(e.move.summon); spawnDelay = Math.min(spawnDelay, 10);
           say(e.x, e.y - 60, pick(['STAFF MEETING!', 'ALL HANDS!', 'WHO IS ON BREAK?!', 'CLOCK IN!']), '#ffd23f', true); A.tone(880, 660, 0.2, 'square', 0.08);
@@ -8464,6 +8804,7 @@ function updateEnemy(e) {
         e.hasToken = true;
       }
       if (e.hasToken && e.cool <= 0) {
+        if (!e.queue.length) { const sp = bossSpecialDue(e); if (sp) e.queue = sp; }
         if (!e.queue.length) {
           if (dist > e.t.gap[1] && !e.crawl) {
             // far: sometimes commit to a ranged opener, otherwise keep closing
@@ -8662,7 +9003,7 @@ function update() {
   }
 
   if (!(witchT > 0) || classTime % 3 === 0) stepShots();
-  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepBossHZ(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
   if (treeReq) { treeReq = false; if (state === 'play' && progression() && !(dungeon && !dungeon.story)) openTree(); }
@@ -11074,7 +11415,7 @@ function drawZones() {
   });
 }
 function drawChunkShadows() {
-  drawZones();
+  drawZones(); drawBossFloor();
   chunks.forEach(c => {
     const k = c.delay > 0 ? 0.25 : clamp(1 - c.z / (c.y + 20), 0.25, 1);
     ctx.fillStyle = 'rgba(0,0,0,' + (0.18 + k * 0.3) + ')'; ctx.beginPath(); ctx.ellipse(c.x, c.y, (c.s * 1.6 + 5) * k, 3 * k + 1, 0, 0, 7); ctx.fill();
@@ -13593,7 +13934,11 @@ const CREDITS = [
   ['THE INSTRUCTOR', 3], ['SPIN FANATIC', 3], ['LIZARD IN LYCRA', 3], ['SQUAT QUEEN', 3], ['THE 6AM REGULAR', 3],
   ['DIRTY BULKER', 3], ['LEGDAY PETE', 3], ['JAMAL THE BULLY', 3], ['CREEPY CLARK', 3], ["THE WIFE'S YOGA INSTRUCTOR", 3], ['', 0],
   ['the wife', 2], ['drawn by Claude', 3], ['', 0],
-  ['code, sound and music', 2], ['Claude', 3], ['', 0],
+  ['code and sound', 2], ['Claude', 3], ['', 0],
+  ['music', 2], ['Happy Childrens Tunes - slimeyfox (Gameotoon)', 3], ['Electronic Arcade Game - atlasaudio', 3], ['Arcade Drift - kissan4', 3],
+  ['Synthwave Arcade Rush - kissan4', 3], ['Arcade Darkterror - slimeyfox', 3], ['Spaceship Arcade Shooter - Serhii Kliets', 3],
+  ['Gaming Stream Arcade Session - Alex Morgan', 3], ['Chiptune Hard Boss Mode - nickpanek', 3], ['via Pixabay', 3],
+  ['the rest of the tunes', 2], ['Claude', 3], ['', 0],
   ['fonts', 2], ['Tiny5 by the Tiny5 Project Authors', 3], ['Silkscreen by Jason Kottke', 3], ['Jersey 10 by Sarah Cadigan-Fried', 3], ['SIL Open Font License', 3], ['', 0],
   ['thank you for coming to class', 1], ['', 0],
   ['NEW GAME+ is open on the title screen', 2], ['', 0], ['THE END', 0]
@@ -14250,6 +14595,7 @@ function drawActorBody(a, isP) {
 }
 
 function render() {
+  stepMusic();
   if (state === 'levelup' && lvlCard && !paused && !menu) { drawLevelUp(); return; }   // the web covers the whole screen: don't paint the room under it
   ctx.save();
   if (shake > 0.4 && SET.shake) ctx.translate(rnd(-shake, shake), rnd(-shake, shake));
@@ -14356,7 +14702,7 @@ function render() {
 
   drawNeonWash();
   drawHints();                                     // what you could climb or cutter right now
-  drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawChamps(); drawSmears();
+  drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawChamps(); drawSmears(); drawBossHZ();
   if (state === 'scene' && scene) drawSceneWorld();
   shots.forEach(s => {
     if (s.kind === 'grease') {                     // a blob of fryer oil
@@ -14506,7 +14852,7 @@ function render() {
       const v = atmosLayer('hurtvig', g => { const gr = g.createRadialGradient(LW / 2, LH / 2, LH * 0.38, LW / 2, LH / 2, LW * 0.62); gr.addColorStop(0, 'rgba(255,0,0,0)'); gr.addColorStop(1, 'rgba(200,10,20,.9)'); g.fillStyle = gr; g.fillRect(0, 0, LW, LH); });
       ctx.globalAlpha = Math.min(0.55, hurtVig / 16 * 0.55); ctx.drawImage(v, 0, 0); ctx.globalAlpha = 1;
     }
-    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); if (dungeon) dgDrawHUD(); drawItemBar(); drawMomentsHUD(); }
+    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); drawSpecial(); if (dungeon) dgDrawHUD(); drawItemBar(); drawMomentsHUD(); }
     if (worldEv && !CLEAN_SHOT) drawWorldEvent();
     if (banner && !MOM.bossIn && state !== 'over' && state !== 'win' && state !== 'scene' && state !== 'intro' && state !== 'levelup' && !CLEAN_SHOT) drawBanner();
   }
@@ -15251,7 +15597,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612191344', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612192318', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -15687,6 +16033,9 @@ function boot() {
     champ: k => { const e = enemies.find(e => !e.dead && !e.crowd); if (e) makeChamp(e, k); return e && e.champ; }, dgTypes: () => dungeon && dungeon.rooms.map(r => r.type),
     phitStart: name => { const p = player; p.move = classMove(PMOVES[name]); p.hitSet = new Set(); p.hitLanded = false; p.lunge = null; p.chain = 0; p.setState('attack', p.move.wind + p.move.act + p.move.rec); return true; },
     setCam: v => { SET.cam = v; },
+    bossMove: name => { const e = enemies.find(z => !z.dead && !z.crowd && z.t.boss) || enemies.find(z => !z.dead && !z.crowd); if (!e) return null; e.face = sgn(player.x - e.x) || 1; startEMove(e, name); return e.t.spr; },
+    bossHZ: () => ({ hz: bhz.map(h => h.type + ':' + (h.kind || '')), pats: bpats.map(P => P.name), special: SPECIAL && SPECIAL.name }),
+    music: () => ({ cur: FM.cur, bad: Object.keys(FM.bad), synth: M.cur, els: Object.values(FM.els).map(E => ({ f: E.f, playing: !E.a.paused, vol: +E.a.volume.toFixed(2), t: +E.a.currentTime.toFixed(1), src: E.a.src.split('/').slice(-2).join('/') })) }),
     camState: () => ({ z: PCAM.z, zt: PCAM.zt, kick: PCAM.kick, kicked: PCAM.kick > 0, cam: CAM.z }),
     ottLearn: ids => { ids.forEach(i => learned.add(i)); }, ottInfo: () => ({ frozen: enemies.filter(e => e.frozenT > 0 && !e.dead).length, chilled: enemies.filter(e => e.chillT > 0 && !e.dead).length, burning: enemies.filter(e => e.burnT > 0 && !e.dead).length, sets: Object.keys(ITAG).filter(setOn), tags: tagSet(), abs: Object.keys(ABSURD).length }),
     qa: () => {
