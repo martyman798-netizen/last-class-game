@@ -2162,7 +2162,7 @@ const BODY_CAP = 26;
 function clearScene() {                       // a fresh room: no debris, no puddles, whole windows
   if (debrisCtx) debrisCtx.clearRect(0, 0, LW, LH);
   wrecks = [];
-  puddles = []; panes = null; wallCracks = []; geysers = []; ofx = []; blasts = []; bhz = []; bpats = []; SPECIAL = null;
+  puddles = []; panes = null; wallCracks = []; geysers = []; ofx = []; blasts = []; bhz = []; bpats = []; SPECIAL = null; ART.slow = 0; ART.show = null;
 }
 function dot(x, y, w, h, col) { debrisCtx.fillStyle = col; debrisCtx.fillRect(Math.round(x), Math.round(y), w, h); }
 function debrisGlass(x, y, n) { for (let i = 0; i < n; i++) dot(x + rnd(-22, 22), y + rnd(-6, 8), pick([1, 2]), 1, pick(['#cfe8ff', '#ffffff', '#8fb8d8'])); }
@@ -4831,6 +4831,140 @@ const ELITES = {
                        rage: { near: [['belly', 'hammer'], ['hammer', 'hammer'], ['belly', 'belly']],
                                far: [['flop', 'flop'], ['burger', 'flop'], ['burger', 'burger']] } } }
 };
+/* ---------- COMBO ARTS: named combos you unlock on the skill tree ----------
+   Each fighting style has three. Every hit before the last one has to LAND, then the last press turns into the art:
+   a bigger move, a beat of slow motion, a zoom and its name on screen. They unlock with the style's tree nodes
+   (1st, 2nd and 4th: box1/box2/box3, kick1/kick2/kick3, mix1/mix2/mix3). p.seq = the landed hits so far ('L'/'H'),
+   p.seqPend = the swing that hasn't landed yet (it starts the string over if it misses), p.seqT = time left to go on.
+   ART.slow = half-speed frames (update() skips every other one, inputs wait), ART.show = the callout. */
+const ARTS = {
+  box:  [ { id: 'onetwo',  n: 'ONE-TWO UPPERCUT', seq: 'LLH',  step: 'upper', dmgK: 1.5, launch: true, slow: 20 },
+          { id: 'liver',   n: 'LIVER SHOT',       seq: 'LLLH', step: 'body',  dmgK: 2.4, knockdown: true, guardBreak: true, push: 4, slow: 44, last: true },
+          { id: 'skyhook', n: 'SKY HOOK',         seq: 'LLHH', step: 'hook',  dmgK: 2.6, juggle: true, knockdown: true, push: 12, slow: 52, last: true } ],
+  kick: [ { id: 'crescent', n: 'CRESCENT LIFT',   seq: 'LLH',  step: 'round', dmgK: 1.4, launch: true, slow: 20 },
+          { id: 'spartan',  n: 'SPARTAN TEEP',    seq: 'LLLH', step: 'teep',  dmgK: 2.6, knockdown: true, guardBreak: true, push: 15, slow: 44, last: true },
+          { id: 'tornado',  n: 'TORNADO KICK',    seq: 'LLHH', step: 'spin',  dmgK: 2.2, juggle: true, knockdown: true, wide: true, push: 14, slow: 52, last: true } ],
+  mix:  [ { id: 'kneelift', n: 'KNEE LIFT',       seq: 'LLH',  step: 'knee',  dmgK: 1.6, launch: true, slow: 20 },
+          { id: 'spelbow',  n: 'SPINNING ELBOW',  seq: 'LLLH', step: 'elbow', dmgK: 2.6, knockdown: true, guardBreak: true, push: 6, slow: 44, last: true },
+          { id: 'superman2', n: 'SUPERMAN SMASH', seq: 'LLHH', step: 'superman', dmgK: 2.3, juggle: true, knockdown: true, push: 13, slow: 52, last: true } ]
+};
+const ART_NODE = [0, 1, 3];                                   // which of the style's four tree nodes unlocks each
+const ART = { slow: 0, slowMax: 0, show: null, done: {}, known: null, force: false, drawT: 0 };
+const artWords = s => s.split('').map(c => c === 'L' ? 'LIGHT' : 'HEAVY').join('  ');
+function artsOn() {
+  const st = styleOf();
+  if (!st || (cardsOff && !ART.force)) return [];            // test mode: off unless a test asks (old tests expect plain moves)
+  return ARTS[st].filter((a, i) => has(STYLES[st].nodes[ART_NODE[i]]));
+}
+function artOfNode(skill) {                                  // the skill tree card: which art this node gives
+  const st = STYLE_OF[skill]; if (!st) return null;
+  const i = ART_NODE.indexOf(STYLES[st].nodes.indexOf(skill));
+  return i < 0 ? null : ARTS[st][i];
+}
+function artMove(a) {
+  const S = STEP[a.step];
+  const m = Object.assign({}, PMOVES[S.base], S, { name: S.base, step: a.step, knockdown: false, launch: false });
+  delete m.end;
+  m.dmg = Math.round(m.dmg * a.dmgK); m.poise = Math.round((m.poise || 2) * 2.5); m.wind += 2;   // a beat more wind-up: you see it coming
+  m.stam = Math.round(m.stam * 0.6); m.art = a;
+  ['launch', 'knockdown', 'guardBreak', 'juggle', 'wide'].forEach(k => { if (a[k]) m[k] = true; });
+  if (a.push) m.push = a.push;
+  return m;
+}
+function artCheck(p, kind, air, mv) {                        // from startChain: does this press finish an art?
+  if (p.seqPend) p.seq = '';                                  // the last swing missed: start over
+  p.seqPend = null;
+  if (air || p.weapon || mv.name === 'dash' || mv.name === 'counter') { p.seq = ''; return mv; }
+  const on = artsOn(); if (!on.length) return mv;
+  const tok = kind === 'heavy' ? 'H' : 'L', s = (p.seq || '') + tok;
+  p.seqPend = tok;
+  const a = on.slice().sort((x, y) => y.seq.length - x.seq.length).find(q => s.endsWith(q.seq));
+  if (a) { logEv('art:' + a.id); return artMove(a); }
+  // the hit right before an art's last press keeps them standing (the combo's usual ender would knock them away)
+  if (tok === 'L' && on.some(q => q.seq.length === s.length + 1 && q.seq.startsWith(s)) && (mv.knockdown || mv.launch))
+    return Object.assign({}, mv, { knockdown: false, launch: false, push: Math.min(mv.push, 2) });
+  return mv;
+}
+function artNext(p, kind) {                                   // would this press finish an art? (it beats a finisher)
+  if (p.seqPend || !p.seqT) return null;
+  const on = artsOn(), s = (p.seq || '') + (kind === 'heavy' ? 'H' : 'L');
+  return on.find(q => s.endsWith(q.seq)) || null;
+}
+function artHitLanded(p, e, mv) {                           // from the hit loop, once per swing
+  if (p.seqPend) { p.seq = ((p.seq || '') + p.seqPend).slice(-6); p.seqPend = null; p.seqT = 55; }
+  if (!mv.art) return;
+  const a = mv.art, col = STYLES[styleOf()] ? STYLES[styleOf()].col : '#ffd23f';
+  ART.show = { a, col, t: 0, x: e.x, y: e.y - (e.h || 60) * 0.6 };
+  ART.slow = ART.slowMax = a.slow;
+  ART.done[a.id] = (ART.done[a.id] || 0) + 1;
+  PCAM.kick = Math.max(PCAM.kick, a.slow > 30 ? 0.32 : 0.18);
+  hitStop = Math.max(hitStop, a.slow > 30 ? 8 : 5); shake = Math.max(shake, a.slow > 30 ? 7 : 4); flashScreen = Math.max(flashScreen, 2);
+  impact(e.x, e.y - 30, p.face, true);
+  ring(e.x, e.y - 24, col, 6, a.slow > 30 ? 70 : 44); ring(e.x, e.y - 24, '#fff', 4, a.slow > 30 ? 46 : 28);
+  for (let i = 0; i < (a.slow > 30 ? 26 : 14); i++) { const an = rnd(0, Math.PI * 2), v = rnd(2, 6);
+    parts.push({ x: e.x, y: e.y - 30, vx: Math.cos(an) * v, vy: Math.sin(an) * v - 1, g: 0.15, life: rnd(14, 26) | 0, col: i % 3 ? col : '#fff', s: 2 }); }
+  A.tone(a.slow > 30 ? 110 : 220, a.slow > 30 ? 990 : 660, a.slow > 30 ? 0.4 : 0.22, 'sawtooth', 0.13);
+  haptic(a.slow > 30 ? [20, 30, 70] : [25]);
+  M.muffle(true);
+  if (a.last) p.seq = '';
+}
+function stepArts() {                                        // every running frame
+  const p = player; if (!p) return;
+  if (p.seqT > 0 && --p.seqT === 0) { p.seq = ''; p.seqPend = null; }
+  if (p.st === 'hurt' || p.st === 'down' || p.dead) { p.seq = ''; p.seqPend = null; }
+  if (progression() && state === 'play' && classTime % 20 === 0) {   // a new art from the tree: say so once
+    const ids = artsOn().map(a => a.id);
+    if (!ART.known) ART.known = new Set(ids);
+    else ids.forEach(id => { if (ART.known.has(id)) return; ART.known.add(id);
+      const a = artsOn().find(q => q.id === id);
+      banner = { a: 'NEW COMBO: ' + a.n, b: artWords(a.seq) + '  -  every hit has to land', t: 240 }; });
+  }
+}
+function artSlowFrame() {                                    // update(): true = skip this frame (half speed), inputs wait
+  if (ART.slow <= 0) return false;
+  ART.slow--;
+  if (ART.slow === 0 && !slowMo && !paused) M.muffle(false);
+  if (ART.slow % 2 === 1) { for (const k in buf) if (buf[k] > 0) buf[k]++; return true; }   // a skipped frame doesn't use up a buffered press
+  return false;
+}
+function drawArt() {                                         // the HUD layer
+  ART.drawT++;
+  const p = player;
+  if (ART.slow > 0 && ART.show) {                            // the edges glow in your style's colour while time crawls
+    const k = Math.min(1, ART.slow / 10) * 0.55, c = ART.show.col;
+    const g = ctx.createRadialGradient(LW / 2, LH / 2, LH * 0.35, LW / 2, LH / 2, LW * 0.62);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, c);
+    ctx.globalAlpha = k; ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1;
+  }
+  if (ART.show) {
+    const S = ART.show; S.t++;
+    if (S.t > 95) ART.show = null;
+    else {
+      const a = Math.min(1, (95 - S.t) / 14), sl = Math.min(1, S.t / 6);
+      ctx.globalAlpha = a * flickerOn(S.t); ctx.textAlign = 'center';
+      bigText(S.a.n, LW / 2 + (1 - sl) * 40, 50, S.a.slow > 30 ? 24 : 18, S.col, { grad: '#fff', glow: S.col });
+      ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(artWords(S.a.seq), LW / 2, 64);
+      ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    }
+  }
+  // learning aid: the first few times, show what to press next when you're one press from an art
+  if (p && !p.dead && p.seqT > 0 && state === 'play' && !ART.show) {
+    const s = p.seq || '';
+    const nx = artsOn().filter(q => (ART.done[q.id] || 0) < 3 && s.endsWith(q.seq.slice(0, -1)) && q.seq.length - 1 <= s.length)
+      .sort((x, y) => y.seq.length - x.seq.length)[0];
+    if (nx) {
+      const sx = (p.x - CAM.x) * CAM.z + LW / 2, sy = (p.y + 14 - CAM.y) * CAM.z + LH / 2;   // under your feet (over your head is the game's own prompts)
+      if (sx > 20 && sx < LW - 20 && sy < LH - 12) {
+        ctx.textAlign = 'center'; ctx.globalAlpha = (ART.drawT >> 3) % 2 ? 1 : 0.55;
+        ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#000'; ctx.fillText(nx.seq.slice(-1) === 'H' ? 'HEAVY!' : 'LIGHT!', sx + 1, sy + 1);
+        ctx.fillStyle = STYLES[styleOf()].col; ctx.fillText(nx.seq.slice(-1) === 'H' ? 'HEAVY!' : 'LIGHT!', sx, sy);
+        ctx.font = '6px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(nx.n, sx, sy + 8);
+        ctx.globalAlpha = 1; ctx.textAlign = 'left';
+      }
+    }
+  }
+}
+
 /* ---------- THE SOUNDTRACK: real tracks per floor (Pixabay, chosen by NutG's team) ----------
    The synth tunes still play on the title, the night before and anything outside the crawl. In the crawl each
    floor has its track, each floor boss its own, and the opening scene with the class has one. Files stream from
@@ -5275,7 +5409,7 @@ function camPt(x, y) { return [(x - CAM.x) * CAM.z + LW / 2, (y - CAM.y) * CAM.z
    resolution, so the art stays sharp), framing you and whoever is close enough to matter. When they spread
    further than the view holds it eases out (1.25, then the whole room) and only comes back in once things have
    stayed close for a second. Big hits punch it in a touch (PCAM.kick). */
-const CAM_IN = 1.5;
+const CAM_IN = 1.3;
 function stepPhoneCam() {
   const p = player, on = camClose() && p && !p.dead && (state === 'play' || state === 'dgdoor') && !MOM.bossIn && !CLEAN_SHOT;
   PCAM.kick *= 0.82; if (PCAM.kick < 0.002) PCAM.kick = 0;
@@ -5283,7 +5417,7 @@ function stepPhoneCam() {
   const near = on ? enemies.filter(e => !e.dead && !e.crowd && Math.abs(e.x - p.x) < 240 && e.x > WALL_L - 20 && e.x < WALL_R + 20) : [];
   let x0 = p.x - 46, x1 = p.x + 46;
   near.forEach(e => { x0 = Math.min(x0, e.x - 26); x1 = Math.max(x1, e.x + 26); });
-  const span = x1 - x0, want = !on ? 1 : span < LW / CAM_IN - 24 ? CAM_IN : span < LW / 1.25 - 20 ? 1.25 : 1;
+  const span = x1 - x0, want = !on ? 1 : span < LW / CAM_IN - 24 ? CAM_IN : span < LW / 1.15 - 20 ? 1.15 : 1;
   if (want < PCAM.zt) { PCAM.zt = want; PCAM.hold = 0; }                       // out: at once (never leave someone off screen for long)
   else if (want > PCAM.zt) { if (++PCAM.hold > 50) { PCAM.zt = want; PCAM.hold = 0; } }   // back in: once it has stayed close a moment
   else PCAM.hold = 0;
@@ -5514,6 +5648,7 @@ function makePlayer() {
 }
 
 function resetGame() {
+  ART.known = null; ART.slow = 0; ART.show = null;
   FT.run = { parryRow: 0, furyKo: 0, stageStart: 0 };
   ROUNDS = endlessMode ? [] : ROUNDS_MAIN; round = 0;
   if (endlessMode) growEndless();
@@ -7276,7 +7411,7 @@ function updatePlayer() {
         if (p.weapon) { throwWeapon(); return; }
         if (tryGrab()) return;
       }
-      if (!air && wantHeavy && p.stam >= 10) {
+      if (!air && wantHeavy && p.stam >= 10 && !artNext(p, 'heavy')) {
         const fe = findFinishable(p);
         if (fe) { eat(['k']); T.heavyEdge = false; startFinisher(p, fe); return; }
       }
@@ -7338,7 +7473,7 @@ function updatePlayer() {
     }
     if (!p.autoFin && lockT <= 0) { lockT = 50; say(p.x, p.y - 66, finCharges(p) < 1 ? 'FINISHER BAR NOT FULL' : finCharges(p) >= 3 ? 'GET CLOSE: SIGNATURE READY' : 'STUN SOMEONE FIRST', '#9e9e9e'); }
   }
-  if (!air && wantHeavy && !T.charging && finCharges(p) >= 1) {          // HEAVY next to someone reeling works too
+  if (!air && wantHeavy && !T.charging && finCharges(p) >= 1 && !artNext(p, 'heavy')) {          // HEAVY next to someone reeling works too
     const fe = findFinishable(p);
     if (fe) { eat(['k']); T.heavyEdge = false; p.charge = 0; p.super -= finCharge(p); startFinisher(p, fe); return; }
   }
@@ -7593,7 +7728,8 @@ function startChain(kind, threat, air) {
   } else {
     mv = styleMove(p);
   }
-  if (!air && mv.name !== 'heavy' && mv.name !== 'launch') mv = classMove(mv);
+  mv = artCheck(p, kind, air, mv);
+  if (!air && mv.name !== 'heavy' && mv.name !== 'launch' && !mv.art) mv = classMove(mv);
   p.charge = 0;
   if (kind === 'light' && T.flickFaceT > 0) { p.face = T.flickFace; T.flickFaceT = 0; }   // you swiped that way: hit that way
 
@@ -7682,6 +7818,7 @@ function resolvePlayerAttack(mv) {
     p.hitLanded = true;
     p.canCancel = true;
     playerHit(e, mv);
+    if (!p.hitSet.artDone) { p.hitSet.artDone = true; artHitLanded(p, e, mv); }
     if (passives.cap_power && /heavy|charge/.test(mv.name || '') && !p.hitSet.lifted) { p.hitSet.lifted = true; deadliftWave(p, e.x, e.y); }
     if (mv.wpn) weaponAfter(e, mv);
   });
@@ -8970,6 +9107,7 @@ function update() {
     if (slowMo === 0) { focus = null; M.muffle(false); }
     if (slowMo % 3) { clearEdges(); return; }
   }
+  if (artSlowFrame()) return;               // a combo art: half speed, presses wait for the next frame
   if (comboT > 0) { comboT--; if (comboT === 0) combo = 0; }
 
   classTime++;
@@ -9003,7 +9141,7 @@ function update() {
   }
 
   if (!(witchT > 0) || classTime % 3 === 0) stepShots();
-  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepBossHZ(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
   if (treeReq) { treeReq = false; if (state === 'play' && progression() && !(dungeon && !dungeon.story)) openTree(); }
@@ -11851,7 +11989,8 @@ function webInfo(n) {                                     // name / kind / what 
     return { name: d.n, kind: n.role === 'emblem' ? CLASSES[S_.cls].name + ' SUBCLASS  -  ' + S_.tag : S_.n + ' CAPSTONE',
       desc: d.desc + (n.role === 'emblem' ? ' (pick ' + S_.n + ' or ' + SUBS[other].n + ': one per run. the rest of both strands stays open.)' : '') };
   }
-  if (n.t === 'n') { const d = nodeDef(n.skill); return { name: d.n, kind: (n.sub ? SUBS[n.sub].n + ' - ' : '') + (ROLE_KIND[n.role] || (SKILLS[n.skill] ? 'NEW MOVE' : 'UPGRADE')) + tag, desc: d.desc, how: d.how }; }
+  if (n.t === 'n') { const d = nodeDef(n.skill), ar = artOfNode(n.skill); return { name: d.n, kind: (n.sub ? SUBS[n.sub].n + ' - ' : '') + (ROLE_KIND[n.role] || (SKILLS[n.skill] ? 'NEW MOVE' : 'UPGRADE')) + tag, desc: d.desc, how: d.how,
+    combo: ar ? ar.n + ': ' + artWords(ar.seq).toLowerCase().replace(/  /g, ', ') : null }; }
   const k = webK(n), parts = Object.entries(n.fx).map(([key, v]) => fxLabel(key, v * k));
   return { name: parts.join('  '), kind: (ROLE_KIND[n.role] || 'SMALL') + (mine ? '  -  YOUR CLASS: +50%' : ''), desc: mine ? 'your own class: small nodes in this branch count 50% more for you.' : 'a step along the branch.' };
 }
@@ -12164,7 +12303,8 @@ function webDraw() {
   ctx.textAlign = 'left'; ctx.font = 'bold 6px monospace'; ctx.fillStyle = sel.t === 'k' ? '#ffd23f' : lighten(scol, 0.3); ctx.fillText(info.kind, 16, y0 + 10);
   ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(info.name, 16, y0 + 21);
   ctx.font = '7px monospace'; ctx.fillStyle = '#d1c4e9'; wrapText(info.desc, 16, y0 + 32, info.how ? 200 : 300, 8);
-  if (info.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, y0 + 10); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; wrapText(info.how, 246, y0 + 10, 140, 8); }
+  if (info.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, y0 + 10); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; let cy = wrapText(info.how, 246, y0 + 10, 140, 8);
+    if (info.combo) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ff4fa3'; ctx.fillText('COMBO', 222, cy + 1); ctx.font = '7px monospace'; ctx.fillStyle = '#ffd1e8'; wrapText(info.combo, 246, cy + 1, 140, 8); } }
   ctx.textAlign = 'right'; ctx.font = 'bold 7px monospace';
   ctx.fillStyle = got ? '#8bc34a' : ready && pendingPicks ? '#ffd23f' : '#6b6388';
   const wayTxt = way ? way.length + ' POINT' + (way.length > 1 ? 'S' : '') + ' AWAY' + (pendingPicks ? (touch ? ' - TAP AGAIN TO GO' : ' - [' + btn(' ') + '] TO GO') + (pendingPicks < way.length ? ' (' + pendingPicks + ' STEP' + (pendingPicks > 1 ? 'S' : '') + ' NOW)' : '') : '') : null;
@@ -14852,7 +14992,7 @@ function render() {
       const v = atmosLayer('hurtvig', g => { const gr = g.createRadialGradient(LW / 2, LH / 2, LH * 0.38, LW / 2, LH / 2, LW * 0.62); gr.addColorStop(0, 'rgba(255,0,0,0)'); gr.addColorStop(1, 'rgba(200,10,20,.9)'); g.fillStyle = gr; g.fillRect(0, 0, LW, LH); });
       ctx.globalAlpha = Math.min(0.55, hurtVig / 16 * 0.55); ctx.drawImage(v, 0, 0); ctx.globalAlpha = 1;
     }
-    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); drawSpecial(); if (dungeon) dgDrawHUD(); drawItemBar(); drawMomentsHUD(); }
+    if (state !== 'scene' && !CLEAN_SHOT) { drawLowHP(); drawChargeBar(); drawHUD(); drawBossBar(); drawSpecial(); drawArt(); if (dungeon) dgDrawHUD(); drawItemBar(); drawMomentsHUD(); }
     if (worldEv && !CLEAN_SHOT) drawWorldEvent();
     if (banner && !MOM.bossIn && state !== 'over' && state !== 'win' && state !== 'scene' && state !== 'intro' && state !== 'levelup' && !CLEAN_SHOT) drawBanner();
   }
@@ -15597,7 +15737,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612192318', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612200016', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -15948,6 +16088,7 @@ function boot() {
     prog: v => { forceProg = !!v; },
     skills: () => ({ level, xp, need: xpNeed(level), learned: [...learned], passives, pending: pendingPicks, state, ng: ngPlus, calm: calmT, auto: autoTree, alive: enemies.filter(e => !e.dead).map(e => e.type + ':' + e.st + (e.crowd ? 'C' : '') + (e.leaving ? 'L' : '')), sel: lvlCard ? WEB[lvlCard.sel] && WEB[lvlCard.sel].id : null, web: [...webSet] }),
     openTree: () => openTree(),
+    webSel: id => { const n = WEBI[id]; if (n) webSelect(n.i); return !!n; },
     pip: () => { const e = enemies.find(e => e.t.boss && !e.dead); if (!e) return null; e.pipAt = -999; bossPip(e, 'TEST'); return { pips: e.pips || 0, broken: e.brokenT || 0, st: e.st }; },
     parryTest: big => { const e = enemies.find(e => !e.dead && !e.t.boss && !e.crowd); if (!e) return null; const p = player;
       p.setState('block'); p.blocking = true; p.blockT = 1; p.iframes = 0; p.airY = 0;
@@ -15983,6 +16124,7 @@ function boot() {
     ev: () => worldEv && { need: worldEv.need, phase: worldEv.phase, ko: worldEv.ko, total: worldEv.total, through: worldEv.through, wave: worldEv.wave },
     only: type => { flowOff = true; enemies.length = 0; spawnQ.length = 0; spawnEnemy(type); },
     spawn: type => spawnEnemy(type),
+    arts: on => { if (on !== undefined) ART.force = !!on; const p = player; return { stam: Math.round(p.stam), on: artsOn().map(a => a.id), seq: p.seq || '', pend: p.seqPend || null, slow: ART.slow, show: ART.show && ART.show.a.n, done: Object.assign({}, ART.done), cam: PCAM.zt }; },
     fin: () => ({ super: Math.round(player.super), charges: finCharges(player), st: player.st, slow: slowMo, learned: [...learned] }),
     setSuper: v => { player.super = v; },
     finMove: k => { forceFin = k; },
