@@ -178,7 +178,25 @@ const A = {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.32;
       this.master.connect(this.ctx.destination);
-      this.sfx = this.ctx.createGain(); this.sfx.gain.value = SET.sfx / 10; this.sfx.connect(this.master);
+      const c = this.ctx;
+      // effects: everything -> sfx (the SOUND FX setting) -> a compressor (glue + punch) -> makeup gain -> master
+      this.sfx = c.createGain(); this.sfx.gain.value = SET.sfx / 10;
+      this.comp = c.createDynamicsCompressor();
+      this.comp.threshold.value = -18; this.comp.knee.value = 8; this.comp.ratio.value = 4; this.comp.attack.value = 0.002; this.comp.release.value = 0.14;
+      this.out = c.createGain(); this.out.gain.value = 1.8;
+      this.sfx.connect(this.comp); this.comp.connect(this.out); this.out.connect(this.master);
+      // one shared second of white noise (cheaper than a fresh buffer per sound; random start = variety)
+      const n = c.sampleRate * 2; this.nbuf = c.createBuffer(1, n, c.sampleRate);
+      const d = this.nbuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      // grit for the low end of big hits
+      this.drive = c.createWaveShaper(); const cv = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(3.2 * x) / Math.tanh(3.2); }
+      this.drive.curve = cv; this.drive.oversample = '2x'; this.drive.connect(this.sfx);
+      // a small, dark room: big hits ring out a little
+      this.room = c.createConvolver(); const rl = Math.floor(c.sampleRate * 0.55), ir = c.createBuffer(2, rl, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const q = ir.getChannelData(ch); let lp = 0;
+        for (let i = 0; i < rl; i++) { lp += ((Math.random() * 2 - 1) - lp) * 0.35; q[i] = lp * Math.pow(1 - i / rl, 3.2); } }
+      this.room.buffer = ir; this.roomG = c.createGain(); this.roomG.gain.value = 0.55; this.room.connect(this.roomG); this.roomG.connect(this.sfx);
     } catch (e) { this.on = false; }
   },
   resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
@@ -195,30 +213,97 @@ const A = {
     o.connect(g); g.connect(this.sfx);
     o.start(t); o.stop(t + dur + 0.02);
   },
-  noise(dur, vol, cut, delay, q) {
-    if (!this.on || !this.ctx) return;
-    const t = this.ctx.currentTime + (delay || 0);
-    const n = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-    const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
-    const src = this.ctx.createBufferSource(); src.buffer = buf;
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'lowpass'; f.frequency.value = cut || 1800; f.Q.value = q || 1;
-    const g = this.ctx.createGain(); g.gain.value = vol;
-    src.connect(f); f.connect(g); g.connect(this.sfx);
-    src.start(t);
+  noise(dur, vol, cut, delay, q) { this.nz({ d: dur, v: vol, f: cut || 1800, at: delay, q: q || 1 }); },
+  // a filtered noise burst: d length, v volume, f / f1 filter sweep, type lowpass|bandpass|highpass, at delay, room send
+  nz(o) {
+    if (!this.on || !this.ctx || !this.nbuf) return;
+    const c = this.ctx, t = c.currentTime + (o.at || 0), d = Math.max(0.004, o.d);
+    const src = c.createBufferSource(); src.buffer = this.nbuf;
+    const f = c.createBiquadFilter(); f.type = o.type || 'lowpass'; f.Q.value = o.q || 1;
+    f.frequency.setValueAtTime(o.f, t); if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t + d);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.v, t + (o.atk || 0.002)); g.gain.linearRampToValueAtTime(0, t + d);
+    src.connect(f); f.connect(g); g.connect(o.out || this.sfx);
+    if (o.room) { const r = c.createGain(); r.gain.value = o.room; g.connect(r); r.connect(this.room); }
+    src.start(t, Math.random() * 1.5, d + 0.02);
   },
-  light(pm) { const m = pm || 1; this.noise(0.07, 0.5, 2600 * m); this.tone(300 * m, 170 * m, 0.07, 'square', 0.16); },
-  heavy(pm) { const m = pm || 1; this.noise(0.17, 0.75, 1100); this.tone(150 * m, 52 * m, 0.20, 'sine', 0.5); this.tone(90 * m, 40 * m, 0.24, 'triangle', 0.3); },
+  // a pitched voice: f0 -> f1 over d, through the drive if o.grit, into the room if o.room
+  osc(o) {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime + (o.at || 0);
+    const v = c.createOscillator(), g = c.createGain(); v.type = o.type || 'sine';
+    v.frequency.setValueAtTime(o.f0, t); if (o.f1 && o.f1 !== o.f0) v.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t + o.d * 0.8);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.v, t + (o.atk || 0.003)); g.gain.exponentialRampToValueAtTime(0.0008, t + o.d);
+    v.connect(g); g.connect(o.grit ? this.drive : (o.out || this.sfx));
+    if (o.room) { const r = c.createGain(); r.gain.value = o.room; g.connect(r); r.connect(this.room); }
+    v.start(t); v.stop(t + o.d + 0.03);
+  },
+  grains(n, span, v, lo, hi, at) {                    // crackle: a handful of tiny bright ticks (bone, splinters, crumpling)
+    for (let i = 0; i < n; i++) this.nz({ d: 0.004 + Math.random() * 0.01, v: v * (0.5 + Math.random() * 0.5), f: lo + Math.random() * (hi - lo), type: 'highpass', q: 0.8, at: (at || 0) + Math.random() * span });
+  },
+  vary: () => 0.92 + Math.random() * 0.16,
+  duck(k) { FM.duck = Math.max(FM.duck || 0, k); },   // the music steps back for a big hit
+  // A LANDED LIGHT HIT: a snap, a meaty smack and a short low thump (pm = pitch, rises with the combo)
+  light(pm) { const m = pm || 1, r = this.vary();
+    this.nz({ d: 0.016, v: 0.5, f: 5200, type: 'highpass' });
+    this.nz({ d: 0.075, v: 1.35, f: 1700 * r * m, f1: 650, type: 'bandpass', q: 1.3 });
+    this.osc({ f0: 205 * m * r, f1: 78, d: 0.11, v: 0.95 });
+    this.osc({ f0: 950 * r, f1: 520, d: 0.03, v: 0.06, type: 'triangle' });
+    this.duck(0.18); },
+  // A LANDED HEAVY HIT: a crack, a deep gritty thump, a sub drop, a little debris and the room ringing out
+  heavy(pm) { const m = pm || 1, r = this.vary();
+    this.nz({ d: 0.024, v: 0.7, f: 4200, type: 'highpass' });
+    this.nz({ d: 0.13, v: 0.95, f: 1100 * r, f1: 320, type: 'bandpass', q: 1, room: 0.3 });
+    this.osc({ f0: 150 * m * r, f1: 40, d: 0.32, v: 0.75, grit: true, room: 0.25 });
+    this.osc({ f0: 72 * r, f1: 31, d: 0.42, v: 0.5 });
+    this.grains(3, 0.04, 0.32, 2600, 5200, 0.005);
+    this.nz({ d: 0.3, v: 0.22, f: 420, at: 0.02 });
+    this.duck(0.45); },
+  // a swing through the air: a short rising whoosh (wind-up time as delay, so it lands with the arm)
+  whoosh(k, at) { const kk = k || 1;
+    this.nz({ d: 0.09 + kk * 0.05, v: 0.16 * kk, f: 600 / kk, f1: 2600 / Math.sqrt(kk), type: 'bandpass', q: 1.6, at: at || 0, atk: 0.04 }); },
   jump()   { this.tone(300, 620, 0.1, 'square', 0.12); this.noise(0.06, 0.18, 1400); },
-  land(hard) { this.noise(hard ? 0.22 : 0.08, hard ? 0.7 : 0.26, hard ? 700 : 1300);
-               if (hard) { this.tone(110, 38, 0.26, 'sine', 0.45); } },
+  // a body (or anything heavy) hitting the floor: a dull thud, some dust; hard = the whole floor feels it
+  land(hard) { const r = this.vary();
+    this.nz({ d: hard ? 0.24 : 0.1, v: hard ? 0.8 : 0.35, f: (hard ? 520 : 900) * r, room: hard ? 0.25 : 0 });
+    this.osc({ f0: (hard ? 105 : 140) * r, f1: hard ? 34 : 60, d: hard ? 0.3 : 0.12, v: hard ? 0.7 : 0.3, grit: hard });
+    this.nz({ d: 0.18, v: hard ? 0.12 : 0.06, f: 2400, at: 0.03 });
+    if (hard) this.duck(0.3); },
   // a wet, cracking impact for the brutal stuff: finishers, counters, wall splats
-  crunch(k) { const m = k || 1;
-              this.noise(0.05, 0.9 * m, 5200, 0, 1.5); this.noise(0.16, 0.8 * m, 700, 0.01, 3);
-              this.tone(120, 34, 0.22, 'sine', 0.55 * m); this.noise(0.09, 0.5 * m, 2400, 0.04, 6); },
-  glass()  { for (let i = 0; i < 4; i++) this.noise(0.05 + i * 0.03, 0.5 - i * 0.08, 6500 + i * 900, i * 0.035, 3);
+  crunch(k) { const m = k || 1, r = this.vary();
+              if (this.inBreak) return;                  // a prop breaking: fxBreak plays its material instead (smash)
+              this.nz({ d: 0.02, v: 0.8 * m, f: 4800, type: 'highpass' });
+              this.grains(9, 0.09, 0.55 * m, 2200, 6500, 0.004);                               // the crackle
+              this.nz({ d: 0.2, v: 0.7 * m, f: 1500 * r, f1: 240, type: 'bandpass', q: 2.6, room: 0.3 });   // the wet squelch
+              this.osc({ f0: 125 * r, f1: 30, d: 0.34, v: 0.8 * m, grit: true, room: 0.3 });
+              this.osc({ f0: 60, f1: 28, d: 0.4, v: 0.45 * m });
+              this.duck(0.6); },
+  // a prop breaking, by what it's made of
+  smash(mat, k) { const m = Math.min(1.4, k || 1), r = this.vary();
+    if (mat === 'glass') { if (!this.glassT || this.ctx && this.ctx.currentTime - this.glassT > 0.05) this.glass(); return; }
+    if (mat === 'metal') {                              // a clang: inharmonic partials ringing, a clank, a thump
+      const f = 290 * r; [[1, 0.2, 0.7], [2.76, 0.12, 0.5], [5.4, 0.08, 0.35], [8.93, 0.05, 0.22]].forEach(([q, v, d]) =>
+        this.osc({ f0: f * q, f1: f * q * 0.985, d: d * (0.8 + m * 0.3), v: v * m, type: q === 1 ? 'triangle' : 'sine', room: 0.4 }));
+      this.nz({ d: 0.07, v: 0.7 * m, f: 3200, type: 'bandpass', q: 6 });
+      this.osc({ f0: 130, f1: 45, d: 0.22, v: 0.55 * m, grit: true });
+    } else if (mat === 'plastic') {                     // a hollow bonk and a crack
+      this.osc({ f0: 430 * r, f1: 250, d: 0.09, v: 0.35 * m, type: 'triangle' });
+      this.nz({ d: 0.06, v: 0.6 * m, f: 1900 * r, type: 'bandpass', q: 4 });
+      this.grains(3, 0.03, 0.4 * m, 2500, 5000);
+    } else if (mat === 'fabric') {                      // a soft thump and a rip
+      this.nz({ d: 0.16, v: 0.75 * m, f: 600 });
+      this.nz({ d: 0.22, v: 0.45 * m, f: 2600, f1: 800, type: 'bandpass', q: 2, at: 0.02 });
+    } else if (mat === 'paper') {                       // a crumple
+      this.grains(12, 0.16, 0.4 * m, 2800, 7000);
+      this.nz({ d: 0.1, v: 0.35 * m, f: 800 });
+    } else {                                            // wood: splinters, a couple of knocks, the thump
+      this.grains(8, 0.08, 0.6 * m, 1800, 5000);
+      this.nz({ d: 0.07, v: 0.8 * m, f: 520 * r, type: 'bandpass', q: 5, room: 0.3 });
+      this.nz({ d: 0.05, v: 0.55 * m, f: 780 * r, type: 'bandpass', q: 6, at: 0.035 });
+      this.osc({ f0: 160 * r, f1: 55, d: 0.2, v: 0.6 * m, grit: true });
+    }
+    this.duck(0.35);
+  },
+  glass()  { if (this.ctx) this.glassT = this.ctx.currentTime; for (let i = 0; i < 4; i++) this.noise(0.05 + i * 0.03, 0.5 - i * 0.08, 6500 + i * 900, i * 0.035, 3);
              this.tone(2400, 1800, 0.12, 'triangle', 0.08); this.tone(3100, 2600, 0.1, 'triangle', 0.06, 0.06); },
   splash() { this.noise(0.3, 0.55, 900, 0, 1); this.noise(0.18, 0.3, 2600, 0.05, 2); },
   fury()   { this.tone(110, 440, 0.5, 'sawtooth', 0.22); this.tone(55, 220, 0.6, 'square', 0.16); this.noise(0.4, 0.4, 900); },
@@ -2186,6 +2271,7 @@ function splashHurt(o, dmg, txt, col) {
   });
 }
 function breakProp(o, dir) {
+  A.inBreak = true;
   const cx = o.x, cy = o.y - o.h * 0.5;
   if (!o.flat && wrecks.length < 40) wrecks.push({ o: Object.assign({}, o, { gone: false, held: false, vz: 0, z: 0 }), tilt: rnd(-0.12, 0.12) * (dir || 1), seed: (Math.random() * 1e6) | 0 });
   shake = Math.max(shake, 7); hitStop = Math.max(hitStop, 4); addCombo(); score += 80;
@@ -2518,6 +2604,7 @@ function fxChunks(x, y, h, mat, dir, k) {
 // every prop that breaks comes through here once (after breakProp's own effects)
 function fxBreak(o, dir) {
   const X = XPROPS[o.type], mat = (X && X.mat) || (XBREAK[o.type] || [])[0] || PROP_MAT[o.type] || 'wood';
+  A.inBreak = false; A.smash(mat, clamp(o.h / 22, 0.6, 1.4));
   fxChunks(o.x, o.y, Math.max(6, o.h * 0.8), mat, dir || 0, clamp(o.h / 18, 0.7, 1.6));
   if (ELEC.has(o.type)) zapNear(o.x, o.y, 50);
   const B = X && X.boom;
@@ -4978,7 +5065,7 @@ const MUSIC = {
   f3: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets' }, b3: { f: 'b3', n: 'Gaming Stream Arcade Session', by: 'Alex Morgan' },
   f4: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets' }, final: { f: 'final', n: 'Chiptune Hard Boss Mode', by: 'nickpanek' }
 };
-const FM = { cur: null, els: {}, bad: {}, muffled: false, t: 0 };
+const FM = { duck: 0, cur: null, els: {}, bad: {}, muffled: false, t: 0 };
 const musicBase = () => location.host === 'appassets.androidplatform.net' ? LIVE_URL + 'music/' : 'music/';
 function fmEl(id) {
   const f = MUSIC[id].f;
@@ -4996,16 +5083,19 @@ function wantMusic() {
   return 'f' + fl;
 }
 function stepMusic() {
+  const dk = 1 - FM.duck * 0.55; FM.duck *= 0.9;                // a big hit pushes the music back for a moment
+  if (FM.duck < 0.01) FM.duck = 0;
+  if (FM.cur && FM.els[MUSIC[FM.cur].f]) { const E = FM.els[MUSIC[FM.cur].f]; try { E.a.volume = Math.max(0, Math.min(1, E.v * dk)); } catch (e) {} }
   if (++FM.t % 6) return;                                       // ten times a second is plenty
   let want = SET.music > 0 && M.on && A.on ? wantMusic() : null;
   if (want && FM.bad[MUSIC[want].f]) want = null;
   const wantF = want && MUSIC[want].f;
   if (want !== FM.cur) FM.cur = want;
-  const vol = (SET.music / 10) * 0.8 * (FM.muffled ? 0.35 : 1) * (document.hidden ? 0 : 1);
+  const vol = (SET.music / 10) * 0.45 * (FM.muffled ? 0.35 : 1) * (document.hidden ? 0 : 1);
   for (const k in FM.els) {
     const E = FM.els[k], target = k === wantF ? vol : 0;
     E.v += (target - E.v) * 0.25; if (Math.abs(target - E.v) < 0.01) E.v = target;
-    try { E.a.volume = Math.max(0, Math.min(1, E.v)); } catch (e) {}
+    try { E.a.volume = Math.max(0, Math.min(1, E.v * (k === wantF ? dk : 1))); } catch (e) {}
     if (E.v === 0 && target === 0 && !E.a.paused) E.a.pause();
   }
   if (wantF) {
@@ -7768,6 +7858,7 @@ function startChain(kind, threat, air) {
   p.hitLanded = false;
   p.canCancel = false;
   p.setState('attack', mv.wind + mv.act + mv.rec);
+  A.whoosh(kind === 'heavy' || mv.art ? 1.35 : air ? 0.9 : 0.75, Math.max(0, mv.wind - 1) / 60);
   p.stam -= p.zenT > 0 ? 0 : mv.stam * (C().stamK || 1) * (keystone('k_brawl') && mv.step ? 1.3 : 1);
   p.vx += p.face * (mv.travel ? mv.travel * (1 + (mv.charged || 0) * 0.4)
                    : mv.name === 'heavy' ? 2.2 * (1 + (mv.charged || 0)) : mv.name === 'l3' ? 3.2
@@ -9043,6 +9134,7 @@ function domino(o, e) {
 
 /* ============================== WORLD UPDATE ============================== */
 function update() {
+  A.inBreak = false;                       // (a break that ended early never leaves the crunch muted)
   stateT++;
   tickBuf();
   if (state !== 'select' && state !== 'loot' && state !== 'bag' && state !== 'title' && state !== 'levelup' && state !== 'over') menuQ.length = 0;
@@ -15737,7 +15829,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612200016', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612201708', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
