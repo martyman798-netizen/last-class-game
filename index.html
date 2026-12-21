@@ -1191,13 +1191,61 @@ function drawRigged(spr, rig, x, y, face, squash, stretch, mode, pose) {
 let gore = SET.gore !== false;
 let goreX = gore && SET.goreX === true;          // EXTRA: innards too (off unless picked)
 let bloodLayer = null, bloodCtx = null, gibLayer = null, gibCtx = null;   // (innards sit on their own layer: they don't dry brown)
+/* PERF: the floor-stain layers (blood, innards, debris) are full-screen pictures that are mostly empty, and each
+   used to be stretched over the whole screen every frame. Their contexts now keep a box round everything ever drawn
+   on them (L.bb; a full clear empties it), and only that box is drawn - the same pixels, a fraction of the work.
+   Painting that can't spread past what's there (drying blood = source-atop) doesn't grow the box. */
+let OPT_OFF = false;                                     // (tests: draw the old, slower way to prove the new one matches)
+const BB_NOGROW = new Set(['source-atop', 'source-in', 'destination-in', 'destination-out']);
+function trackBB(L) {
+  const g = L.getContext('2d'), P = CanvasRenderingContext2D.prototype; L.bb = null;
+  let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
+  const grow = (x0, y0, x1, y1) => { if (BB_NOGROW.has(g.globalCompositeOperation)) return;
+    if (!(x1 > x0 && y1 > y0)) { if (x1 !== x0 && y1 !== y0) return; }
+    const b = L.bb; x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1); x1 = Math.min(L.width, Math.ceil(x1) + 1); y1 = Math.min(L.height, Math.ceil(y1) + 1);
+    if (x1 <= x0 || y1 <= y0) return;
+    L.bb = b ? [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)] : [x0, y0, x1, y1]; };
+  const box = (x, y, w, h) => { const m = g.getTransform(); let a = Infinity, c = Infinity, d = -Infinity, e = -Infinity;   // a rect under the transform -> screen box
+    for (const [u, v] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) { const X = m.a * u + m.c * v + m.e, Y = m.b * u + m.d * v + m.f; a = Math.min(a, X); c = Math.min(c, Y); d = Math.max(d, X); e = Math.max(e, Y); }
+    return [a, c, d, e]; };
+  const pt = (x, y, r = 0) => { const [a, c, d, e] = box(x - r, y - r, 2 * r, 2 * r); px0 = Math.min(px0, a); py0 = Math.min(py0, c); px1 = Math.max(px1, d); py1 = Math.max(py1, e); };
+  g.fillRect = function (x, y, w, h) { grow(...box(Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h))); return P.fillRect.call(this, x, y, w, h); };
+  g.strokeRect = function (x, y, w, h) { const l = this.lineWidth; grow(...box(Math.min(x, x + w) - l, Math.min(y, y + h) - l, Math.abs(w) + 2 * l, Math.abs(h) + 2 * l)); return P.strokeRect.call(this, x, y, w, h); };
+  g.drawImage = function (im, ...a) { const W = im.width, H = im.height;
+    const r = a.length === 2 ? [a[0], a[1], W, H] : a.length === 4 ? a : [a[4], a[5], a[6], a[7]];
+    grow(...box(Math.min(r[0], r[0] + r[2]), Math.min(r[1], r[1] + r[3]), Math.abs(r[2]), Math.abs(r[3]))); return P.drawImage.call(this, im, ...a); };
+  g.putImageData = function (im, x, y, ...a) { grow(x, y, x + im.width, y + im.height); return P.putImageData.call(this, im, x, y, ...a); };
+  g.clearRect = function (x, y, w, h) { const m = this.getTransform();
+    if (m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.e === 0 && m.f === 0 && x <= 0 && y <= 0 && x + w >= L.width && y + h >= L.height) L.bb = null;
+    return P.clearRect.call(this, x, y, w, h); };
+  g.beginPath = function () { px0 = py0 = Infinity; px1 = py1 = -Infinity; return P.beginPath.call(this); };
+  g.moveTo = function (x, y) { pt(x, y); return P.moveTo.call(this, x, y); };
+  g.lineTo = function (x, y) { pt(x, y); return P.lineTo.call(this, x, y); };
+  g.quadraticCurveTo = function (a, b, x, y) { pt(a, b); pt(x, y); return P.quadraticCurveTo.call(this, a, b, x, y); };
+  g.bezierCurveTo = function (a, b, c, d, x, y) { pt(a, b); pt(c, d); pt(x, y); return P.bezierCurveTo.call(this, a, b, c, d, x, y); };
+  g.rect = function (x, y, w, h) { pt(x, y); pt(x + w, y + h); pt(x + w, y); pt(x, y + h); return P.rect.call(this, x, y, w, h); };
+  g.arc = function (x, y, r, ...a) { pt(x, y, Math.abs(r)); return P.arc.call(this, x, y, r, ...a); };
+  g.arcTo = function (a, b, c, d, r) { pt(a, b, r); pt(c, d, r); return P.arcTo.call(this, a, b, c, d, r); };
+  g.ellipse = function (x, y, rx, ry, ...a) { pt(x, y, Math.max(Math.abs(rx), Math.abs(ry))); return P.ellipse.call(this, x, y, rx, ry, ...a); };
+  g.fill = function (...a) { if (a[0] instanceof Path2D) grow(0, 0, L.width, L.height); else grow(px0, py0, px1, py1); return P.fill.apply(this, a); };
+  g.stroke = function (...a) { const l = this.lineWidth; if (a[0] instanceof Path2D) grow(0, 0, L.width, L.height); else grow(px0 - l, py0 - l, px1 + l, py1 + l); return P.stroke.apply(this, a); };
+  g.fillText = function (...a) { grow(0, 0, L.width, L.height); return P.fillText.apply(this, a); };
+  g.strokeText = function (...a) { grow(0, 0, L.width, L.height); return P.strokeText.apply(this, a); };
+  return g;
+}
+function drawBB(L) {                                     // only the part of a stain layer that has anything on it
+  if (OPT_OFF) { if (L) ctx.drawImage(L, 0, 0); return; }
+  const b = L && L.bb; if (!b) return;
+  if (b[0] === 0 && b[1] === 0 && b[2] === L.width && b[3] === L.height) ctx.drawImage(L, 0, 0);
+  else ctx.drawImage(L, b[0], b[1], b[2] - b[0], b[3] - b[1], b[0], b[1], b[2] - b[0], b[3] - b[1]);
+}
 
 function initBlood() {
   bloodLayer = document.createElement('canvas');
   bloodLayer.width = LW; bloodLayer.height = LH;
-  bloodCtx = bloodLayer.getContext('2d');
+  bloodCtx = trackBB(bloodLayer);
   bloodCtx.imageSmoothingEnabled = false;
-  gibLayer = document.createElement('canvas'); gibLayer.width = LW; gibLayer.height = LH; gibCtx = gibLayer.getContext('2d');
+  gibLayer = document.createElement('canvas'); gibLayer.width = LW; gibLayer.height = LH; gibCtx = trackBB(gibLayer);
 }
 function clearBlood() { if (bloodCtx) bloodCtx.clearRect(0, 0, LW, LH); if (gibCtx) gibCtx.clearRect(0, 0, LW, LH); WETG.fill(0); POOLS.length = 0; DRIPS.length = 0; GIBS.length = 0; }
 
@@ -2240,7 +2288,7 @@ function damageProp(o, dmg, dirX) {
 let debrisLayer = null, debrisCtx = null, puddles = [], panes = null, geysers = [];
 function initDebris() {
   debrisLayer = document.createElement('canvas'); debrisLayer.width = LW; debrisLayer.height = LH;
-  debrisCtx = debrisLayer.getContext('2d');
+  debrisCtx = trackBB(debrisLayer);
 }
 let wrecks = [], roomBodies = [];
 const BODY_CAP = 26;
@@ -3282,8 +3330,16 @@ let PF = null;
 const FS = {};          // every character's baked frames: FS[sprName] = { meta, f: { name: {img, white, red} } }
 
 // white / red versions are made the first time they are needed
+const INK_T = { c: null };
 function inkOf(img) {                         // the part's silhouette, one art-pixel bigger all round, in near-black
-  const t = tint(img, '#140c1e'), o = document.createElement('canvas'); o.width = img.width + 2; o.height = img.height + 2;
+  // PERF: the near-black copy is only a stamp, so it goes on one reused canvas instead of a new one each time (less garbage)
+  if (OPT_OFF) { const t = tint(img, '#140c1e'), o = document.createElement('canvas'); o.width = img.width + 2; o.height = img.height + 2;
+    const g = o.getContext('2d'); for (const [x, y] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(t, x, y); return o; }
+  let t = INK_T.c; if (!t) t = INK_T.c = document.createElement('canvas');
+  if (t.width < img.width || t.height < img.height) { t.width = Math.max(t.width, img.width); t.height = Math.max(t.height, img.height); }
+  { const tg = t.getContext('2d'); tg.globalCompositeOperation = 'copy'; tg.clearRect(0, 0, t.width, t.height); tg.globalCompositeOperation = 'source-over';
+    tg.drawImage(img, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = '#140c1e'; tg.fillRect(0, 0, img.width, img.height); tg.globalCompositeOperation = 'source-over'; }
+  const o = document.createElement('canvas'); o.width = img.width + 2; o.height = img.height + 2;
   const g = o.getContext('2d'); for (const [x, y] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(t, x, y); return o;
 }
 function rimOf(img, col, dx = 0, dy = 1) {       // one edge of the part (top by default), in a light's colour
@@ -10717,7 +10773,7 @@ function drawAtmosBack() {                               // light shafts, behind
     }
   });
   if (ATM_PART & 1) { ctx.globalAlpha = A.a * (night ? 0.45 : 1) * (0.85 + 0.15 * Math.sin(classTime * 0.013));
-  ctx.drawImage(img, 0, 0); ctx.globalAlpha = 1; }
+  if (OPT_OFF) ctx.drawImage(img, 0, 0); else ctx.drawImage(img, 0, 44, LW, LH - 44, 0, 44, LW, LH - 44); ctx.globalAlpha = 1; }   // (the shafts start at y 44: nothing above)
   if (A.walkers && (state === 'title' || curRoom() === 'gym')) drawWalkers();
 }
 function drawWalkers() {                                 // people jogging and walking past outside the gym windows
@@ -10762,18 +10818,22 @@ function drawAtmosFront() {                              // dust in the light, a
 }
 /* the heaviest hits split the picture into red and cyan for a few frames, like a tape that can't keep up */
 const CHROMA = { t: 0, a: null, b: null };
-function chromaLayer(c, col) {
+function chromaLayer(c, from) {                         // a half-size copy of 'from' (the frame, or the other layer)
   const w = cv.width >> 1, h = cv.height >> 1;
   if (!c || c.width !== w || c.height !== h) { c = document.createElement('canvas'); c.width = w; c.height = h; }
-  const g = c.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(cv, 0, 0, w, h); g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+  const g = c.getContext('2d'); g.globalCompositeOperation = 'copy';
+  if (from === cv) g.drawImage(cv, 0, 0, w, h); else g.drawImage(from, 0, 0);
   return c;
 }
+function chromaTint(c, col) { const g = c.getContext('2d'); g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); }
 function drawChroma() {
   if (state === 'play' && (hitStop >= 6 || impactFrame > 0)) CHROMA.t = Math.max(CHROMA.t, 7);
   if (CHROMA.t <= 0) return; CHROMA.t--;
   if (SET.flash === false || ATQ.low || CLEAN_SHOT || ATM_OFF || (ARTX & 32)) return;
   const d = Math.max(1, Math.round(RES * 1.6 * CHROMA.t / 7));
-  CHROMA.a = chromaLayer(CHROMA.a, '#ff2a6a'); CHROMA.b = chromaLayer(CHROMA.b, '#20f0ff');
+  // PERF: the finished frame is read once (on a phone that's the slow part); the red layer copies the small cyan one before it's tinted
+  CHROMA.b = chromaLayer(CHROMA.b, cv); CHROMA.a = chromaLayer(CHROMA.a, OPT_OFF ? cv : CHROMA.b);
+  chromaTint(CHROMA.a, '#ff2a6a'); chromaTint(CHROMA.b, '#20f0ff');
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.42;
   ctx.drawImage(CHROMA.a, -d, 0, cv.width, cv.height); ctx.drawImage(CHROMA.b, d, 0, cv.width, cv.height); ctx.restore();
 }
@@ -10814,9 +10874,11 @@ function softBlur(src, k) {                              // a cheap blur that wo
   const b = document.createElement('canvas'); b.width = LW; b.height = LH; const q = b.getContext('2d'); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high'; q.drawImage(a, 0, 0, LW, LH); return b;
 }
 function nightKey() { return curRoom() + '|' + (dungeon ? dungeon.floor + ':' + dungeon.cur : round) + '|' + state.slice(0, 3) + '|' + (decor || []).filter(d => d.dead || d.fallen).length; }
+NIGHT.wrf = true;
 function bakeNight() {                                   // the room as it is, read once, turned into a light map
   const N = neon(); NIGHT.key = nightKey(); NIGHT.N = N;
-  const src = document.createElement('canvas'); src.width = LW; src.height = LH; const sg = src.getContext('2d');
+  // PERF: canvases that are only read back live in memory (willReadFrequently): reading a GPU canvas stalls a phone
+  const src = document.createElement('canvas'); src.width = LW; src.height = LH; const sg = src.getContext('2d', { willReadFrequently: NIGHT.wrf });
   sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'high';
   ctx.save(); ctx.setTransform(RES, 0, 0, RES, 0, 0); ctx.clearRect(0, 0, LW, LH);
   try { drawGym(); drawDecor(); } catch (e) { /* a room that can't draw out of turn: no emissives */ }
@@ -10840,7 +10902,7 @@ function bakeNight() {                                   // the room as it is, r
     eg.putImageData(out, 0, 0);
   } catch (e) { /* a tainted canvas or an old browser: the room just gets the lane light */ }
   // the light map: the night colour, a darker ceiling, a lit lane, the room's own lights kept
-  const map = document.createElement('canvas'); map.width = LW; map.height = LH; const g = map.getContext('2d');
+  const map = document.createElement('canvas'); map.width = LW; map.height = LH; const g = map.getContext('2d', { willReadFrequently: NIGHT.wrf });
   const rgb = a => 'rgb(' + a.map(v => Math.round(Math.min(255, v))).join(',') + ')';
   let gr = g.createLinearGradient(0, 0, 0, FLOOR_TOP); gr.addColorStop(0, rgb(N.ceil)); gr.addColorStop(0.45, rgb(N.amb)); gr.addColorStop(1, rgb(N.amb.map(v => v * 1.12)));
   g.fillStyle = gr; g.fillRect(0, 0, LW, FLOOR_TOP);
@@ -11372,15 +11434,15 @@ function layoutRoom() {
 }
 function saveRoom(k) {
   const copy = src => { if (!src) return null; const c = document.createElement('canvas'); c.width = LW; c.height = LH; c.getContext('2d').drawImage(src, 0, 0); return c; };
-  roomMemo[k] = { props, debris: copy(debrisLayer), blood: copy(bloodLayer), panes, wallCracks, puddles, WRK, decor, geysers, wrecks,
+  roomMemo[k] = { props, debris: copy(debrisLayer), blood: copy(bloodLayer), debrisBB: debrisLayer && debrisLayer.bb, bloodBB: bloodLayer && bloodLayer.bb, panes, wallCracks, puddles, WRK, decor, geysers, wrecks,
                   bodies: enemies.filter(e => e.dead && !e.flee && !e.fadeT && e.rag) };
 }
 function loadRoom(k) {
   const m = roomMemo[k]; if (!m) return false;
   props = m.props; panes = m.panes; wallCracks = m.wallCracks; puddles = m.puddles; WRK = m.WRK; decor = m.decor; geysers = m.geysers; falling = []; chunks = [];
   wrecks = m.wrecks || []; roomBodies = m.bodies || [];
-  if (debrisCtx) { debrisCtx.clearRect(0, 0, LW, LH); if (m.debris) debrisCtx.drawImage(m.debris, 0, 0); }
-  if (bloodCtx) { bloodCtx.clearRect(0, 0, LW, LH); if (m.blood) bloodCtx.drawImage(m.blood, 0, 0); }
+  if (debrisCtx) { debrisCtx.clearRect(0, 0, LW, LH); if (m.debris && m.debrisBB !== null) { debrisCtx.drawImage(m.debris, 0, 0); if (m.debrisBB) debrisLayer.bb = m.debrisBB.slice(); } }
+  if (bloodCtx) { bloodCtx.clearRect(0, 0, LW, LH); if (m.blood && m.bloodBB !== null) { bloodCtx.drawImage(m.blood, 0, 0); if (m.bloodBB) bloodLayer.bb = m.bloodBB.slice(); } }
   return true;
 }
 /* walking through a door into the next room */
@@ -14851,13 +14913,13 @@ function render() {
   drawWallDamage();
   drawRuin(); drawDecor(); drawRaidFX();
   drawNight();
-  if (debrisLayer) ctx.drawImage(debrisLayer, 0, 0);
+  drawBB(debrisLayer);
   props.forEach(o => { if (o.flat && !o.gone) drawProp(o); });   // yoga mats, under everything
   wrecks.forEach(drawWreck);                                      // what's left of the furniture
   drawPuddles();
-  if (bloodLayer) ctx.drawImage(bloodLayer, 0, 0);
+  drawBB(bloodLayer);
   drawPools();
-  if (gibLayer && goreX) ctx.drawImage(gibLayer, 0, 0);
+  if (gibLayer && goreX) drawBB(gibLayer);
   drawLootOnFloor();
   if (dungeon) dgDrawWorld();
   if (state !== 'title') drawChunkShadows();
@@ -15829,7 +15891,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612201708', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612211400', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -16263,6 +16325,18 @@ function boot() {
     puntIt: (i, v) => { if (props[i]) punt(props[i], v, 0, 2, 'player'); },
     ragPush: vx => { const e = enemies.find(z => z.dead && z.rag); if (e) { e.rag.vx = vx; e.rag.vz = Math.min(e.rag.vz, 0); } return !!e; },
     artx: v => { ARTX = v; },
+    drawOnce: (old, chroma) => {                                  // one frame, drawn now, as pixels (tests: old vs new drawing)
+      OPT_OFF = !!old; ctx.setTransform(RES, 0, 0, RES, 0, 0); ctx.clearRect(0, 0, LW, LH); ctx.imageSmoothingEnabled = false;
+      const R = Math.random; let a = 777; Math.random = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      const sv = { c: CHROMA.t }; if (chroma) CHROMA.t = 7;
+      try { lerpIn(1); try { render(); } finally { lerpOut(); } drawChroma(); } finally { Math.random = R; OPT_OFF = false; }
+      CHROMA.t = sv.c; return Array.from(new Uint8Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer));
+    },
+    inkTest: () => { const o = FS[playerSheet()] && Object.values(FS[playerSheet()].f).map(f => f.layers ? Object.values(f.layers)[0] : f).find(x => x && x.img); if (!o) return null;
+      const px = c => Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).join(',');
+      OPT_OFF = true; const A = inkOf(o.img); OPT_OFF = false; const B = inkOf(o.img); return px(A) === px(B) && A.width === B.width; },
+    bakeTime: (wrf, n = 5) => { if (wrf !== undefined) NIGHT.wrf = wrf; const t = performance.now(); for (let i = 0; i < n; i++) bakeNight(); return +((performance.now() - t) / n).toFixed(2); },
+    stainBB: () => ({ blood: bloodLayer && bloodLayer.bb, debris: debrisLayer && debrisLayer.bb, gib: gibLayer && gibLayer.bb }),
     momState: () => ({ bossIn: !!MOM.bossIn, bossDown: !!MOM.bossDown, lit: MOM.lit, conf: MOM.conf.length, unlock: MOM.unlock.length, barK: MOM.barK }),
     champ: k => { const e = enemies.find(e => !e.dead && !e.crowd); if (e) makeChamp(e, k); return e && e.champ; }, dgTypes: () => dungeon && dungeon.rooms.map(r => r.type),
     phitStart: name => { const p = player; p.move = classMove(PMOVES[name]); p.hitSet = new Set(); p.hitLanded = false; p.lunge = null; p.chain = 0; p.setState('attack', p.move.wind + p.move.act + p.move.rec); return true; },
