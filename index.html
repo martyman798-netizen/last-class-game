@@ -976,7 +976,7 @@ function badgeTouch(t) {                               // a thumb on the SKILL P
   return false;
 }
 function padLabels() {                                  // what the pad says it does
-  const q = c => document.querySelector('#apad .lab.' + c), tp = SET.pad === 'tap'; if (!q('l')) return;
+  const q = c => document.querySelector('#apad .lab.' + c), tp = padTap(); if (!q('l')) return;
   q('l').textContent = tp ? '\u00ab' : 'HIT'; q('r').textContent = tp ? '\u00bb' : 'HIT'; q('c').textContent = tp ? 'TAP' : 'HOLD';
 }
 function floatTo(el, t, side) {                       // centre a pad under the thumb
@@ -1030,10 +1030,6 @@ cv.addEventListener('pointerdown', e => {
 });
 function bagXY(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * LW, (e.clientY - r.top) / r.height * LH]; }
 const heldBy = e => !bagCard.held || bagCard.held.pid === e.pointerId;
-addEventListener('pointermove', e => { if (state === 'levelup' && lvlCard) { const [x, y] = bagXY(e); webPtrMove(x, y, e.pointerId); } });
-addEventListener('pointerup', e => { if (state === 'levelup' && lvlCard) { const [x, y] = bagXY(e); webUp(x, y, e.pointerId); } });
-addEventListener('pointercancel', e => { if (state === 'levelup' && lvlCard && lvlCard.ptrs) { delete lvlCard.ptrs[e.pointerId]; lvlCard.pinch = null; } });
-cv.addEventListener('wheel', e => { if (state === 'levelup' && lvlCard) { e.preventDefault(); const [x, y] = bagXY(e); webZoom(lvlCard, e.deltaY < 0 ? 1.15 : 0.87, x, y); } }, { passive: false });      // only the finger holding the item moves it
 addEventListener('pointermove', e => { if (state === 'bag' && bagCard && heldBy(e)) { const [x, y] = bagXY(e); bagMove(x, y); } });
 addEventListener('pointerup', e => { if (state === 'bag' && bagCard && heldBy(e)) { const [x, y] = bagXY(e); bagUp(x, y); } });
 addEventListener('pointercancel', e => { if (state === 'bag' && bagCard && bagCard.held && heldBy(e)) bagUp(-1, -1); });
@@ -4344,9 +4340,8 @@ const PMOVES = {
 const CLASSES = {
   yoga: {
     name: 'YOGA INSTRUCTOR', sheet: 'inst_yoga', col: '#ce93d8',
-    hp: 90, speed: 1.1, runK: 1.05, dmg: 0.95, stamRegen: 1.35, parry: 15, dodgeIF: 20, dodgeStam: 13,
-    blurb: ['long kicks, easy parries.', 'fragile, heals in peace.'],
-    bars: { HEALTH: 2, POWER: 2, SPEED: 3, STAMINA: 4 },
+    hp: 86, speed: 1.08, runK: 1.02, dmg: 1.04, stamRegen: 1.5, parry: 17, dodgeIF: 22, dodgeStam: 11, atk: 1, jump: 1.08, weight: 0.9,
+    blurb: ['long kicks, the easiest parries.', 'fragile, but heals in peace.'],
     trait: ['ZEN', 'perfect parry/dodge: +50%'],
     sig: ['LEANS TO KICKS  (+15%)', 'WARRIOR PALMS  (heavy)'],
     moves: { heavy: { reach: 56, dmg: 20, push: 12, sever: 'arm' } },
@@ -4355,20 +4350,18 @@ const CLASSES = {
   },
   bb: {
     name: 'BODYBUILDER', sheet: 'inst_bb', col: '#e53935',
-    hp: 125, speed: 0.86, runK: 0.92, dmg: 1.12, stamRegen: 0.78, parry: 8, armor: true, throwK: 1.5,
-    dodgeIF: 12, dodgeStam: 26, dodgeV: 0.8, stamK: 1.25,
-    blurb: ['hits like a truck.', 'slow, gasses out fast.'],
-    bars: { HEALTH: 4, POWER: 4, SPEED: 1, STAMINA: 1 },
+    hp: 165, speed: 0.76, runK: 0.84, dmg: 1.34, stamRegen: 0.72, parry: 7, armor: true, throwK: 1.9, atk: 0.84, push: 1.5, weight: 1.7, jump: 0.94, pool: 90,
+    dodgeIF: 11, dodgeStam: 28, dodgeV: 0.75, stamK: 1.2,
+    blurb: ['twice the health, huge hits.', 'slow, and out of breath fast.'],
     trait: ['IRON', 'heavy swings can\'t be stopped'],
     sig: ['LEANS TO BOXING  (+15%)', 'HAYMAKER  (unstoppable)'],
-    moves: {},
+    moves: { heavy: { dmg: 29, push: 11 } },
     tl: {}
   },
   cyc: {
     name: 'SPIN INSTRUCTOR', sheet: 'inst_cyc', col: '#1e88e5',
-    hp: 95, speed: 1.0, runK: 1.3, dmg: 0.86, stamRegen: 1.1, parry: 9, dodgeIF: 15, dodgeStam: 16,
-    blurb: ['weak start, strong finish.', 'fastest sprint in the gym.'],
-    bars: { HEALTH: 3, POWER: 1, SPEED: 4, STAMINA: 3 },
+    hp: 98, speed: 1.04, runK: 1.34, dmg: 0.8, stamRegen: 1.15, parry: 9, dodgeIF: 15, dodgeStam: 16, atk: 1.12, push: 0.9,
+    blurb: ['light hits that speed up.', 'the longer, the stronger.'],
     trait: ['CADENCE', 'every hit: harder + faster'],
     sig: ['LEANS TO MIX  (+15%)', 'FLYING KNEE  (heavy, travels)'],
     moves: { heavy: { dmg: 21, reach: 46, push: 9, travel: 6.5, sever: 'head' },
@@ -4378,9 +4371,8 @@ const CLASSES = {
   /* the ones you unlock on the crawl. Each borrows a base class's moves and finishers (base), and has a trait of its own. */
   dance: {
     name: 'DANCE INSTRUCTOR', sheet: 'inst_dance', col: '#ec407a', base: 'yoga', lock: 'beat the gym boss in the story',
-    hp: 88, speed: 1.15, runK: 1.1, dmg: 0.92, stamRegen: 1.3, parry: 13, dodgeIF: 22, dodgeStam: 12,
-    blurb: ['light on her feet.', 'keep the beat, hit harder.'],
-    bars: { HEALTH: 2, POWER: 2, SPEED: 4, STAMINA: 3 },
+    hp: 80, speed: 1.18, runK: 1.08, dmg: 0.86, stamRegen: 1.3, parry: 13, dodgeIF: 24, dodgeStam: 10, atk: 1.3, push: 0.8, weight: 0.8, jump: 1.1,
+    blurb: ['the fastest attacks of all.', 'keep the beat, hit harder.'],
     trait: ['RHYTHM', 'hits on a steady beat: up to +40%'],
     sig: ['LEANS TO KICKS  (+15%)', 'GRAND LUNGE  (heavy)'],
     moves: { heavy: { reach: 56, dmg: 19, push: 12, sever: 'arm' } },
@@ -4388,9 +4380,8 @@ const CLASSES = {
   },
   kick: {
     name: 'KICKBOXING COACH', sheet: 'inst_kick', col: '#d32f2f', base: 'cyc', lock: 'beat the burger joint in the story',
-    hp: 105, speed: 1.0, runK: 1.15, dmg: 1.04, stamRegen: 1.0, parry: 12, dodgeIF: 15, dodgeStam: 16,
-    blurb: ['kicks land heavier.', 'a parry kicks straight back.'],
-    bars: { HEALTH: 3, POWER: 3, SPEED: 2, STAMINA: 2 },
+    hp: 120, speed: 0.96, runK: 1.1, dmg: 1.1, stamRegen: 0.95, parry: 13, dodgeIF: 15, dodgeStam: 17, atk: 0.96, push: 1.1, weight: 1.25, poiseK: 1.35,
+    blurb: ['staggers people quickly.', 'a parry kicks straight back.'],
     trait: ['CHECK', 'kicks +20%, parries kick back'],
     sig: ['LEANS TO MIX  (+15%)', 'FLYING KNEE  (heavy, travels)'],
     moves: { heavy: { dmg: 23, reach: 46, push: 10, travel: 6.5, sever: 'head' }, dash: { dmg: 16 } },
@@ -4398,9 +4389,8 @@ const CLASSES = {
   },
   run: {
     name: 'RUNNING COACH', sheet: 'inst_run', col: '#cddc39', base: 'cyc', lock: 'beat Legday Pete in the story',
-    hp: 92, speed: 1.18, runK: 1.45, dmg: 0.9, stamRegen: 1.45, parry: 9, dodgeIF: 16, dodgeStam: 13,
-    blurb: ['never stops moving.', 'the pace becomes power.'],
-    bars: { HEALTH: 2, POWER: 2, SPEED: 4, STAMINA: 4 },
+    hp: 88, speed: 1.3, runK: 1.5, dmg: 0.95, stamRegen: 1.7, parry: 9, dodgeIF: 17, dodgeStam: 12, atk: 1.08, weight: 0.85, jump: 1.06, pool: 130,
+    blurb: ['by far the fastest on foot.', 'the pace becomes power.'],
     trait: ['PACE', 'keep moving: up to +40%'],
     sig: ['LEANS TO MIX  (+15%)', 'FLYING KNEE  (heavy, travels)'],
     moves: { heavy: { dmg: 20, reach: 46, push: 9, travel: 7.5, sever: 'head' }, dash: { dmg: 17 } },
@@ -4408,15 +4398,19 @@ const CLASSES = {
   },
   swim: {
     name: 'SWIM COACH', sheet: 'inst_swim', col: '#1e88e5', base: 'bb', lock: 'finish the story, or win AFTER HOURS',
-    hp: 115, speed: 0.95, runK: 1.0, dmg: 1.02, stamRegen: 1.25, parry: 10, throwK: 1.3, dodgeIF: 14, dodgeStam: 18,
-    blurb: ['big lungs, long arms.', 'slippery from behind.'],
-    bars: { HEALTH: 4, POWER: 3, SPEED: 2, STAMINA: 3 },
+    hp: 135, speed: 0.88, runK: 0.95, dmg: 0.95, stamRegen: 1.2, parry: 10, throwK: 1.5, dodgeIF: 14, dodgeStam: 19, atk: 0.92, push: 1.35, weight: 1.35, pool: 140,
+    blurb: ['longest reach, endless stamina.', 'tough, but no sprinter.'],
     trait: ['SLIPPERY', 'hits from behind: -40%'],
     sig: ['LEANS TO BOXING  (+15%)', 'BUTTERFLY  (heavy)'],
     moves: {},
     tl: {}
   }
 };
+/* the numbers above, per class: atk = attack speed, push = how far a hit sends them, weight = how little a hit moves him, jump, pool = stamina,
+   poiseK = how fast he breaks their balance. The bars on the select screen are worked out from them (1-10), so they can't lie. */
+const classBars = c => { const f = v => clamp(v, 1, 10); return {
+  HEALTH: f(c.hp / 17), POWER: f((c.dmg - 0.7) / 0.066), SPEED: f((c.speed * (0.5 + 0.5 * c.runK) - 0.6) / 0.1025), 'ATTACK SPEED': f((c.atk - 0.76) / 0.054),
+  STAMINA: f((c.pool || 100) * c.stamRegen / (c.stamK || 1) / 22), REFLEXES: f((c.parry + c.dodgeIF - 14) / 2.6) }; };
 const CLASS_KEYS = ['yoga', 'bb', 'cyc', 'dance', 'kick', 'run', 'swim'];
 const CB = () => CLASSES[CLS].base || CLS;              // the class whose moves, finishers, branch and subclasses this one uses
 let UNLOCKS = loadJSON('lastclass.unlocks', {}) || {};
@@ -4448,7 +4442,8 @@ function startZen(p) {
 function stepClassTrait(p) {
   if (CLS === 'run') {                                  // PACE: builds while you keep moving, bleeds off when you stand still
     const moving = ['walk', 'run'].includes(p.st) || (p.st === 'attack' && p.pace > 0);
-    p.pace = clamp((p.pace || 0) + (p.st === 'run' ? 1.6 : moving ? 0.6 : -1.2), 0, 300);
+    p.pace = clamp((p.pace || 0) + (p.st === 'run' ? 1.6 : moving ? 0.6 : -1.2) * (passives.r_pace && moving ? 1.6 : 1), 0, 300);
+    if (passives.r_wind && p.st === 'run') p.stam = Math.min(p.maxstam, p.stam + 0.6);
     if (p.pace >= 300 && stateT % 3 === 0) burst(p.x - p.face * 8, p.y - rnd(8, 36), 1, '#cddc39', 0.8);
   }
   if (CLS === 'dance' && p.groove > 0 && performance.now() - (p.beatLast || 0) > 1600 && stateT % 30 === 0) p.groove = Math.max(0, p.groove - 1);   // stop dancing: the groove fades
@@ -4853,20 +4848,20 @@ const SLOTS = ['HANDS', 'FEET', 'BODY', 'GEAR'];
 const RARITY = [null, { n: 'COMMON', c: '#e0e0e0' }, { n: 'RARE', c: '#4fc3f7' }, { n: 'EPIC', c: '#ff9800' }];
 const ITEMS = {
   // ---- HANDS ----
-  wraps:    { slot: 'HANDS', name: 'TAPED WRAPS',      rar: 1, col: '#f5f5f5', pal: { hand: [245, 245, 240] }, up: 'box1',     fx: { jab: 0.25, dmg: 0.03 },
+  wraps:    { slot: 'HANDS', name: 'TAPED WRAPS',      rar: 1, col: '#f5f5f5', pal: { hand: [245, 245, 240] }, up: 'jab',     fx: { jab: 0.25, dmg: 0.03 },
               desc: 'punches hit 25% harder' },
   chalk:    { slot: 'HANDS', name: 'CHALKED HANDS',    rar: 1, col: '#cfd8dc', pal: { hand: [214, 222, 228] }, up: 'grab',     fx: { throw: 0.5 },
               desc: 'throws hit 50% harder' },
-  boxing:   { slot: 'HANDS', name: 'BOXING GLOVES',    rar: 2, col: '#e53935', pal: { hand: [229, 57, 53] }, up: 'box1',       fx: { jab: 0.15, parry: 3, parryHeal: 6 },
+  boxing:   { slot: 'HANDS', name: 'BOXING GLOVES',    rar: 2, col: '#e53935', pal: { hand: [229, 57, 53] }, up: 'jab',       fx: { jab: 0.15, parry: 3, parryHeal: 6 },
               desc: 'punches +15%; a bigger parry window; every parry heals 6' },
-  mma:      { slot: 'HANDS', name: 'MMA GLOVES',       rar: 2, col: '#78909c', pal: { hand: [70, 80, 90] }, up: 'mix1',        fx: { clinch: 0.4, jab: 0.1 },
+  mma:      { slot: 'HANDS', name: 'MMA GLOVES',       rar: 2, col: '#78909c', pal: { hand: [70, 80, 90] }, up: 'jab',        fx: { clinch: 0.4, jab: 0.1 },
               desc: 'elbows and knees hit 40% harder; punches +10%' },
   lifting:  { slot: 'HANDS', name: 'LIFTING GLOVES',   rar: 2, col: '#6d4c41', pal: { hand: [93, 64, 55] }, up: 'weapons',     fx: { wpnK: 0.3, wpnUses: 0.5 },
               desc: 'weapons hit 30% harder and last longer' },
   spiked:   { slot: 'HANDS', name: 'SPIKED GLOVES',    rar: 3, col: '#d32f2f', pal: { hand: [183, 28, 28] }, up: 'finisher',   fx: { finHeal: 12, limb: 0.35 },
               desc: 'every finisher heals 12; limbs come off sooner' },
   // ---- FEET ----
-  steel:    { slot: 'FEET',  name: 'STEEL-TOE BOOTS',  rar: 1, col: '#90a4ae', pal: { shoe: [120, 144, 156] }, up: 'kick1',    fx: { kick: 0.3, kick3: 1 },
+  steel:    { slot: 'FEET',  name: 'STEEL-TOE BOOTS',  rar: 1, col: '#90a4ae', pal: { shoe: [120, 144, 156] }, up: 'kick2',    fx: { kick: 0.3, kick3: 1 },
               desc: 'kicks +30%; the last kick of the combo knocks them down' },
   shins:    { slot: 'FEET',  name: 'SHIN GUARDS',      rar: 2, col: '#f5f5f5', pal: { shoe: [230, 230, 225] }, up: 'kick2',   fx: { kick: 0.15, hobbleK: 1 },
               desc: 'kicks +15%; low kicks hobble twice as long' },
@@ -4883,7 +4878,7 @@ const ITEMS = {
               desc: 'blocking barely hurts; take 5% less damage' },
   compress: { slot: 'BODY',  name: 'COMPRESSION TOP',  rar: 1, col: '#424242', pal: { shirt: [48, 48, 52] }, up: 'heavy',       fx: { heavyK: 0.25, stam: 0.15 },
               desc: 'haymakers hit 25% harder; stamina +15%' },
-  singlet:  { slot: 'BODY',  name: 'RIPPED SINGLET',   rar: 2, col: '#eeeeee', pal: { shirt: [236, 236, 236] }, up: 'launch',    fx: { juggleK: 0.4 },
+  singlet:  { slot: 'BODY',  name: 'RIPPED SINGLET',   rar: 2, col: '#eeeeee', pal: { shirt: [236, 236, 236] }, up: 'aLLH',    fx: { juggleK: 0.4 },
               desc: 'enemies in the air take 40% more damage' },
   vest:     { slot: 'BODY',  name: 'WEIGHTED VEST',    rar: 2, col: '#607d8b', pal: { shirt: [84, 110, 122] }, up: 'dfa',       fx: { hp: 25, dfaK: 0.5, speed: -0.05 },
               desc: 'death-from-above craters 50% bigger; +25 max health' },
@@ -4928,7 +4923,7 @@ const ITEMS = {
               desc: 'food and water heal double; kills heal 2' }
 };
 const UP_NAME = id => id === 'jab' ? 'PUNCHES' : id === 'block' ? 'BLOCK' : SKILLS[id] ? SKILLS[id].n : PASSIVES[id] ? PASSIVES[id].n : null;
-const upKnown = id => !id || id === 'jab' || id === 'block' || has(id);
+const upKnown = id => !id || id === 'jab' || id === 'block' || has(id) || (SKILLS[id] && !kit(id));
 ITEMS.shaker.ico = 'can'; ITEMS.watch.ico = 'watch';
 let CLS = 'bb', gear = {}, seenLoot = new Set(), loot = [], lootCard = null, bag = [], bagCard = null;
 const C = () => CLASSES[CLS];
@@ -5095,24 +5090,41 @@ const STEP = {
   superman: { base: 'l3', dmg: 17, reach: 44, wind: 7, act: 5, rec: 14, poise: 4, stam: 10, push: 8, punch: 1, sever: 'head', travel: 5, end: { knockdown: true },
            tl: { wind: [['lungeW', 4], 'lungeM'], act: ['lungeS'], rec: [['lungeS', 2], 'lungeR'] } }
 };
+// the strings only one class has: the same drawn poses, their own timing, reach and weight
+const stepOf = (from, o) => { const m = Object.assign({}, STEP[from], o); if (!('end' in o)) delete m.end; return m; }, KD = { knockdown: true };
+STEP.hik    = stepOf('round',  { base: 'l2', dmg: 11, reach: 50, wind: 4, rec: 8, poise: 3, stam: 7, push: 2, tl: { wind: [['hiKickW', 3], 'hiKickM'], act: ['hiKickS'], rec: ['kickR', 'kickR2'] } });
+STEP.flyk   = stepOf('superman', { dmg: 21, reach: 44, wind: 8, rec: 13, travel: 6, push: 10, punch: 0, kick: 1, end: KD, tl: { wind: [['flyKneeW', 6], 'flyKneeM'], act: ['flyKneeS'], rec: ['flyKneeR', 'landR'] } });
+STEP.dflick = stepOf('lowk',   { base: 'l1', dmg: 6,  reach: 44, wind: 3, act: 3, rec: 5, poise: 1, stam: 4, push: 1, low: 0 });      // DANCE: flick, turn, spin
+STEP.dturn  = stepOf('round',  { base: 'l2', dmg: 8,  reach: 46, wind: 4, act: 4, rec: 6, poise: 2, stam: 5, push: 1.5 });
+STEP.dheel  = stepOf('hik',    { dmg: 9,  wind: 3, rec: 6, stam: 5 });
+STEP.dspin  = stepOf('spin',   { dmg: 14, wind: 6, rec: 11, stam: 8, push: 7, end: KD });
+STEP.dlunge = stepOf('superman', { dmg: 19, reach: 58, wind: 7, rec: 12, travel: 2, push: 11, end: KD });
+STEP.tlow   = stepOf('lowk',   { dmg: 11, reach: 42, poise: 4, rec: 9 });                                                             // MUAY THAI: everything lands heavy
+STEP.tround = stepOf('round',  { dmg: 18, poise: 5, rec: 14, end: KD });
+STEP.rjab   = stepOf('mjab',   { dmg: 6,  reach: 38, travel: 3.2 });                                                                 // HIT AND RUN: every hit carries him forward
+STEP.rknee  = stepOf('knee',   { dmg: 10, reach: 36, travel: 4, rec: 7 });
+STEP.rcross = stepOf('cross',  { dmg: 9,  reach: 42, travel: 3.5 });
+STEP.rdive  = stepOf('superman', { dmg: 15, reach: 46, wind: 6, rec: 10, travel: 6.5, end: KD });
+STEP.sarm   = stepOf('cross',  { base: 'l1', dmg: 7,  reach: 50, wind: 4, rec: 7, poise: 2, push: 2 });                              // STROKES: long arms
+STEP.sarm2  = stepOf('hook',   { base: 'l2', dmg: 10, reach: 48, wind: 4, act: 4, rec: 8, stam: 6, push: 3 });
+STEP.sbody  = stepOf('body',   { dmg: 9,  reach: 44 });
+STEP.sover  = stepOf('hook',   { dmg: 17, reach: 50, wind: 7, rec: 13, poise: 5, push: 7, end: KD, tl: { wind: [['axeW', 4], 'axeM'], act: ['axeS'], rec: ['axeR'] } });
+STEP.sfly   = stepOf('superman', { dmg: 22, reach: 62, wind: 8, rec: 14, travel: 1.5, push: 13, wide: true, end: KD });
+/* Every class fights in its own way: `base` = the two hits everyone starts with, then what the tree adds to the string:
+   third (THIRD HIT), mid (one more in the middle, LONGER STRING), fin (the big finish, FINISHING HIT). */
 const STYLES = {
-  box:  { n: 'BOXING', col: '#e53935', lean: 'bb',   nodes: ['box1', 'box2', 'handspd', 'box3'] },
-  kick: { n: 'KICKS',  col: '#ffd23f', lean: 'yoga', nodes: ['kick1', 'kick2', 'legs', 'kick3'] },
-  mix:  { n: 'MIX',    col: '#4fc3f7', lean: 'cyc',  nodes: ['mix1', 'mix2', 'flow', 'mix3'] }
+  yoga:  { n: 'LONG KICKS',  col: '#ce93d8', base: ['teep', 'lowk'],     mid: 'hik',   third: 'round',  fin: 'spin' },
+  bb:    { n: 'BOXING',      col: '#ff5a4e', base: ['jab', 'cross'],     mid: 'body',  third: 'hook',   fin: 'upper' },
+  cyc:   { n: 'MIX',         col: '#42a5f5', base: ['mjab', 'mlowk'],    mid: 'elbow', third: 'mcross', fin: 'superman' },
+  dance: { n: 'DANCE STEPS', col: '#ec407a', base: ['dflick', 'dturn'],  mid: 'dheel', third: 'dspin',  fin: 'dlunge' },
+  kick:  { n: 'MUAY THAI',   col: '#ff7043', base: ['mjab', 'tlow'],     mid: 'knee',  third: 'tround', fin: 'flyk' },
+  run:   { n: 'HIT AND RUN', col: '#cddc39', base: ['rjab', 'rknee'],    mid: 'rcross', third: 'rdive', fin: 'flyk' },
+  swim:  { n: 'STROKES',     col: '#26c6da', base: ['sarm', 'sarm2'],    mid: 'sbody', third: 'sover',  fin: 'sfly' }
 };
-const STYLE_OF = {}; for (const k in STYLES) STYLES[k].nodes.forEach(n => { STYLE_OF[n] = k; });
-const leanStyle = () => Object.keys(STYLES).find(k => STYLES[k].lean === CB()) || 'box';
-function styleOf() {                                      // the style you've committed to (none yet: just the jab)
-  if (!progression()) return leanStyle();
-  for (const k in STYLES) if (STYLES[k].nodes.some(n => learned.has(n) || passives[n])) return k;
-  return null;
-}
+const styleOf = () => CLS;
 function styleChain() {
-  const st = styleOf();
-  if (st === 'box')  return ['jab', 'cross'].concat(has('box2') ? ['body'] : [], ['hook'], has('box3') ? ['upper'] : []);
-  if (st === 'kick') return ['teep', 'lowk', 'round'].concat(has('kick3') ? ['spin'] : []);
-  if (st === 'mix')  return ['mjab', 'mlowk', 'mcross'].concat(has('mix3') ? ['superman'] : []);
-  return tapOn() ? ['jab', 'cross'] : ['jab'];
+  const S = STYLES[CLS]; if (!has('s3')) return S.base;
+  return S.base.concat(has('s4') ? [S.mid] : [], [S.third], has('s5') ? [S.fin] : []);
 }
 function styleMove(p) {
   const ch = styleChain();
@@ -5120,19 +5132,19 @@ function styleMove(p) {
   let id = ch[p.chain];
   const last = p.chain === ch.length - 1;
   // the clinch: inside their reach, the mix combo turns into elbows and knees
-  if (styleOf() === 'mix' && has('mix2') && p.chain > 0 && !last) {
+  if (kit('mix2') && has('mix2') && p.chain > 0 && !last) {
     const close = enemies.some(e => !e.dead && !e.crowd && e.st !== 'down' && (e.x - p.x) * p.face > -4 && Math.abs(e.x - p.x) < 30 && Math.abs(e.y - p.y) < 14);
     if (close) id = p.chain === 1 ? 'elbow' : 'knee';
   }
-  const S = STEP[id], st = styleOf();
+  const S = STEP[id];
   const m = Object.assign({}, PMOVES[S.base], S, { name: S.base, step: id, knockdown: false, launch: false });
   delete m.end;
   if (last && S.end) Object.assign(m, S.end);
-  if (st && STYLES[st].lean === CB()) m.dmg = Math.round(m.dmg * 1.15 * 10) / 10;   // your class's natural style
-  if (st === 'box' && passives.handspd) m.rec = Math.max(3, Math.round(m.rec * 0.8));
-  if (st === 'mix' && passives.flow) { m.dmg = Math.round(m.dmg * 1.12 * 10) / 10; m.stam = Math.round(m.stam * 0.8); }
-  if (S.low && has('kick2') && st === 'kick') m.hobble = 1;
-  if (id === 'body') m.poise = has('box2') ? 4 : 2;
+  m.dmg = Math.round(m.dmg * (1.15 + 0.1 * ((rk('s3') > 1) + (rk('s4') > 1) + (rk('s5') > 1))) * 10) / 10;   // (each of the string's nodes, taken twice: +10%)
+  if (passives.handspd) m.rec = Math.max(3, Math.round(m.rec * 0.8));
+  if (passives.flow) { m.dmg = Math.round(m.dmg * 1.12 * 10) / 10; m.stam = Math.round(m.stam * 0.8); }
+  if (S.low && kit('kick2') && has('kick2')) m.hobble = 1;
+  if (id === 'body') m.poise = 4;
   p.chain = last ? 0 : p.chain + 1;
   logEv('step:' + id);
   return m;
@@ -5355,47 +5367,39 @@ const ELITES = {
                        rage: { near: [['belly', 'hammer'], ['hammer', 'hammer'], ['belly', 'belly']],
                                far: [['flop', 'flop'], ['burger', 'flop'], ['burger', 'burger']] } } }
 };
-/* ---------- COMBO ARTS: named combos you unlock on the skill tree ----------
-   Each fighting style has three. Every hit before the last one has to LAND, then the last press turns into the art:
-   a bigger move, a beat of slow motion, a zoom and its name on screen. They unlock with the style's tree nodes
-   (1st, 2nd and 4th: box1/box2/box3, kick1/kick2/kick3, mix1/mix2/mix3). p.seq = the landed hits so far ('L'/'H'),
-   p.seqPend = the swing that hasn't landed yet (it starts the string over if it misses), p.seqT = time left to go on.
-   ART.slow = half-speed frames (update() skips every other one, inputs wait), ART.show = the callout. */
-const ARTS = {
-  box:  [ { id: 'onetwo',  n: 'ONE-TWO UPPERCUT', seq: 'LLH',  step: 'upper', dmgK: 1.5, launch: true, slow: 20 },
-          { id: 'liver',   n: 'LIVER SHOT',       seq: 'LLLH', step: 'body',  dmgK: 2.4, knockdown: true, guardBreak: true, push: 4, slow: 44, last: true },
-          { id: 'skyhook', n: 'SKY HOOK',         seq: 'LLHH', step: 'hook',  dmgK: 2.6, juggle: true, knockdown: true, push: 12, slow: 52, last: true } ],
-  kick: [ { id: 'crescent', n: 'CRESCENT LIFT',   seq: 'LLH',  step: 'round', dmgK: 1.4, launch: true, slow: 20 },
-          { id: 'spartan',  n: 'SPARTAN TEEP',    seq: 'LLLH', step: 'teep',  dmgK: 2.6, knockdown: true, guardBreak: true, push: 15, slow: 44, last: true },
-          { id: 'tornado',  n: 'TORNADO KICK',    seq: 'LLHH', step: 'spin',  dmgK: 2.2, juggle: true, knockdown: true, wide: true, push: 14, slow: 52, last: true } ],
-  mix:  [ { id: 'kneelift', n: 'KNEE LIFT',       seq: 'LLH',  step: 'knee',  dmgK: 1.6, launch: true, slow: 20 },
-          { id: 'spelbow',  n: 'SPINNING ELBOW',  seq: 'LLLH', step: 'elbow', dmgK: 2.6, knockdown: true, guardBreak: true, push: 6, slow: 44, last: true },
-          { id: 'superman2', n: 'SUPERMAN SMASH', seq: 'LLHH', step: 'superman', dmgK: 2.3, juggle: true, knockdown: true, push: 13, slow: 52, last: true } ]
+/* ---------- COMBO ARTS: the pattern you tap picks the attack ----------
+   tap = 'L', hold = 'H', a short wait = '-' (on a keyboard: LIGHT and HEAVY). Every class has its own: two `simple` ones everybody can do from
+   the start (touch only: no slow motion), five that the tree teaches (`sk` = the node; taken twice it hits 30% harder) and a SIGNATURE (`sig`, hold tap hold)
+   at the end of the tree, whose special effect is sigFx. The last press turns into the art: a bigger move, a beat of slow motion, a zoom, its name.
+   `whole` = only as a pattern of its own, not as the tail of a longer one; `ground` = hits someone lying down.
+   p.seq = the hits so far, p.seqPend = the swing that hasn't landed yet, p.seqT = time left to go on. TAP.q = presses waiting their turn
+   (a fast thumb is faster than his fists), TAP.idle = how long since. ART.slow = half-speed frames, ART.show = the callout. */
+const ART_BASE = {                                            // what each pattern is for, in every class
+  aLLH:  { seq: 'LLH',  dmgK: 1.5, launch: true, slow: 20 },
+  aLHL:  { seq: 'LHL',  dmgK: 1.7, knockdown: true, push: 9, slow: 30, whole: true, last: true },
+  aLLLH: { seq: 'LLLH', dmgK: 2.5, knockdown: true, guardBreak: true, push: 6, slow: 44, last: true },
+  aLLwL: { seq: 'LL-L', dmgK: 1.5, knockdown: true, wide: true, push: 11, slow: 36, last: true },
+  aLLHH: { seq: 'LLHH', dmgK: 2.4, juggle: true, knockdown: true, push: 13, slow: 52, last: true },
+  aHLH:  { seq: 'HLH',  dmgK: 2.6, knockdown: true, guardBreak: true, push: 8, slow: 60, whole: true, last: true, sig: true },
+  LH:    { seq: 'LH',   dmgK: 1.5, push: 3, slow: 0, simple: true },
+  HL:    { seq: 'HL',   dmgK: 1.4, slow: 0, simple: true, whole: true, ground: true, last: true }
 };
-/* TAP COMBOS (SETTINGS > ATTACK PAD: TAP; touch only): the right thumb only taps and holds, the pattern picks the attack.
-   T tap = 'L', hold = 'H', a short wait = '-'. On top of ARTS (tap tap hold, tap tap tap hold, tap tap hold hold) each style has
-   two simple attacks everyone can do from the start (`simple`: no node, no slow motion) and two more combos (`node` = which of
-   the style's tree nodes teaches it). `whole` = only as a pattern of its own, not as the tail of a longer one; `ground` = hits
-   someone lying down. TAP.q = presses waiting their turn (a fast thumb is faster than his fists), TAP.idle = how long since. */
-const TAP_ARTS = {
-  box:  [ { id: 'tbody',  n: 'BODY BLOW',    seq: 'LH',   step: 'body',  dmgK: 1.6, push: 3, slow: 0, simple: true },
-          { id: 'tpound', n: 'GROUND POUND', seq: 'HL',   step: 'body',  dmgK: 1.5, slow: 0, simple: true, whole: true, ground: true, last: true },
-          { id: 'tdemp',  n: 'BOB AND WEAVE', seq: 'LHL', step: 'hook',  dmgK: 1.7, knockdown: true, push: 9, slow: 30, whole: true, last: true, node: 0 },
-          { id: 'tback',  n: 'SPINNING BACKFIST', seq: 'LL-L', step: 'hook', dmgK: 1.6, knockdown: true, wide: true, push: 11, slow: 36, last: true, node: 2 } ],
-  kick: [ { id: 'tshin',  n: 'SHIN CHOP',    seq: 'LH',   step: 'lowk',  dmgK: 1.4, push: 2, slow: 0, simple: true },
-          { id: 'tstomp', n: 'STOMP',        seq: 'HL',   step: 'lowk',  dmgK: 1.3, slow: 0, simple: true, whole: true, ground: true, last: true },
-          { id: 'tswitch', n: 'SWITCH KICK', seq: 'LHL',  step: 'round', dmgK: 1.5, knockdown: true, push: 10, slow: 30, whole: true, last: true, node: 0 },
-          { id: 'twind',  n: 'WINDMILL',     seq: 'LL-L', step: 'spin',  dmgK: 1.2, knockdown: true, wide: true, push: 12, slow: 36, last: true, node: 2 } ],
-  mix:  [ { id: 'tknee',  n: 'SHORT KNEE',   seq: 'LH',   step: 'knee',  dmgK: 1.2, push: 3, slow: 0, simple: true },
-          { id: 'tdrop',  n: 'KNEE DROP',    seq: 'HL',   step: 'knee',  dmgK: 1.1, slow: 0, simple: true, whole: true, ground: true, last: true },
-          { id: 'tcut',   n: 'ELBOW CUT',    seq: 'LHL',  step: 'elbow', dmgK: 1.7, knockdown: true, push: 8, slow: 30, whole: true, last: true, node: 0 },
-          { id: 'tcycl',  n: 'CYCLONE',      seq: 'LL-L', step: 'spin',  dmgK: 1.2, knockdown: true, wide: true, push: 12, slow: 36, last: true, node: 2 } ]
-};
+const ART_FOR = { aLLH: 'throws them in the air', aLHL: 'a hard finish', aLLLH: 'breaks their block', aLLwL: 'hits everyone around you', aLLHH: 'the big one', aHLH: 'your signature' };
+const ARTS = {}; Object.entries({
+  bb:    [['aLLH', 'onetwo', 'ONE-TWO UPPERCUT', 'upper'], ['aLHL', 'tdemp', 'BOB AND WEAVE', 'hook'], ['aLLLH', 'liver', 'LIVER SHOT', 'body'], ['aLLwL', 'tback', 'SPINNING BACKFIST', 'hook'], ['aLLHH', 'skyhook', 'SKY HOOK', 'hook'], ['aHLH', 'orm', 'ONE REP MAX', 'upper'], ['LH', 'tbody', 'BODY BLOW', 'body'], ['HL', 'tpound', 'GROUND POUND', 'body']],
+  yoga:  [['aLLH', 'crescent', 'CRESCENT LIFT', 'round'], ['aLHL', 'tswitch', 'SWITCH KICK', 'hik', 1.8], ['aLLLH', 'spartan', 'SPARTAN TEEP', 'teep', 2.8, 15], ['aLLwL', 'twind', 'WINDMILL', 'spin', 1.2], ['aLLHH', 'tornado', 'TORNADO KICK', 'spin', 2.1], ['aHLH', 'sunsal', 'SUN SALUTATION', 'hik'], ['LH', 'tshin', 'SHIN CHOP', 'lowk'], ['HL', 'tstomp', 'STOMP', 'lowk']],
+  cyc:   [['aLLH', 'kneelift', 'KNEE LIFT', 'knee'], ['aLHL', 'tcut', 'ELBOW CUT', 'elbow'], ['aLLLH', 'spelbow', 'SPINNING ELBOW', 'elbow'], ['aLLwL', 'tcycl', 'CYCLONE', 'spin', 1.2], ['aLLHH', 'superman2', 'SUPERMAN SMASH', 'superman'], ['aHLH', 'lastk', 'LAST KILOMETRE', 'flyk', 2.2], ['LH', 'tknee', 'SHORT KNEE', 'knee', 1.2], ['HL', 'tdrop', 'KNEE DROP', 'knee', 1.1]],
+  dance: [['aLLH', 'dpop', 'POP UP', 'hik', 1.6], ['aLHL', 'dhip', 'HIP CHECK', 'body', 2.2], ['aLLLH', 'ddrop', 'DROP THE BEAT', 'dheel', 3], ['aLLwL', 'dpir', 'PIROUETTE', 'dspin', 1.6], ['aLLHH', 'dfin', 'GRAND FINALE', 'dlunge', 2.2], ['aHLH', 'denc', 'CURTAIN CALL', 'dspin', 2.4], ['LH', 'dtoe', 'TOE TAP', 'dturn', 1.6], ['HL', 'dstomp', 'HEEL STOMP', 'lowk']],
+  kick:  [['aLLH', 'krise', 'RISING KNEE', 'knee', 1.7], ['aLHL', 'kslice', 'SLICING ELBOW', 'elbow', 1.9], ['aLLLH', 'ktree', 'TREE CHOPPER', 'tlow', 2.9], ['aLLwL', 'kaxe', 'SWEEPING ROUNDHOUSE', 'tround', 1.4], ['aLLHH', 'kfly', 'FLYING KNEE', 'flyk', 2.1], ['aHLH', 'k8', 'EIGHT LIMBS', 'tround', 1.8], ['LH', 'kin', 'INSIDE LOW KICK', 'tlow', 1.4], ['HL', 'kstomp', 'STOMP', 'lowk']],
+  run:   [['aLLH', 'rhurd', 'HURDLE', 'rknee', 1.9], ['aLHL', 'rshould', 'SHOULDER CHARGE', 'rcross', 2.2], ['aLLLH', 'rkick', 'FINAL KICK', 'rdive', 2.2], ['aLLwL', 'rturn', 'U-TURN', 'spin', 1.2], ['aLLHH', 'rphoto', 'LAST SPRINT', 'flyk', 2.1], ['aHLH', 'rmara', 'MARATHON', 'rdive', 2.2], ['LH', 'rsk', 'STRIDE KNEE', 'rknee', 1.4], ['HL', 'rover', 'RUN OVER', 'lowk']],
+  swim:  [['aLLH', 'sbreach', 'BREACH', 'upper', 1.6], ['aLHL', 'sback', 'BACKSTROKE', 'sarm2', 1.9], ['aLLLH', 'sflop', 'BELLY FLOP', 'sbody', 2.8], ['aLLwL', 'swhirl', 'WHIRLPOOL', 'sarm2', 1.7], ['aLLHH', 'scannon', 'CANNONBALL', 'sover', 2.2], ['aHLH', 'stsu', 'TSUNAMI', 'sfly', 2], ['LH', 'srib', 'RIB SHOT', 'sbody', 1.5], ['HL', 'spound', 'GROUND POUND', 'body']]
+}).forEach(([c, L]) => { ARTS[c] = L.map(([sk, id, n, step, dmgK, push]) => Object.assign({}, ART_BASE[sk], { sk, id, n, step }, dmgK ? { dmgK } : {}, push ? { push } : {})); });
+const artBy = sk => ARTS[CLS].find(a => a.sk === sk);
 const TAP = { q: [], gap: false, far: false, idle: 0, upAt: 0, waited: false, cue: 0, finger: false, show: 0, lastSeq: '' };
 const TAP_HOLD_MS = 190, TAP_GAP = 15, TAP_GAP_MS = 440;
-const tapOn = () => SET.pad === 'tap' && isTouch() && !GP.active;
-const tapStyle = () => styleOf() || leanStyle();
-const tapKnows = q => q.simple || has(STYLES[tapStyle()].nodes[q.node]) || !!passives[STYLES[tapStyle()].nodes[q.node]];
+const padTap = () => SET.pad !== 'swipe';                     // the owner's choice: tapping is how you attack on a phone, swiping is the option
+const tapOn = () => padTap() && isTouch() && !GP.active;
+const tapStyle = () => CLS;
 const tapOpen = () => { const p = player; return !!p && (TAP.q.length > 0 || (p.seqT > 0 && !!p.seq) || !!p.seqPend && (p.seqT > 0 || p.st === 'attack') || p.airY > 0 || !!p.carry); };   // in the middle of a pattern: a hold hits at once, it doesn't charge
 function tapPush(k, o) { if (TAP.q.length < 3) TAP.q.push(Object.assign({ k, age: 0 }, o)); }
 const tapGap = () => { const p = player; return !!p && !TAP.q.length && (TAP.idle >= TAP_GAP || performance.now() - TAP.upAt > TAP_GAP_MS) && p.seqT > 0 && !!p.seq && (!p.seqPend || p.st !== 'attack'); };   // waited: a moment after the move, or (slow kicks) a moment after the thumb came up
@@ -5403,6 +5407,9 @@ function tapClear() { const h = TAP.q[0]; if (h && h.live) buf[h.k] = 0; TAP.q.l
 function stepTaps(p) {                                       // once a tick, before the buttons are read: hand him the next press
   if (!tapOn()) { tapClear(); return; }
   if (['hurt', 'down', 'held', 'grabbed'].includes(p.st) || p.dead) { tapClear(); TAP.idle = 0; return; }
+  if (!SET.padTold && !cardsOff && !lesson && !tutorial && SET.lessonDone && !(banner && banner.t > 0) && enemies.some(e => !e.dead && !e.crowd)) {   // someone who learned the old way: say it once
+    SET.padTold = true; saveSet(); banner = { a: 'NEW: JUST TAP', b: 'tap = punch, hold = heavy, patterns = combos. the list: pause > CONTROLS', t: 330, T: 330 };
+  }
   let h = TAP.q[0];
   if (h && h.live && !(buf[h.k] > 0)) { TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }          // used
   else if (h && ++h.age > 45) { if (h.live) buf[h.k] = 0; TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }
@@ -5423,27 +5430,17 @@ function groundHit(p, e, mv) {                               // on someone lying
   dust(e.x, e.y, 8, p.face); ring(e.x, e.y - 4, '#ffd23f', 4, 30); if (e.sk) { e.sk.cz += 4; } PCAM.kick = Math.max(PCAM.kick, 0.12);
   if (e.hp <= 0) killEnemy(e);
 }
-const ART_NODE = [0, 1, 3];                                   // which of the style's four tree nodes unlocks each
 const ART = { slow: 0, slowMax: 0, show: null, done: {}, known: null, force: false, drawT: 0 };
 const artWords = s => s.split('').map(c => tapOn() ? { L: 'TAP', H: 'HOLD', '-': 'WAIT' }[c] : c === 'L' ? 'LIGHT' : 'HEAVY').join('  ');
 function artsOn() {
-  const st = styleOf();
   if (cardsOff && !ART.force) return [];                     // test mode: off unless a test asks (old tests expect plain moves)
-  if (tapOn()) return TAP_ARTS[tapStyle()].filter(tapKnows).concat(st ? ARTS[st].filter((a, i) => has(STYLES[st].nodes[ART_NODE[i]])) : []);
-  if (!st) return [];
-  return ARTS[st].filter((a, i) => has(STYLES[st].nodes[ART_NODE[i]]));
-}
-function artOfNode(skill) {                                  // the skill tree card: which art this node gives
-  const st = STYLE_OF[skill]; if (!st) return null;
-  if (tapOn() && STYLES[st].nodes.indexOf(skill) === 2) return TAP_ARTS[st].find(q => q.node === 2);
-  const i = ART_NODE.indexOf(STYLES[st].nodes.indexOf(skill));
-  return i < 0 ? null : ARTS[st][i];
+  return ARTS[CLS].filter(a => a.simple ? tapOn() : has(a.sk));
 }
 function artMove(a) {
   const S = STEP[a.step];
   const m = Object.assign({}, PMOVES[S.base], S, { name: S.base, step: a.step, knockdown: false, launch: false });
   delete m.end;
-  m.dmg = Math.round(m.dmg * a.dmgK); m.poise = Math.round((m.poise || 2) * 2.5); m.wind += 2;   // a beat more wind-up: you see it coming
+  m.dmg = Math.round(m.dmg * a.dmgK * 1.15 * (rk(a.sk) > 1 ? 1.3 : 1)); m.poise = Math.round((m.poise || 2) * 2.5); m.wind += 2;   // a beat more wind-up: you see it coming
   m.stam = Math.round(m.stam * 0.6); m.art = a;
   ['launch', 'knockdown', 'guardBreak', 'juggle', 'wide', 'ground'].forEach(k => { if (a[k]) m[k] = true; });
   if (a.push) m.push = a.push;
@@ -5462,13 +5459,14 @@ function artCheck(p, kind, air, mv) {                        // from startChain:
   const s = (p.seq || '') + tok;
   if (a) { logEv('art:' + a.id); return artMove(a); }
   // the hit right before an art's last press keeps them standing (the combo's usual ender would knock them away)
-  if (tok === 'L' && on.some(q => q.seq.length === s.length + 1 && q.seq.startsWith(s)) && (mv.knockdown || mv.launch))
+  if ((tok === 'L' || s === 'LH') && on.some(q => q.seq.length === s.length + 1 && q.seq.startsWith(s)) && (mv.knockdown || mv.launch))
     return Object.assign({}, mv, { knockdown: false, launch: false, push: Math.min(mv.push, 2) });
   return mv;
 }
 function artFor(on, seq, tok) {                              // the longest pattern this press finishes
   const L = on.filter(q => q.simple || !tapOn() || player.seqHits > 0).sort((x, y) => y.seq.length - x.seq.length), hit = s => L.find(q => q.whole ? s === q.seq : s.endsWith(q.seq));
-  const g = tapOn() && TAP.gap && L.find(q => q.seq.includes('-') && (seq + '-' + tok).endsWith(q.seq));
+  const wait = tapOn() ? TAP.gap : player.seqT > 0 && player.seqT < 33 && player.st !== 'attack';      // (on a keyboard: a beat without pressing)
+  const g = wait && L.find(q => q.seq.includes('-') && (seq + '-' + tok).endsWith(q.seq));
   return g || hit(seq + tok);
 }
 function artNext(p, kind) {                                   // would this press finish an art? (it beats a finisher)
@@ -5478,8 +5476,8 @@ function artNext(p, kind) {                                   // would this pres
 function artHitLanded(p, e, mv) {                           // from the hit loop, once per swing
   if (p.seqPend) { p.seqHits = (p.seqHits || 0) + 1; p.seq = ((p.seq || '') + p.seqPend).slice(-6); p.seqPend = null; p.seqT = tapOn() ? 80 : 55; }
   if (!mv.art) return;
-  const a = mv.art, col = STYLES[styleOf()] ? STYLES[styleOf()].col : '#ffd23f';
-  if (a.simple) { ART.done[a.id] = (ART.done[a.id] || 0) + 1; if (ART.done[a.id] <= 5) say(e.x, e.y - (e.h || 60) - 6, a.n, col); ring(e.x, e.y - 24, col, 4, 26); if (a.last) p.seq = ''; return; }
+  const a = mv.art, col = STYLES[CLS].col; if (a.sig) sigFx(p, e);
+  if (a.simple) { ART.done[a.id] = (ART.done[a.id] || 0) + 1; if (ART.done[a.id] <= 5) say(e.x, e.y - (e.h || 60) - 6, a.n, col); ring(e.x, e.y - 24, col, 4, 26); if (a.last && !(a.seq === 'HL' && has('aHLH'))) p.seq = ''; return; }
   ART.show = { a, col, t: 0, x: e.x, y: e.y - (e.h || 60) * 0.6 };
   ART.slow = ART.slowMax = a.slow;
   ART.done[a.id] = (ART.done[a.id] || 0) + 1;
@@ -5494,8 +5492,33 @@ function artHitLanded(p, e, mv) {                           // from the hit loop
   M.muffle(true);
   if (a.last) p.seq = '';
 }
+const nearFoes = (x, y, rad, not) => enemies.filter(o => o !== not && !o.dead && !o.crowd && !o.finLock && !o.leaving && Math.hypot(o.x - x, (o.y - y) * 1.8) < rad);
+function wave(x, y, rad, o, not) {                            // a ring that hits everyone near: o.dmg, o.push, o.kd (floors them), o.poise, o.pull
+  nearFoes(x, y, rad, not).forEach(q => { const d = sgn(q.x - x) || 1;
+    if (o.pull && !q.t.boss) { q.x += (x + d * 22 - q.x) * o.pull; q.y += (y - q.y) * o.pull * 0.7; }
+    if (o.dmg) { q.hp -= o.dmg; q.flash = 7; say(q.x, q.y - (q.h || 60) - 4, String(o.dmg), '#ffd23f'); gainXP(o.dmg); if (q.hp <= 0) { killEnemy(q); return; } }
+    if (q.t.boss || q.st === 'down' || q.t.bike) return;
+    if (o.kd) { knockDown(q); q.vx = d * (o.push || 4); } else { q.vx += d * (o.push || 0); q.poise -= o.poise || 0; if (q.poise <= 0) { q.setState('stagger', 60); q.poise = q.maxpoise; } }
+  });
+}
+function sigFx(p, e) {                                       // the SIGNATURE combo: what happens on top of the hit
+  const x = p.x, y = p.y, col = STYLES[CLS].col, k = rk('aHLH') > 1 ? 1.5 : 1, D = v => Math.round(v * k); logEv('sig:' + CLS);
+  ring(x, y, col, 8, 110); ring(x, y - 20, '#fff', 5, 80); flashScreen = Math.max(flashScreen, 4); shake = Math.max(shake, 10); p.iframes = Math.max(p.iframes, 45);
+  if (CLS === 'bb') { quake(x, 2); wave(x, y, 125, { dmg: D(16), kd: 1, push: 5 }, e); }                                                    // the floor gives way
+  else if (CLS === 'yoga') { p.hp = Math.min(p.maxhp, p.hp + D(14)); say(x, y - 96, '+' + D(14), '#a5d6a7', true); startZen(p); wave(x, y, 100, { dmg: D(6), poise: 9, push: 5 }, e); }   // heals him, and he's in ZEN
+  else if (CLS === 'cyc') { p.cad = 20; p.cadT = 420; p.stam = p.maxstam; say(x, y - 96, 'MAX CADENCE', '#fff', true); wave(x, y, 80, { dmg: D(8), poise: 6, push: 6 }, e); }              // straight to full speed
+  else if (CLS === 'dance') { p.groove = 10; p.beatLast = performance.now(); nearFoes(x, y, 190, e).forEach(o => { if (!o.t.boss && o.st !== 'down') { o.setState('stagger', D(110)); o.queue = []; say(o.x, o.y - (o.h || 60) - 8, pick(['BRAVO!', 'ENCORE!', 'WOW', '10/10']), col); } }); }   // they stop to clap
+  else if (CLS === 'kick') { [5, 10, 15, 20, 25].forEach(t => sigQ.push({ t, e, d: D(7) })); }                                                 // five more, faster than you can see
+  else if (CLS === 'run') { enemies.filter(o => o !== e && !o.dead && !o.crowd && !o.finLock && Math.abs(o.y - y) < 30 && (o.x - x) * p.face > -20 && Math.abs(o.x - x) < 230).forEach(o => { o.hp -= D(14); o.flash = 7; if (o.hp <= 0) killEnemy(o); else if (!o.t.boss && !o.t.bike) knockDown(o); }); p.vx += p.face * 9; p.pace = 300; dust(x, y, 16, -p.face); }   // through the whole lane
+  else if (CLS === 'swim') { for (let i = 1; i < 6; i++) addPuddle(clamp(x + p.face * i * 34, WALL_L, WALL_R), y + rnd(-10, 10), 22, 8, 'water');
+    enemies.filter(o => !o.dead && !o.crowd && !o.finLock && (o.x - x) * p.face > -30 && Math.abs(o.x - x) < 260).forEach(o => { if (o !== e) { o.hp -= D(10); o.flash = 6; } if (o.hp <= 0) killEnemy(o); else if (!o.t.boss && !o.t.bike) { if (o !== e) knockDown(o); o.vx = p.face * 11; } }); A.land(true); }   // washed to the far wall
+}
+const sigQ = [];                                             // EIGHT LIMBS: hits on their way
+function stepSig() { for (let i = sigQ.length - 1; i >= 0; i--) { const q = sigQ[i]; if (--q.t > 0) continue; sigQ.splice(i, 1); const e = q.e; if (!e || e.dead || !player) continue;
+  e.hp -= q.d; e.flash = 6; say(e.x + rnd(-10, 10), e.y - (e.h || 60) - rnd(0, 14), String(q.d), '#ff7043'); burst(e.x, e.y - rnd(15, 45), 8, '#ff7043', 3); A.light(1); shake = Math.max(shake, 3); if (e.hp <= 0) killEnemy(e); } }
 function stepArts() {                                        // every running frame
   const p = player; if (!p) return;
+  if (sigQ.length) stepSig();
   if (p.seqT > 0 && --p.seqT === 0) { p.seq = ''; p.seqPend = null; }
   if (p.st === 'hurt' || p.st === 'down' || p.dead) { p.seq = ''; p.seqPend = null; }
   if (progression() && state === 'play' && classTime % 20 === 0) {   // a new art from the tree: say so once
@@ -5503,7 +5526,7 @@ function stepArts() {                                        // every running fr
     if (!ART.known) ART.known = new Set(ids);
     else ids.forEach(id => { if (ART.known.has(id)) return; ART.known.add(id);
       const a = artsOn().find(q => q.id === id);
-      banner = { a: 'NEW COMBO: ' + a.n, b: artWords(a.seq) + (tapOn() ? '' : '  -  every hit has to land'), t: 240 }; });
+      banner = { a: 'NEW COMBO: ' + a.n, b: artWords(a.seq) + '  -  ' + ART_FOR[a.sk], t: 240 }; });
   }
 }
 function artSlowFrame() {                                    // update(): true = skip this frame (half speed), inputs wait
@@ -5538,16 +5561,16 @@ function drawTapTrail(p) {                                   // under the fight:
   ctx.restore();
 }
 function drawTapList() {                                     // CONTROLS on the TAP pad: every pattern there is
-  const st = tapStyle(), col = STYLES[st].col, own = !!styleOf(), CN = { jab: 'JAB', cross: 'CROSS', body: 'BODY SHOT', hook: 'HOOK', teep: 'TEEP', lowk: 'LOW KICK', round: 'ROUNDHOUSE', mjab: 'JAB', mlowk: 'LOW KICK', mcross: 'CROSS' }, ch = styleChain().map(q => CN[q] || '');
+  const col = STYLES[CLS].col, own = has('s3'), CN = { jab: 'JAB', mjab: 'JAB', rjab: 'JAB', cross: 'CROSS', hook: 'HOOK', teep: 'TEEP', lowk: 'LOW KICK', mlowk: 'LOW KICK', tlow: 'LOW KICK', round: 'ROUNDHOUSE', tround: 'ROUNDHOUSE', mcross: 'CROSS', dflick: 'FLICK', dturn: 'TURN', dspin: 'SPIN', rknee: 'KNEE', rdive: 'DIVE', sarm: 'STROKE', sarm2: 'STROKE', sover: 'OVERARM' };
   ctx.font = 'bold 16px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('TAP COMBOS', LW / 2, 26);
   const row = (x, y, seq, name, ok, note) => { tapGlyphs(seq, x, y, 1.5, ok ? 9 : 0, col); ctx.textAlign = 'left'; ctx.font = 'bold 7px monospace'; ctx.fillStyle = ok ? '#fff' : '#7a7096'; ctx.fillText(name, x + 66, y + 1.5); if (note) { ctx.font = '6px monospace'; ctx.fillStyle = ok ? '#b8aed0' : '#5d5478'; ctx.fillText(note, x + 66, y + 9); } };
   const head = (t, x) => { ctx.textAlign = 'left'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#ff6b35'; ctx.fillText(t, x, 46); };
-  const A1 = TAP_ARTS[st], nd = i => (nodeDef(STYLES[st].nodes[i]) || {}).n || '', knows = i => { const n = STYLES[st].nodes[i]; return has(n) || !!passives[n]; };
+  const S3 = STYLES[CLS];
   head('SIMPLE ATTACKS', 24);
-  [['L', ch[0], true, 'quick, always there'], ['LL', ch[1], true, 'one, two'], ['LLL', ch[2] || 'THIRD HIT', own, own ? 'keep tapping: the string goes on' : 'skill tree: pick a fighting style'], ['H', 'HEAVY', true, 'hold longer to charge it up'], ['LH', A1[0].n, true, 'rocks them'], ['HL', A1[1].n, true, 'hits them while they lie there']]
+  [['L', CN[S3.base[0]], true, 'quick, always there'], ['LL', CN[S3.base[1]], true, 'one, two'], ['LLL', own ? CN[S3.third] : 'THIRD HIT', own, own ? 'keep tapping: the string goes on' : 'skill tree'], ['H', 'HEAVY', true, 'hold longer to charge it up'], ['LH', artBy('LH').n, true, 'rocks them'], ['HL', artBy('HL').n, true, 'hits them while they lie there']]
     .forEach((q, i) => row(24, 58 + i * 20, ...q));
   head('COMBOS  (one of the hits has to land)', 248);
-  [[ARTS[st][0], 0, 'throws them in the air'], [A1[2], 0, 'a hard finish'], [ARTS[st][1], 1, 'breaks their block'], [A1[3], 2, 'hits everyone around you'], [ARTS[st][2], 3, 'the big one']].forEach(([q, n, what], i) => row(248, 58 + i * 20, q.seq, q.n, knows(n), knows(n) ? what : 'skill tree: ' + nd(n)));
+  ['aLLH', 'aLHL', 'aLLLH', 'aLLwL', 'aLLHH', 'aHLH'].forEach((k, i) => { const q = artBy(k); row(248, 58 + i * 20, q.seq, q.n, has(k), ART_FOR[k] + (has(k) ? '' : '  (skill tree)')); });
   ctx.textAlign = 'center'; tapGlyphs('L', 150, 186, 1.5, 9, '#fff'); tapGlyphs('H', 208, 186, 1.5, 9, '#fff'); tapGlyphs('-', 288, 186, 1.5, 9, '#fff');
   ctx.textAlign = 'left'; ctx.font = '7px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText('tap', 162, 188.5); ctx.fillText('press and hold', 226, 188.5); ctx.fillText('wait for the flash', 298, 188.5);
   ctx.textAlign = 'center'; ctx.font = '7px monospace'; ctx.fillStyle = '#fff';
@@ -5585,7 +5608,7 @@ function drawArt() {                                         // the HUD layer
       if (sx > 20 && sx < LW - 20 && sy < LH - 12) {
         ctx.textAlign = 'center'; ctx.globalAlpha = (ART.drawT >> 3) % 2 ? 1 : 0.55;
         ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#000'; ctx.fillText(nx.seq.slice(-1) === 'H' ? 'HEAVY!' : 'LIGHT!', sx + 1, sy + 1);
-        ctx.fillStyle = STYLES[styleOf()].col; ctx.fillText(nx.seq.slice(-1) === 'H' ? 'HEAVY!' : 'LIGHT!', sx, sy);
+        ctx.fillStyle = STYLES[CLS].col; ctx.fillText(nx.seq.slice(-1) === 'H' ? 'HEAVY!' : 'LIGHT!', sx, sy);
         ctx.font = '6px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(nx.n, sx, sy + 8);
         ctx.globalAlpha = 1; ctx.textAlign = 'left';
       }
@@ -7017,7 +7040,7 @@ function saveCheckpoint() {
                          rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items })) } : null;
   putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
-                              skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 3, bag: bag.map(b => Object.assign({}, b)) });
+                              skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 4, bag: bag.map(b => Object.assign({}, b)) });
 }
 /* three save slots. The run you're playing saves itself into its slot at every new wave and door;
    CONTINUE picks up the newest one, LOAD GAME shows all three. */
@@ -7044,11 +7067,11 @@ function continueRun() {
   dgQuiet = true; resetGame(); dgQuiet = false;
   learned = new Set((cp.skills || []).concat(BASE_SKILLS)); passives = cp.pas || {}; level = cp.lvl || 1; xp = cp.xp || 0; pendingPicks = cp.pts || 0;
   let refund = false;
-  const v2 = cp.webv === 3;                                 // (3: the braided subclass tree; anything older gets its points back)
+  const v2 = cp.webv === 4;                                 // (4: a tree per class; anything older gets its points back)
   if (ngPlus && !v2) {                                      // a NEW GAME+ save from an older tree: the full tree, plus the ABSURD picks it had
     learned = new Set((cp.skills || []).concat(BASE_SKILLS)); passives = {}; ngWebBase();
     Object.keys(ABSURD).forEach(id => { if (learned.has(id) && WEBI['ab_' + id]) webSet.add('ab_' + id); });
-  } else if (v2 && cp.web) { webSet = new Set(cp.web.filter(id => WEBI[id])); webSet.forEach(id => { const n = WEBI[id]; if (n.t === 'n' && SKILLS[n.skill]) learned.add(n.skill); }); }
+  } else if (v2 && cp.web) { webSet = new Set(cp.web.filter(id => WEBI[id])); webSet.forEach(id => { const n = WEBI[id]; if (n.t === 'n' && SKILLS[n.skill] || n.t === 'k') learned.add(n.skill); }); }
   else if (!ngPlus) {                                   // a save from an older tree: start fresh on the new one, with every point back
     learned = new Set(BASE_SKILLS); passives = {}; webSet = new Set();
     pendingPicks = Math.max(pendingPicks, (level - 1) * 2); refund = level > 1;
@@ -7072,7 +7095,7 @@ function continueRun() {
   } else { round = cp.round; startRound(); }
   if (!scene && !eve) { state = 'play'; stateT = 0; }
   say(player.x, player.y - 70, 'WELCOME BACK', '#8bc34a', true);
-  if (refund) { banner = { a: 'NEW SKILL WEB', b: 'your ' + pendingPicks + ' points are back - spend them (tap the star)', t: 260 }; autoTree = true; }
+  if (refund) { banner = { a: 'A NEW SKILL TREE', b: 'your ' + pendingPicks + ' points are back - spend them in it', t: 260 }; autoTree = true; }
 }
 function saveBest() {
   saveEndless();
@@ -7392,7 +7415,7 @@ function drawBag() {
 }
 
 /* -------- pause menu ------- */
-const PAUSE_ITEMS = ['RESUME', 'BACKPACK', 'SKILL WEB', 'SETTINGS', 'CONTROLS', 'RESTART', 'QUIT TO TITLE'];
+const PAUSE_ITEMS = ['RESUME', 'BACKPACK', 'SKILL TREE', 'SETTINGS', 'CONTROLS', 'RESTART', 'QUIT TO TITLE'];
 function togglePause() {
   if (state !== 'play' && !paused) return;
   paused = !paused; pauseSel = 0;
@@ -7418,7 +7441,7 @@ function pauseChoose(i) {
   if (it === 'RESUME') togglePause();
   else if (it === 'MAP') { togglePause(); openMap(); }
   else if (it === 'SKIP LESSON') { togglePause(); if (lesson) endLesson(true); }
-  else if (it === 'SKILL WEB') { togglePause(); if (state === 'play') openTree(); }
+  else if (it === 'SKILL TREE') { togglePause(); if (state === 'play') openTree(); }
   else if (it === 'BACKPACK') { togglePause(); if (state === 'play') openBag('pause'); }
   else if (it === 'SETTINGS') openMenu('settings', 'pause');
   else if (it === 'CONTROLS') openMenu('controls', 'pause');
@@ -7829,7 +7852,7 @@ function playerHit(e, mv) {
               * (e.st === 'air' ? 1 + perk('juggleK') : 1) * (p0.pkT > 0 ? 1 + perk('pkK') : 1) * (p0.wkT > 0 ? 1 + perk('wkK') : 1) * (e.brokenT > 0 ? 1.5 : 1);
   const mom = passives.sub_sprint && classTime - (p0.lastRun || -99) < 30 ? 1.3 : 1;
   const after = (p0.afterT > 0 && passives.afterimage ? 1.4 : 1) * mom; if (after > 1) { p0.afterT = 0; say(e.x, e.y - 60, 'AFTERIMAGE', '#c5e1a5'); logEv('afterimage'); }
-  const mult = comboMult() * C().dmg * classK(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1) * itemK(e, mv);
+  const mult = comboMult() * C().dmg * classK(p0, mv) * classDmg(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1) * itemK(e, mv);
   if (!p0.furyT) {                                    // hits fill the fury meter
     p0.fury = Math.min(100, p0.fury + (mv.dmg > 12 ? 7 : 3.6) * (1 + perk('furyK')));
     if (p0.fury >= 100) enterFury(p0);
@@ -7853,7 +7876,7 @@ function playerHit(e, mv) {
   if (opening > 1 && (!e.openT || classTime - e.openT > 60)) { e.openT = classTime; say(e.x, e.y - e.h - 18, 'OPENING x1.5', '#4fc3f7'); }
   e.hp -= dmg;
   gainXP(dmg); afterHitAbsurd(e, dmg, mv);
-  e.poise -= flexing ? 0 : mv.poise;
+  e.poise -= flexing ? 0 : mv.poise * (C().poiseK || 1) * (passives.t_body ? 1.5 : 1);
   if (flexing && Math.random() < 0.4) say(e.x, e.y - 60, 'FLEXING', '#ffd23f');
   if (e.t.weakLegs && !flexing && (mv.kick || KICKS[CB()].includes(mv.name) || mv.sever === 'leg' || mv.name === 'dash' || mv.name === 'shock')) legHit(e, dmg);
   e.flash = 7;
@@ -7861,10 +7884,10 @@ function playerHit(e, mv) {
   styleAdd(mv.wpn ? 'w:' + mv.wpn : mv.name, STYLE_HIT[mv.name] || (mv.wpn ? 9 : 5));
   score += Math.round(dmg * 2 * scoreMult());
 
-  const dir = player.face;
+  const dir = roundHit(mv) ? sgn(e.x - player.x) || player.face : player.face;
   if (e.st === 'revive' && e.healT) { e.healT.medicBy = null; say(e.x, e.y - 56, 'SESSION OVER', '#ff5252'); styleAdd('interrupt', 15); }
   if (e.st === 'holding') e.setState('hurt', 12);
-  e.vx += dir * mv.push * (p0.furyT > 0 ? 1.5 : 1) * (e.t.bouncy ? 1.6 : 1);          // the foam burger bounces off every hit
+  e.vx += dir * mv.push * (C().push || 1) * (mv.knockdown && passives.s_current ? 1.4 : 1) * (p0.furyT > 0 ? 1.5 : 1) * (e.t.bouncy ? 1.6 : 1);          // the foam burger bounces off every hit
   if (e.t.bouncy && mv.push > 1.5) { A.tone(180, 420, 0.12, 'sine', 0.1); if (Math.random() < 0.3) say(e.x, e.y - e.h - 6, 'BOING', '#ffd54f'); }
   if (e.baseZ > (p0.baseZ || 0) + 4 && e.under && !e.t.boss) {     // swept off whatever they were standing on
     const u = e.under;
@@ -7976,6 +7999,18 @@ function breakOut(e) {
   logEv('breakout');
 }
 
+const roundHit = mv => !!(mv.art && mv.art.wide) || !!(passives.d_show && (player.groove || 0) >= 10);      // hits people on both sides
+function classHit(p, e, mv) {                                 // the abilities that go off when a swing lands (once per swing)
+  if (passives.d_wave && mv.name === 'l3') { wave(e.x, e.y, 78, { dmg: 6, push: 5, poise: 4 }, e); ring(e.x, e.y, '#ec407a', 6, 70); logEv('dwave'); }
+  if (passives.s_under && /heavy|charge/.test(mv.name || '')) { wave(p.x + p.face * 24, p.y, 120, { pull: 0.6, poise: 3 }, e); ring(p.x + p.face * 24, p.y - 10, '#26c6da', 60, 8); logEv('undertow'); }
+}
+function classKO(e) {                                        // ...and on a knockout
+  const p = player; if (!p) return;
+  if (passives.d_encore && (p.groove || 0) >= 5) { p.hp = Math.min(p.maxhp, p.hp + 5); say(p.x, p.y - 84, '+5 APPLAUSE', '#ec407a'); logEv('applause'); }
+  if (passives.t_adren) { p.stam = Math.min(p.maxstam, p.stam + 30); if (!p.furyT) p.fury = Math.min(99, (p.fury || 0) + 8); say(p.x, p.y - 84, 'ADRENALINE', '#ff7043'); logEv('adrenaline'); }
+}
+const classDmg = (p, mv) => (passives.r_lap && p.hp < p.maxhp * 0.35 ? 1.25 : 1) * (passives.s_breath && p.stam > p.maxstam * 0.85 ? 1.25 : 1)
+  * (passives.t_switch && mv.step && (p.swN = (p.swN || 0) + 1) % 4 === 0 ? (logEv('southpaw'), say(p.x, p.y - 76, 'SOUTHPAW', '#ff7043'), 1.6) : 1);
 function deadliftWave(p, x, y) {                              // DEADLIFT
   enemies.forEach(o => {
     if (o.dead || o.crowd || o.finLock || o.t.bike) return;
@@ -7999,7 +8034,7 @@ function knockDown(e) {
 function killEnemy(e) {
   if (!e.dead && !e.crowd) fxKO(e, player.face || 1);
   if (goreX && !e.dead && !e.crowd && !e.finLock && Math.random() < 0.3) spawnGibs(e, player.face || 1);   // EXTRA: sometimes, a big kill spills
-  if (!e.dead && !e.crowd) { gainXP(e.t.boss ? 40 : 6); absurdKO(e); featKO(e); }
+  if (!e.dead && !e.crowd) { gainXP(e.t.boss ? 40 : 6); absurdKO(e); featKO(e); classKO(e); }
   if (e.t.boss && raid) raidEnd();
   if (e.t.boss && !e.dead && !e.crowd && !enemies.some(z => z !== e && z.t.boss && !z.dead)) momBossDown(e);
   if (e.t.police) say(e.x, e.y - 46, pick(['OFFICER DOWN-ISH', 'I NEED A NAP', 'TELL MY SERGEANT...', 'BACKUP...?', 'NOT IN THE TRAINING']), '#90caf9', true);
@@ -8120,7 +8155,7 @@ function hitPlayer(e, mv) {
       say(p.x, p.y - 72, 'COUNTER', '#ffd23f', true);
       logEv('counter');
       logEv('parry');
-      if (CLS === 'kick' && e && e.hp != null && !e.dead) { e.hp -= 12; e.flash = 6; e.vx = (e.x < p.x ? -1 : 1) * 3; say(e.x, e.y - 50, 'CHECKED 12', '#ff8a80', true); if (e.hp <= 0) killEnemy(e); }
+      if (CLS === 'kick' && e && e.hp != null && !e.dead) { const cd = passives.t_check ? 28 : 12; e.hp -= cd; e.flash = 6; e.vx = (e.x < p.x ? -1 : 1) * 3; say(e.x, e.y - 50, 'CHECKED ' + cd, '#ff8a80', true); if (e.hp <= 0) killEnemy(e); else if (passives.t_check && e.t && !e.t.boss && !e.t.bike && e.st !== 'down') knockDown(e); }
       p.blkParry = true;                              // a parry inside a quick tap doesn't also become a dodge
       return 'parry';
     }
@@ -8129,6 +8164,7 @@ function hitPlayer(e, mv) {
     p.hp -= chip; dmgTaken += chip;
     p.stam -= mv.dmg * 1.2 * (1 + perk('blockCost'));   // blocking is the plan now (BERSERKER: double)
     p.vx += sgn(p.x - e.x) * 2.6;
+    if (passives.t_shin && e.hp != null && !e.dead && !e.crowd && Math.abs(e.x - p.x) < 80) { e.hp -= 6; e.flash = 6; say(e.x, e.y - 50, '6', '#ff7043'); logEv('shins'); if (e.hp <= 0) killEnemy(e); }
     if (passives.spiked && e.setState && !e.dead && !(e.t && e.t.boss)) { e.vx = (e.vx || 0) + sgn(e.x - p.x) * 4; e.poise = Math.max(0, (e.poise || 0) - 3); logEv('spiked'); if (e.poise <= 0) { e.setState('stagger', 60); e.poise = e.maxpoise; say(e.x, e.y - 50, 'OFF BALANCE', '#80deea'); } }
     A.block();
     hitStop = 3; shake = 2.5;
@@ -8148,8 +8184,9 @@ function hitPlayer(e, mv) {
   }
 
   // clean hit
-  if (CLS === 'swim' && e && e.x != null && Math.sign(e.x - p.x) === -p.face && !unblockable) { mv = Object.assign({}, mv, { dmg: mv.dmg * 0.6 }); say(p.x, p.y - 60, 'SLIPPED', '#4fc3f7'); }
-  if (CLS === 'run') p.pace = Math.max(0, (p.pace || 0) - 90);
+  if (CLS === 'swim' && e && e.x != null && Math.sign(e.x - p.x) === -p.face && !unblockable) { mv = Object.assign({}, mv, { dmg: mv.dmg * (passives.s_oil ? 0.3 : 0.6) }); say(p.x, p.y - 60, 'SLIPPED', '#4fc3f7'); }
+  const paceWas = p.pace || 0; if (CLS === 'run') p.pace = Math.max(0, (p.pace || 0) - (passives.r_pace ? 30 : 90));
+  if (passives.r_tail && paceWas >= 299) mv = Object.assign({}, mv, { dmg: mv.dmg * 0.7 });
   p.hurtAt = classTime;                                  // (TITAN: the regen only doubles when nothing has hit you for a while)
   const dmg = Math.max(1, Math.round(mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : 1) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
   // bodybuilder: a heavy swing being wound up or thrown can't be interrupted (red attacks still land)
@@ -8185,7 +8222,7 @@ function hitPlayer(e, mv) {
   combo = 0;
   p.chain = 0;
   const m = massOf(e), big = !!mv.knockdown || dmg >= 15;            // a heavier body hits harder: longer freeze, bigger kick
-  p.vx += sgn(p.x - e.x) * (mv.knockdown ? 7 : 4) * (0.85 + 0.15 * m);
+  p.vx += sgn(p.x - e.x) * (mv.knockdown ? 7 : 4) * (0.85 + 0.15 * m) / (C().weight || 1);
   { const d = sgn(p.x - e.x);                                   // the player feels it too
     impact(p.x - d * 6, p.y - 30, d, big); vibrate(p, big ? 9 + 2 * m : 6, big ? 2 : 1); camKX += d * (m - 1) * 2; camKY += big ? m : 0; }
   A.hurt();
@@ -8202,7 +8239,7 @@ function hitPlayer(e, mv) {
   if (p.st === 'pinned') { p.iframes = 26; }                   // still held: the hit lands but he can't go anywhere
   else if ((mv.knockdown || wasAir || pulled) && !stand) { p.setState('down', 70); A.down(); }
   else if (passives.cap_mass && dmg < 10) { say(p.x, p.y - 66, 'SHRUGGED', '#ffb74d'); logEv('shrug'); }   // LIVING WALL: keep coming
-  else p.setState('hurt', 14);
+  else p.setState('hurt', Math.round(clamp(14 / (C().weight || 1), 8, 18)));
   if (pulled) {                                    // grabbed by the ankle and dragged off whatever he was standing on
     const u = p.under;
     if (Math.abs(e.x - u.x) > u.w) p.x = clamp(u.x + sgn(e.x - u.x) * (u.w + 9), WALL_L, WALL_R);
@@ -8219,7 +8256,7 @@ function hitPlayer(e, mv) {
 /* ============================== PLAYER ============================== */
 function updatePlayer() {
   const p = player;
-  stepClassTrait(p); trackSteps(p);
+  p.maxstam = (C().pool || 100) + perk('lungs'); stepClassTrait(p); trackSteps(p);
   p.anim += (p.st === 'walk' ? 0.24 : 0.09);
   p.animT++;
   if (p.turnT > 0) p.turnT--;
@@ -8254,6 +8291,7 @@ function updatePlayer() {
       const hard = p.slamming;
       p.slamming = false; p.airActs = 0; p.wallJumps = 0;
       if (hard) slamShock(drop);
+      if (hard && passives.s_splash) { wave(p.x, p.y, 95, { dmg: 8, kd: 1, push: 5 }); addPuddle(p.x, p.y, 34, 12, 'water'); say(p.x, p.y - 70, 'SPLASH!', '#26c6da', true); logEv('splash'); }
       if (p.st === 'down' || p.st === 'hurt') { /* knocked off something: stay down */ }
       else if (!hard && drop > 34 && Math.abs(p.vx) > 0.9) startRoll(p);      // a long drop on the move: roll out of it
       else p.setState('land', hard ? 15 : drop > 34 ? 11 : 5);
@@ -8544,7 +8582,7 @@ function updatePlayer() {
     if (!running && Math.abs(iy) > Math.abs(ix) * 1.3) p.view = iy < 0 ? 'back' : 'front';
     else p.view = 'side';
     const wind = T.charging && p.charge > 0 ? 0.45 : 1;      // you shuffle while winding up a heavy
-    const spd = (p.sticky ? 0.6 : 1) * C().speed * (1 + (p.cad || 0) * 0.01) * (1 + perk('speed')) * (running ? C().runK * (1 + perk('run')) : 1);
+    const spd = (p.sticky ? 0.6 : 1) * C().speed * (1 + (p.cad || 0) * 0.01) * (1 + perk('speed') + (passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)) * (running ? C().runK * (1 + perk('run')) : 1);
     let gait = 1;
     if (wind === 1) {                                         // slowest as a foot lands, quickest as the other swings through
       const cyc = strideOf(C().sheet, running ? RUN4 : WALK6), ph = ((p.stepD || 0) % cyc) / cyc;
@@ -8654,7 +8692,7 @@ function carryFollow() {
 function doJump() {
   const p = player;
   p.dodgeT = 0; setTimeout0(() => checkPerfect(p, 'jump'));
-  p.airY = 0.01; p.airV = JUMP_V * (1 + perk('jumpK')); p.peakZ = p.baseZ || 0; p.wallJumps = 0;
+  p.airY = 0.01; p.airV = JUMP_V * (C().jump || 1) * (1 + perk('jumpK')); p.peakZ = p.baseZ || 0; p.wallJumps = 0;
   p.airActs = 0; p.slamming = false; p.djUsed = 0;
   p.iframes = Math.max(p.iframes, 7);
   p.setState('airborne');
@@ -8685,7 +8723,7 @@ function slamShock(drop) {
 function danceBeat(p) {                                 // RHYTHM: attacks thrown on a steady beat (the same gap, again and again)
   const now = performance.now(), gap = now - (p.beatLast || -1e9), was = p.groove || 0;     // real time: hit-stop doesn't bend the beat
   if (gap < 100) return;
-  if (p.beatGap && Math.abs(gap - p.beatGap) <= Math.max(90, p.beatGap * 0.22)) p.groove = Math.min(10, was + 1); else p.groove = Math.max(0, was - 2);
+  if (p.beatGap && Math.abs(gap - p.beatGap) <= Math.max(90, p.beatGap * 0.22)) p.groove = Math.min(10, was + (passives.d_tempo ? 2 : 1)); else p.groove = Math.max(0, was - 2);
   p.beatGap = gap; p.beatLast = now;
   if (was < 5 && p.groove >= 5) { say(p.x, p.y - 74, 'ON THE BEAT', '#ec407a', true); A.tone(600, 1200, 0.15, 'square', 0.06); }
   if (was < 10 && p.groove >= 10) { say(p.x, p.y - 74, 'SHOWTIME', '#fff', true); ring(p.x, p.y - 24, '#ec407a', 5, 50); }
@@ -8763,6 +8801,7 @@ function startChain(kind, threat, air) {
   }
   p.chainT = 34 + perk('combo');
   if (CLS === 'cyc' && p.cad > 0) mv = Object.assign({}, mv, { rec: Math.max(3, Math.round(mv.rec * (1 - p.cad * 0.015))) });
+  { const k = (C().atk || 1) * (1 + (CLS === 'run' && passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)); if (k !== 1 && !air) mv = Object.assign({}, mv, { wind: Math.max(2, Math.round(mv.wind / k)), rec: Math.max(3, Math.round(mv.rec / k)) }); }   // quick hands, or heavy ones
   p.move = mv;
   p.hitSet = new Set();
   p.hitLanded = false;
@@ -8814,7 +8853,10 @@ function resolvePlayerAttack(mv) {
     if (e.dead || p.hitSet.has(e)) return;
     if (e.st === 'down') { if (mv.ground && hitboxHits(p, Object.assign({}, { x: e.x, y: e.y, h: 20, airY: 0, t: e.t }), mv.reach + 8, false)) { p.hitSet.add(e); p.hitLanded = p.canCancel = true; groundHit(p, e, mv); if (!p.hitSet.artDone) { p.hitSet.artDone = true; artHitLanded(p, e, mv); } } return; }
     const kick = mv.kick || mv.name === 'air' || mv.name === 'airL';
-    if (!hitboxHits(p, e, mv.reach + (kick ? perk('reach') : 0), !!mv.wide || (absurd('tornado') && /^(l1|l2|l3|airL|dash)$/.test(mv.name)))) return;
+    const far = mv.reach + (kick || CLS === 'swim' ? perk('reach') : 0), all = roundHit(mv);
+    let hit = hitboxHits(p, e, far, !!mv.wide || all || (absurd('tornado') && /^(l1|l2|l3|airL|dash)$/.test(mv.name)));
+    if (!hit && all) { p.face *= -1; hit = hitboxHits(p, e, far, true); p.face *= -1; }      // behind him as well
+    if (!hit) return;
     p.hitSet.add(e);
     p.hitLanded = true;
     p.canCancel = true;
@@ -8822,6 +8864,7 @@ function resolvePlayerAttack(mv) {
     if (!p.hitSet.artDone) { p.hitSet.artDone = true; artHitLanded(p, e, mv); }
     if (passives.cap_power && /heavy|charge/.test(mv.name || '') && !p.hitSet.lifted) { p.hitSet.lifted = true; deadliftWave(p, e.x, e.y); }
     if (mv.wpn) weaponAfter(e, mv);
+    if (!p.hitSet.cls) { p.hitSet.cls = true; classHit(p, e, mv); }
   });
 }
 
@@ -8837,6 +8880,7 @@ function startDodge(ix, iy) {
   const dx = m > 0.2 ? ix / m : -p.face, dy = m > 0.2 ? iy / m : 0;
   p.vx = dx * 7.4 * (C().dodgeV || 1); p.vy = dy * 4.2 * (C().dodgeV || 1);
   p.chain = 0;
+  if (passives.d_twirl) { nearFoes(p.x, p.y, 46).forEach(o => playerHit(o, Object.assign({}, PMOVES.shock, { name: 'twirl', dmg: 8, knockdown: false, push: 5, poise: 3 }))); ring(p.x, p.y - 20, '#ec407a', 4, 42); logEv('twirl'); }
   A.dodge();
   burst(p.x, p.y - 8, 6, '#cfd8dc', 1.4);
 }
@@ -9791,6 +9835,7 @@ function updateEnemy(e) {
         }
         if (e.hp <= 0) { killEnemy(e); break; }
         e.setState('down', 72); A.down(); shake = 6;
+        if (passives.b_press) { wave(e.x, e.y, 80, { dmg: 10, kd: 1, push: 5 }, e); ring(e.x, e.y, '#ff5a4e', 6, 76); quake(e.x, 1); logEv('cannonball'); }
         bloodSpray(e.x, e.y - 8, e.y, 5, sgn(e.flyV), 0.8);
       }
       break;
@@ -10309,7 +10354,7 @@ const TUT = [
   { say: 'RUN', hint: () => 'hold a direction for a moment and you break into a run', check: () => player.st === 'run' },
   { say: 'HIT THE DUMMY THREE TIMES', hint: () => 'light attack: ' + act('light') + '  - keep pressing to chain the combo',
     setup: () => tutDummy(player.x + player.face * 46, player.y), check: () => tutCount('style:l1', 'style:l2', 'style:l3', 'style:dash', 'style:counter') >= 3 },
-  { say: 'NOW A HEAVY', hint: () => 'heavy attack: ' + act('heavy') + '  - light, light, heavy launches them', check: () => tutHas('do:heavy') },
+  { say: 'NOW A HEAVY', hint: () => 'heavy attack: ' + act('heavy') + (tapOn() ? '  - tap, tap, hold launches them' : '  - light, light, heavy launches them'), check: () => tutHas('do:heavy') },
   { say: 'JUMP AND ATTACK IN THE AIR', hint: () => 'jump: ' + act('jump') + ', then ' + act('light'), check: () => player.st === 'attack' && player.airY > 4 },
   { say: 'PARRY: BLOCK JUST BEFORE IT HITS', hint: () => 'the dummy swings now. ' + act('block') + ' right as the fist comes in',
     setup: () => { tutorial.attack = true; const e = tutFoe() || tutDummy(player.x + 40, player.y); e.hp = 9999; }, check: () => tutHas('parry') },
@@ -10405,7 +10450,7 @@ const LESSON = [
   { say: 'NOW A HEAVY HIT', hint: () => act('heavy') + ' hits harder  -  hold it down to charge it up',
     check: () => tutHas('do:heavy'), done: () => { const e = lessonFoe(); if (e) { e.setState('down', 200); e.vx = player.face * 3; } } },
   { say: 'NOW MIX THEM: TAP, THEN HOLD', skip: () => !tapOn(), hint: () => 'tap once, then press again and hold  -  other patterns, other attacks',
-    check: () => TAP_ARTS[tapStyle()].some(q => q.seq === 'LH' && tutHas('art:' + q.id)), patience: 1500 },
+    check: () => ARTS[CLS].some(q => q.seq === 'LH' && tutHas('art:' + q.id)), patience: 1500 },
   { say: 'GRAB THEM WHILE THEY ARE DOWN', hint: () => 'stand over them and ' + act('grab') + '  -  then ' + act('light') + ' to throw',
     tick: lessonKeepDown, check: () => tutHas('style:throw'), patience: 1800 },
   { say: 'THEY SWING BACK: BLOCK', hint: () => 'hold ' + act('block') + ' and take the hit on your guard',
@@ -10425,7 +10470,7 @@ function startLesson(e) {
 }
 function endLesson(skipped) {
   const e = lessonFoe(); if (e && skipped) { e.maxhp = lesson.hp0; e.hp = Math.min(e.hp, lesson.hp0); }
-  lesson = null; SET.lessonDone = true; saveSet();
+  lesson = null; SET.lessonDone = true; if (!skipped && tapOn()) SET.padTold = true; saveSet();
   const i = PAUSE_ITEMS.indexOf('SKIP LESSON'); if (i >= 0) PAUSE_ITEMS.splice(i, 1);
   spawnDelay = Math.max(spawnDelay, skipped ? 60 : 150);   // a breath before the class arrives
   const p = player; if (p && p.hp < p.maxhp) { say(p.x, p.y - 44, '+' + Math.ceil(p.maxhp - p.hp) + ' HP', '#8bc34a'); p.hp = p.maxhp; }   // practice bruises don't carry into the real fight
@@ -11192,7 +11237,7 @@ function setAdjust(it, d) {
   else if (it === 'VIBRATION') { SET.haptic = SET.haptic === false; if (SET.haptic) haptic(40); }
   else if (it === 'CAMERA') SET.cam = camClose() ? 'wide' : 'close';
   else if (it === 'AIM ASSIST') SET.assist = !assistOn();
-  else if (it === 'ATTACK PAD') { SET.pad = SET.pad === 'tap' ? 'swipe' : 'tap'; padLabels(); }
+  else if (it === 'ATTACK PAD') { SET.pad = padTap() ? 'swipe' : 'tap'; padLabels(); }
   else if (it === 'STORY SCENES') SET.story = SET.story === false;
   else if (it === 'PAD POSITION') { const o = ['float', 'mid', 'low'], i = Math.max(0, o.indexOf(SET.padPos || 'float')); SET.padPos = o[(i + (d < 0 ? 2 : 1)) % 3]; fit(); }
   else if (it === 'PAD SIZE') { const o = ['s', 'm', 'l'], i = o.indexOf(SET.padSize || 'm'); SET.padSize = o[(i + (d < 0 ? 2 : 1)) % 3]; fit(); }
@@ -11274,7 +11319,7 @@ function drawMenu() {
     else if (it === 'VIBRATION') val = SET.haptic === false ? 'OFF' : 'ON';
     else if (it === 'CAMERA') val = camClose() ? 'CLOSE' : 'WIDE';
     else if (it === 'AIM ASSIST') val = assistOn() ? 'ON' : 'OFF';
-    else if (it === 'ATTACK PAD') val = SET.pad === 'tap' ? 'TAP COMBOS' : 'SWIPE';
+    else if (it === 'ATTACK PAD') val = padTap() ? 'TAP COMBOS' : 'SWIPE (OLD)';
     else if (it === 'STORY SCENES') val = on(SET.story !== false);
     else if (it === 'PAD POSITION') val = SET.padPos === 'low' ? 'LOW' : SET.padPos === 'mid' ? 'MIDDLE' : 'FLOATING';
     else if (it === 'PAD SIZE') val = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' }[SET.padSize || 'm'];
@@ -11286,7 +11331,7 @@ function drawMenu() {
   });
   ctx.textAlign = 'center'; ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388';
   const it = SET_ITEMS[menu.sel];
-  ctx.fillText(it === 'ATTACK PAD' ? (SET.pad === 'tap' ? 'tap = punch, hold = heavy, patterns = combos. the whole list is under CONTROLS' : 'swipe = punch, tap = heavy. try TAP COMBOS: patterns of taps and holds make the attacks (phone only)') : it === 'PERFORMANCE' ? ((SET.perf || 'auto') === 'auto' ? 'AUTO: starts sharp and steps down by itself if your phone struggles' : PERF_LV[perfLv()].d) : it === 'FPS COUNTER' ? 'how many pictures a second you are getting, bottom left (60 is smooth)' : it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
+  ctx.fillText(it === 'ATTACK PAD' ? (padTap() ? 'tap = punch, hold = heavy, patterns = combos. the whole list is under CONTROLS' : 'the old way: swipe = punch, tap = heavy. TAP COMBOS has more attacks (phone only)') : it === 'PERFORMANCE' ? ((SET.perf || 'auto') === 'auto' ? 'AUTO: starts sharp and steps down by itself if your phone struggles' : PERF_LV[perfLv()].d) : it === 'FPS COUNTER' ? 'how many pictures a second you are getting, bottom left (60 is smooth)' : it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
                GP.active ? 'up/down choose   left/right change   A select   B back' : 'arrows choose   left/right change   enter select   esc back', LW / 2, LH - 7);
   ctx.textAlign = 'left';
 }
@@ -13175,15 +13220,17 @@ function drawDoorway(open) {                             // the way through the 
    one of three things to learn. Beat the game and NEW GAME+ hands you everything you know -
    and starts offering abilities that are frankly too much, some of which feed each other. */
 const SKILLS = {
-  box1:     { n: 'BOXING',           tier: 1, how: 'LIGHT x3: jab, cross, hook', desc: 'fast hands: short reach, quick recovery, lots of hits. you keep this style for the whole run.' },
-  box2:     { n: 'BODY WORK',        tier: 2, how: 'LIGHT x4: jab, cross, body shot, hook', desc: 'a body shot before the hook - it breaks their balance twice as fast.' },
-  box3:     { n: 'UPPERCUT FINISH',  tier: 3, how: 'LIGHT x5: ... hook, uppercut', desc: 'the hook keeps them standing - the uppercut sends them up for a juggle.' },
-  kick1:    { n: 'KICKS',            tier: 1, how: 'LIGHT x3: teep, low kick, roundhouse', desc: 'long reach, slower and harder. the teep pushes them out of range. you keep this style for the whole run.' },
-  kick2:    { n: 'LOW KICKS',        tier: 2, how: 'the low kick in your combo', desc: 'low kicks hobble them: much slower for three seconds.' },
-  kick3:    { n: 'SPINNING BACK KICK', tier: 3, how: 'LIGHT x4: ... roundhouse, spinning back kick', desc: 'the roundhouse keeps them up - the spin kick sends them across the room.' },
-  mix1:     { n: 'MIX',              tier: 1, how: 'LIGHT x3: jab, low kick, cross', desc: 'punches and kicks in one flow. you keep this style for the whole run.' },
-  mix2:     { n: 'CLINCH',           tier: 2, how: 'up close, keep pressing LIGHT', desc: 'inside their reach the middle of your combo becomes an elbow and a knee - big damage.' },
-  mix3:     { n: 'SUPERMAN PUNCH',   tier: 3, how: 'LIGHT x4: ... cross, superman punch', desc: 'the cross keeps them up - you leap in with a flying punch that drops them.' },
+  s3:       { n: 'THIRD HIT',        how: 'LIGHT, LIGHT, LIGHT', desc: 'your string gets a third hit, and it knocks them down.' },
+  s4:       { n: 'LONGER STRING',    how: 'keep pressing LIGHT', desc: 'one more hit in the middle of your string.' },
+  s5:       { n: 'FINISHING HIT',    how: 'LIGHT to the very end of the string', desc: 'the knock-down moves up one: the string now ends in your biggest hit.' },
+  aLLH:     { n: 'LAUNCH COMBO', desc: 'throws them in the air. hit them again before they land.' },
+  aLHL:     { n: 'HARD COMBO',   desc: 'a short combo with a hard finish that knocks them down.' },
+  aLLLH:    { n: 'GUARD BREAKER', desc: 'goes straight through a block and floors them.' },
+  aLLwL:    { n: 'ROUND COMBO',  desc: 'wait for the flash, then tap: hits everyone around you.' },
+  aLLHH:    { n: 'BIG COMBO',    desc: 'up in the air, then out of the room. the biggest hit you have.' },
+  aHLH:     { n: 'SIGNATURE',    desc: 'your class at its best.' },
+  kick2:    { n: 'DEAD LEG',         tier: 2, how: 'the low kick in your string', desc: 'low kicks hobble them: much slower for three seconds.' },
+  mix2:     { n: 'CLINCH',           tier: 2, how: 'up close, keep pressing LIGHT', desc: 'inside their reach the middle of your string becomes an elbow and a knee - big damage.' },
   quake:    { n: 'GROUND QUAKE',     tier: 3, how: 'a fully charged HEAVY', desc: 'a full charge cracks the floor: everyone close goes down.' },
   heavy:    { n: 'HAYMAKER',         tier: 1, how: 'HEAVY', desc: 'a big, slow hit that knocks people back.' },
   grab:     { n: 'GRAB & THROW',     tier: 1, how: 'GRAB someone reeling or knocked down - then throw them', desc: 'pick people (and furniture) up and throw them at each other.' },
@@ -13208,8 +13255,8 @@ const PASSIVES = {
   skin:    { n: 'THICK SKIN',    fx: { tough: 0.07 }, desc: 'take 7% less damage.' },
   heart:   { n: 'BIG HEART',     fx: { hp: 15 },      desc: '+15 max health, and heals you now.' },
   legs:    { n: 'LONG LEGS',     fx: { reach: 6 },    desc: 'your kicks reach further.' },
-  handspd: { n: 'HAND SPEED',    fx: {},              desc: 'boxing combos recover 20% faster.' },
-  flow:    { n: 'FLOW',          fx: {},              desc: 'mixed combos hit 12% harder and cost 20% less stamina.' },
+  handspd: { n: 'HAND SPEED',    fx: {},              desc: 'your string of hits recovers 20% faster.' },
+  flow:    { n: 'FLOW',          fx: {},              desc: 'your string of hits is 12% harder and costs 20% less stamina.' },
   hang:    { n: 'HANG TIME',     fx: { airK: 0.2 },   desc: 'air attacks hit 20% harder.' },
   sprint:  { n: 'SPRINTER',      fx: { speed: 0.07 }, desc: '+7% speed.' },
   temper:  { n: 'SHORT FUSE',    fx: { furyK: 0.3 },  desc: 'the fury bar fills 30% faster.' },
@@ -13224,7 +13271,7 @@ const PASSIVES = {
   // BODYBUILDER: the iron body - always healing a little, always a little harder to hurt
   ironbody:   { n: 'IRON BODY',    fx: { regen: 0.5, tough: 0.08 },  desc: 'your body heals itself all the time (1 health every 2 seconds) and you take 8% less damage.' },
   titan:      { n: 'TITAN',        fx: { regen: 0.5, tough: 0.05 },  desc: 'more regen and 5% less damage - and the regen doubles when nothing has hit you for 4 seconds.' },
-  // SUBCLASSES: two per class, braided through its branch. The emblem picks one (and locks the other); the capstone is its payoff.
+  // the bigger ones
   sub_zen:    { n: 'ZEN',          fx: { witchK: 0.2 },                desc: 'perfect dodges heal 5 and give back 25 stamina, and the slow-mo lasts longer.' },
   cap_zen:    { n: 'EMPTY MIND',   fx: {},                             desc: 'a perfect dodge strikes back on its own: whoever swung takes 20 and hits the floor.' },
   sub_acro:   { n: 'ACROBAT',      fx: { airK: 0.25, speed: 0.05 },    desc: '+25% damage in the air and 5% more speed.' },
@@ -13236,17 +13283,34 @@ const PASSIVES = {
   sub_mass:   { n: 'MASS MONSTER', fx: { hp: 15, regen: 0.4, tough: 0.05 }, desc: '+15 max health, more health regen and 5% less damage.' },
   cap_mass:   { n: 'LIVING WALL',  fx: {},                             desc: "hits under 10 damage don't stagger you. you just keep coming." },
   sub_power:  { n: 'POWERLIFTER',  fx: { heavyK: 0.3 },                desc: '+30% heavy damage.' },
-  cap_power:  { n: 'DEADLIFT',     fx: {},                             desc: 'every heavy that lands sends out a shockwave that floors anyone close.' }
+  cap_power:  { n: 'DEADLIFT',     fx: {},                             desc: 'every heavy that lands sends out a shockwave that floors anyone close.' },
+  b_press:    { n: 'HUMAN CANNONBALL', fx: { throw: 0.4 },             desc: 'throws hit 40% harder, and whoever you throw lands like a bomb: everyone close goes down.' },
+  // DANCE
+  d_tempo:    { n: 'ON THE ONE',   fx: {},                             desc: 'RHYTHM builds twice as fast.' },
+  d_twirl:    { n: 'TWIRL',        fx: {},                             desc: 'every dodge is a spin: it hits and shoves everyone close.' },
+  d_encore:   { n: 'APPLAUSE',     fx: {},                             desc: 'a knockout with RHYTHM at half or more heals 5.' },
+  d_wave:     { n: 'THE WAVE',     fx: {},                             desc: 'the last hits of your string send a wave through everyone near.' },
+  d_show:     { n: 'SHOWTIME',     fx: {},                             desc: 'at full RHYTHM every hit reaches everyone around you.' },
+  // MUAY THAI
+  t_shin:     { n: 'HARD SHINS',   fx: {},                             desc: 'whoever hits your block takes 6 damage.' },
+  t_check:    { n: 'DOUBLE CHECK', fx: {},                             desc: 'the kick after a parry does more than twice the damage and floors them.' },
+  t_switch:   { n: 'SOUTHPAW',     fx: {},                             desc: 'every fourth hit that lands does 60% more.' },
+  t_adren:    { n: 'ADRENALINE',   fx: {},                             desc: 'a knockout gives back 30 stamina and fills some fury.' },
+  t_body:     { n: 'BODY BREAKER', fx: {},                             desc: 'everything you throw breaks their balance 50% faster.' },
+  // RUNNING
+  r_wind:     { n: 'EASY BREATHING', fx: {},                           desc: 'running fills your stamina instead of using it.' },
+  r_pace:     { n: 'NEGATIVE SPLIT', fx: {},                           desc: 'PACE builds 60% faster, and a hit on you only costs a little of it.' },
+  r_hurdle:   { n: 'HURDLER',      fx: { airK: 0.35, jumpK: 0.12 },    desc: 'you jump higher, and air attacks do 35% more.' },
+  r_tail:     { n: 'TAILWIND',     fx: {},                             desc: 'at full PACE you take 30% less damage.' },
+  r_lap:      { n: 'LAST LAP',     fx: {},                             desc: 'under 35% health: 25% more damage, and faster hands and feet.' },
+  // SWIMMING
+  s_lungs:    { n: 'BIG LUNGS',    fx: { lungs: 40, stam: 0.15 },      desc: '+40 stamina, and it comes back faster.' },
+  s_oil:      { n: 'OILED UP',     fx: { tough: 0.06 },                desc: 'hits from behind do 70% less, and everything else 6% less.' },
+  s_current:  { n: 'RIPTIDE',      fx: { throw: 0.3 },                 desc: 'people you knock down slide 40% further. throws hit 30% harder.' },
+  s_splash:   { n: 'DIVE BOMB',    fx: {},                             desc: 'a slam out of the air splashes: everyone near is knocked over, and the floor is wet.' },
+  s_breath:   { n: 'DEEP BREATH',  fx: {},                             desc: 'with your stamina nearly full you hit 25% harder.' },
+  s_under:    { n: 'UNDERTOW',     fx: {},                             desc: 'heavy hits drag everyone near in towards you.' }
 };
-const SUBS = {
-  zen:    { cls: 'yoga', n: 'ZEN',          col: '#b39ddb', tag: 'COUNTERS & CALM' },
-  acro:   { cls: 'yoga', n: 'ACROBAT',      col: '#f06292', tag: 'UP IN THE AIR' },
-  endure: { cls: 'cyc',  n: 'ENDURANCE',    col: '#5c9dff', tag: 'GUARD & STAMINA' },
-  sprint: { cls: 'cyc',  n: 'SPRINTER',     col: '#4dd0b4', tag: 'SPEED & MOMENTUM' },
-  mass:   { cls: 'bb',   n: 'MASS MONSTER', col: '#ffb74d', tag: 'THE TANK' },
-  power:  { cls: 'bb',   n: 'POWERLIFTER',  col: '#ff5252', tag: 'BIG HITS' }
-};
-function subOf() { for (const id of webSet) { const n = WEBI[id]; if (n && n.role === 'emblem') return n.sub; } return null; }
 const ABSURD = {
   gigafist:  { n: 'GIGA FIST',       desc: 'every third hit lets off a shockwave.' },
   meteor:    { n: 'METEOR',          desc: 'every slam is DEATH FROM ABOVE, from any height, twice as big.' },
@@ -13272,13 +13336,14 @@ const SYNERGIES = [
 ];
 let learned = new Set(), passives = {}, level = 1, xp = 0, pendingPicks = 0, ngPlus = false, forceProg = false, lvlCard = null, lockT = 0;
 const progression = () => forceProg || (!tutorial && !endlessMode && !cardsOff);
-const has = id => !progression() || learned.has(id);
+const kit = id => CT[CLS].all.has(id);                    // is it in this class's tree (or known from the start)?
+const has = id => !progression() || learned.has(id) || CT[CLS].free.includes(id);
 const absurd = id => learned.has(id);
 const syn = name => SYNERGIES.some(s => s[2] === name && learned.has(s[0]) && learned.has(s[1]));
 const xpNeed = L => 60 + (L - 1) * 65;
 function skillFx(key) {
   let v = 0;
-  for (const id of webSet) { const n = WEBI[id]; if (n && n.t !== 'n' && n.fx && n.fx[key]) v += n.fx[key] * webK(n); }
+  for (const id of webSet) { const n = WEBI[id]; if (n && n.fx && n.fx[key]) v += n.fx[key]; }
   for (const id in passives) if (PASSIVES[id].fx[key]) v += PASSIVES[id].fx[key] * passives[id];
   for (const id in ABSURD) if (ABSURD[id].fx && ABSURD[id].fx[key] && learned.has(id)) v += ABSURD[id].fx[key];
   return v;
@@ -13286,7 +13351,7 @@ function skillFx(key) {
 const BASE_SKILLS = ['grab', 'parry', 'finisher', 'heavy', 'air', 'dodge'];      // everyone walks in knowing these
 function initSkills() {
   learned = new Set(BASE_SKILLS); passives = {}; level = 1; xp = 0; pendingPicks = 0; lvlCard = null;
-  webSet = new Set(); webLearn.said = 0;
+  webSet = new Set();
   if (ngPlus) ngWebBase();
 }
 function lockedHint(what) {
@@ -13305,74 +13370,85 @@ function gainXP(n) {
     [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => A.tone(f, f * 1.01, 0.16, 'square', 0.07), i * 90));
   }
 }
-/* ---------- the skill tree: every level is a point to spend, and you can see what's coming ---------- */
-const TREE = [
-  // STYLE: three columns, you get one
-  ['box1', 0, 0, 0, []], ['box2', 0, 0, 1, ['box1']], ['handspd', 0, 0, 2, ['box2']], ['box3', 0, 0, 3, ['handspd']],
-  ['kick1', 0, 1, 0, []], ['kick2', 0, 1, 1, ['kick1']], ['legs', 0, 1, 2, ['kick2']], ['kick3', 0, 1, 3, ['legs']],
-  ['mix1', 0, 2, 0, []], ['mix2', 0, 2, 1, ['mix1']], ['flow', 0, 2, 2, ['mix2']], ['mix3', 0, 2, 3, ['flow']],
-  // HEAVY: you have the haymaker from the start
-  ['heavy', 1, 0, 0, []], ['finisher', 1, 2, 0, []], ['charge', 1, 0, 1, ['heavy']], ['protein', 1, 1, 1, ['heavy']],
-  ['launch', 1, 2, 1, ['heavy']], ['quake', 1, 0, 2, ['charge']], ['temper', 1, 1, 2, ['protein']],
-  // AIR: you can attack in the air from the start
-  ['air', 2, 1, 0, []], ['parkour', 2, 0, 1, ['air']], ['hang', 2, 1, 1, ['air']], ['cutter', 2, 2, 1, ['air']],
-  ['wallkick', 2, 0, 2, ['parkour']], ['dfa', 2, 1, 2, ['hang']],
-  // DEFENCE & MOVES
-  ['grab', 3, 0, 0, []], ['parry', 3, 1, 0, []], ['dodge', 3, 2, 0, []], ['weapons', 3, 0, 1, ['grab']], ['skin', 3, 1, 1, ['parry']],
-  ['dash', 3, 2, 1, ['dodge']], ['heart', 3, 0, 2, ['weapons']], ['whistle', 3, 1, 2, ['skin']], ['sprint', 3, 2, 2, ['dash']], ['cardio', 3, 2, 3, ['sprint']]
-];
-/*WEB_DATA*/
-const WEB = [{"id":"core","x":0,"y":0,"t":"o","br":"core","fx":{"dmg":0.05,"hp":5,"stam":0.05,"speed":0.05}},{"id":"yoga_k0","x":0.0,"y":-58.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick1_n","x":34.0,"y":-58.0,"t":"n","br":"yoga","role":"style","skill":"kick1"},{"id":"yoga_k1","x":0.0,"y":-178.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick2_n","x":-34.0,"y":-178.0,"t":"n","br":"yoga","role":"style","skill":"kick2","req":"kick1"},{"id":"yoga_k2","x":0.0,"y":-298.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"legs_n","x":34.0,"y":-298.0,"t":"n","br":"yoga","role":"style","skill":"legs","req":"kick2"},{"id":"yoga_k3","x":0.0,"y":-418.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04}},{"id":"kick3_n","x":-34.0,"y":-418.0,"t":"n","br":"yoga","role":"style","skill":"kick3","req":"legs"},{"id":"yoga_zen0","x":21.2,"y":-88.0,"t":"n","br":"yoga","role":"dodge","skill":"lightfeet","sub":"zen"},{"id":"yoga_zen1","x":30.0,"y":-118.0,"t":"s","br":"yoga","role":"dodge","fx":{"witchK":0.3},"sub":"zen"},{"id":"yoga_zen2","x":21.2,"y":-148.0,"t":"n","br":"yoga","role":"dodge","skill":"slowdodge","sub":"zen"},{"id":"yoga_zen3","x":-21.2,"y":-208.0,"t":"s","br":"yoga","role":"dodge","fx":{"dodgeCost":0.1},"sub":"zen"},{"id":"yoga_zen4","x":-30.0,"y":-238.0,"t":"n","br":"yoga","role":"dodge","skill":"ghost","sub":"zen"},{"id":"yoga_zen5","x":-21.2,"y":-268.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04},"sub":"zen"},{"id":"yoga_zen6","x":21.2,"y":-328.0,"t":"n","br":"yoga","role":"dodge","skill":"afterimage","sub":"zen"},{"id":"yoga_zen7","x":30.0,"y":-358.0,"t":"s","br":"yoga","role":"dodge","fx":{"witchK":0.2},"sub":"zen"},{"id":"yoga_zen8","x":21.2,"y":-388.0,"t":"s","br":"yoga","role":"attack","fx":{"dmg":0.04},"sub":"zen"},{"id":"yoga_zen_emblem","x":58.0,"y":-118.0,"t":"n","br":"yoga","role":"emblem","skill":"sub_zen","sub":"zen"},{"id":"yoga_zen_cap","x":58.0,"y":-358.0,"t":"n","br":"yoga","role":"cap","skill":"cap_zen","req":"sub_zen","sub":"zen"},{"id":"yoga_acro0","x":-21.2,"y":-88.0,"t":"n","br":"yoga","role":"side","skill":"parkour","sub":"acro"},{"id":"yoga_acro1","x":-30.0,"y":-118.0,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08},"sub":"acro"},{"id":"yoga_acro2","x":-21.2,"y":-148.0,"t":"n","br":"yoga","role":"side","skill":"hang","sub":"acro"},{"id":"yoga_acro3","x":21.2,"y":-208.0,"t":"s","br":"yoga","role":"side","fx":{"speed":0.04},"sub":"acro"},{"id":"yoga_acro4","x":30.0,"y":-238.0,"t":"n","br":"yoga","role":"side","skill":"wallkick","req":"parkour","sub":"acro"},{"id":"yoga_acro5","x":21.2,"y":-268.0,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08},"sub":"acro"},{"id":"yoga_acro6","x":-21.2,"y":-328.0,"t":"n","br":"yoga","role":"side","skill":"dfa","sub":"acro"},{"id":"yoga_acro7","x":-30.0,"y":-358.0,"t":"s","br":"yoga","role":"side","fx":{"airK":0.08},"sub":"acro"},{"id":"yoga_acro8","x":-21.2,"y":-388.0,"t":"n","br":"yoga","role":"side","skill":"cutter","sub":"acro"},{"id":"yoga_acro_emblem","x":-58.0,"y":-118.0,"t":"n","br":"yoga","role":"emblem","skill":"sub_acro","sub":"acro"},{"id":"yoga_acro_cap","x":-58.0,"y":-358.0,"t":"n","br":"yoga","role":"cap","skill":"cap_acro","req":"sub_acro","sub":"acro"},{"id":"k_wind","x":30.0,"y":-464.0,"t":"k","br":"yoga","sub":"zen","name":"SECOND WIND","desc":"once per area, dropping under 30% health heals 30 and refills stamina. -15 max health.","fx":{"hp":-15}},{"id":"k_berserk","x":-30.0,"y":-464.0,"t":"k","br":"yoga","sub":"acro","name":"BERSERKER","desc":"fury fills twice as fast and hits 25% harder. blocking costs double stamina.","fx":{"furyK":1,"blockCost":1}},{"id":"cyc_k0","x":50.2,"y":29.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix1_n","x":33.2,"y":58.4,"t":"n","br":"cyc","role":"style","skill":"mix1"},{"id":"cyc_k1","x":154.2,"y":89.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix2_n","x":171.2,"y":59.6,"t":"n","br":"cyc","role":"style","skill":"mix2","req":"mix1"},{"id":"cyc_k2","x":258.1,"y":149.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"flow_n","x":241.1,"y":178.4,"t":"n","br":"cyc","role":"style","skill":"flow","req":"mix2"},{"id":"cyc_k3","x":362.0,"y":209.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04}},{"id":"mix3_n","x":379.0,"y":179.6,"t":"n","br":"cyc","role":"style","skill":"mix3","req":"flow"},{"id":"cyc_endure0","x":65.6,"y":62.4,"t":"n","br":"cyc","role":"block","skill":"steady","sub":"endure"},{"id":"cyc_endure1","x":87.2,"y":85.0,"t":"s","br":"cyc","role":"block","fx":{"parry":2},"sub":"endure"},{"id":"cyc_endure2","x":117.6,"y":92.4,"t":"n","br":"cyc","role":"block","skill":"spiked","sub":"endure"},{"id":"cyc_endure3","x":190.7,"y":85.6,"t":"s","br":"cyc","role":"block","fx":{"blockCost":-0.15},"sub":"endure"},{"id":"cyc_endure4","x":221.1,"y":93.0,"t":"n","br":"cyc","role":"block","skill":"ironguard","sub":"endure"},{"id":"cyc_endure5","x":242.7,"y":115.6,"t":"s","br":"cyc","role":"block","fx":{"stam":0.1},"sub":"endure"},{"id":"cyc_endure6","x":273.4,"y":182.4,"t":"n","br":"cyc","role":"block","skill":"cardio","sub":"endure"},{"id":"cyc_endure7","x":295.0,"y":205.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04},"sub":"endure"},{"id":"cyc_endure8","x":325.4,"y":212.4,"t":"s","br":"cyc","role":"block","fx":{"parry":1},"sub":"endure"},{"id":"cyc_endure_emblem","x":73.2,"y":109.2,"t":"n","br":"cyc","role":"emblem","skill":"sub_endure","sub":"endure"},{"id":"cyc_endure_cap","x":281.0,"y":229.2,"t":"n","br":"cyc","role":"cap","skill":"cap_endure","req":"sub_endure","sub":"endure"},{"id":"cyc_sprint0","x":86.8,"y":25.6,"t":"n","br":"cyc","role":"side","skill":"sprint","sub":"sprint"},{"id":"cyc_sprint1","x":117.2,"y":33.0,"t":"s","br":"cyc","role":"side","fx":{"speed":0.04},"sub":"sprint"},{"id":"cyc_sprint2","x":138.8,"y":55.6,"t":"n","br":"cyc","role":"side","skill":"dash","sub":"sprint"},{"id":"cyc_sprint3","x":169.5,"y":122.4,"t":"s","br":"cyc","role":"side","fx":{"stam":0.08},"sub":"sprint"},{"id":"cyc_sprint4","x":191.1,"y":145.0,"t":"n","br":"cyc","role":"side","skill":"weapons","sub":"sprint"},{"id":"cyc_sprint5","x":221.5,"y":152.4,"t":"s","br":"cyc","role":"side","fx":{"speed":0.04},"sub":"sprint"},{"id":"cyc_sprint6","x":294.7,"y":145.6,"t":"n","br":"cyc","role":"side","skill":"whistle","sub":"sprint"},{"id":"cyc_sprint7","x":325.0,"y":153.0,"t":"s","br":"cyc","role":"attack","fx":{"dmg":0.04},"sub":"sprint"},{"id":"cyc_sprint8","x":346.6,"y":175.6,"t":"s","br":"cyc","role":"side","fx":{"speed":0.03},"sub":"sprint"},{"id":"cyc_sprint_emblem","x":131.2,"y":8.8,"t":"n","br":"cyc","role":"emblem","skill":"sub_sprint","sub":"sprint"},{"id":"cyc_sprint_cap","x":339.0,"y":128.8,"t":"n","br":"cyc","role":"cap","skill":"cap_sprint","req":"sub_sprint","sub":"sprint"},{"id":"k_second","x":386.8,"y":258.0,"t":"k","br":"cyc","sub":"endure","name":"UNTOUCHABLE","desc":"a much wider parry window, and perfect parries and dodges heal 8. normal blocks let 30% through.","fx":{"parry":4}},{"id":"k_brawl","x":416.8,"y":206.0,"t":"k","br":"cyc","sub":"sprint","name":"BRAWLER'S INSTINCT","desc":"every third hit of a combo staggers them. combos cost 30% more stamina.","fx":{}},{"id":"bb_k0","x":-50.2,"y":29.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box1_n","x":-67.2,"y":-0.4,"t":"n","br":"bb","role":"style","skill":"box1"},{"id":"bb_k1","x":-154.2,"y":89.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box2_n","x":-137.2,"y":118.4,"t":"n","br":"bb","role":"style","skill":"box2","req":"box1"},{"id":"bb_k2","x":-258.1,"y":149.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"handspd_n","x":-275.1,"y":119.6,"t":"n","br":"bb","role":"style","skill":"handspd","req":"box2"},{"id":"bb_k3","x":-362.0,"y":209.0,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04}},{"id":"box3_n","x":-345.0,"y":238.4,"t":"n","br":"bb","role":"style","skill":"box3","req":"handspd"},{"id":"bb_mass0","x":-86.8,"y":25.6,"t":"n","br":"bb","role":"iron","skill":"ironbody","sub":"mass"},{"id":"bb_mass1","x":-117.2,"y":33.0,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25,"tough":0.02},"sub":"mass"},{"id":"bb_mass2","x":-138.8,"y":55.6,"t":"n","br":"bb","role":"iron","skill":"skin","sub":"mass"},{"id":"bb_mass3","x":-169.5,"y":122.4,"t":"s","br":"bb","role":"iron","fx":{"hp":6},"sub":"mass"},{"id":"bb_mass4","x":-191.1,"y":145.0,"t":"n","br":"bb","role":"iron","skill":"titan","req":"ironbody","sub":"mass"},{"id":"bb_mass5","x":-221.5,"y":152.4,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25,"tough":0.02},"sub":"mass"},{"id":"bb_mass6","x":-294.7,"y":145.6,"t":"n","br":"bb","role":"iron","skill":"heart","sub":"mass"},{"id":"bb_mass7","x":-325.0,"y":153.0,"t":"s","br":"bb","role":"iron","fx":{"tough":0.03},"sub":"mass"},{"id":"bb_mass8","x":-346.6,"y":175.6,"t":"s","br":"bb","role":"iron","fx":{"regen":0.25},"sub":"mass"},{"id":"bb_mass_emblem","x":-131.2,"y":8.8,"t":"n","br":"bb","role":"emblem","skill":"sub_mass","sub":"mass"},{"id":"bb_mass_cap","x":-339.0,"y":128.8,"t":"n","br":"bb","role":"cap","skill":"cap_mass","req":"sub_mass","sub":"mass"},{"id":"bb_power0","x":-65.6,"y":62.4,"t":"n","br":"bb","role":"side","skill":"protein","sub":"power"},{"id":"bb_power1","x":-87.2,"y":85.0,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08},"sub":"power"},{"id":"bb_power2","x":-117.6,"y":92.4,"t":"n","br":"bb","role":"side","skill":"charge","sub":"power"},{"id":"bb_power3","x":-190.7,"y":85.6,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08},"sub":"power"},{"id":"bb_power4","x":-221.1,"y":93.0,"t":"n","br":"bb","role":"side","skill":"launch","sub":"power"},{"id":"bb_power5","x":-242.7,"y":115.6,"t":"s","br":"bb","role":"attack","fx":{"dmg":0.04},"sub":"power"},{"id":"bb_power6","x":-273.4,"y":182.4,"t":"n","br":"bb","role":"side","skill":"quake","req":"charge","sub":"power"},{"id":"bb_power7","x":-295.0,"y":205.0,"t":"s","br":"bb","role":"side","fx":{"heavyK":0.08},"sub":"power"},{"id":"bb_power8","x":-325.4,"y":212.4,"t":"n","br":"bb","role":"side","skill":"temper","sub":"power"},{"id":"bb_power_emblem","x":-73.2,"y":109.2,"t":"n","br":"bb","role":"emblem","skill":"sub_power","sub":"power"},{"id":"bb_power_cap","x":-281.0,"y":229.2,"t":"n","br":"bb","role":"cap","skill":"cap_power","req":"sub_power","sub":"power"},{"id":"k_iron","x":-416.8,"y":206.0,"t":"k","br":"bb","sub":"mass","name":"IRON WILL","desc":"nothing knocks you down. you can not dodge.","fx":{"tough":0.05}},{"id":"k_glass","x":-386.8,"y":258.0,"t":"k","br":"bb","sub":"power","name":"GLASS JAW","desc":"+40% damage. you take 25% more.","fx":{"dmg":0.4,"tough":-0.25}},{"id":"ab_gigafist","x":0.0,"y":180.0,"t":"a","br":"ab","skill":"gigafist"},{"id":"ab_stylengine","x":0.0,"y":222.0,"t":"a","br":"ab","skill":"stylengine"},{"id":"ab_tornado","x":0.0,"y":264.0,"t":"a","br":"ab","skill":"tornado"},{"id":"ab_vampire","x":0.0,"y":306.0,"t":"a","br":"ab","skill":"vampire"},{"id":"ab_magnet","x":-155.9,"y":-90.0,"t":"a","br":"ab","skill":"magnet"},{"id":"ab_explode","x":-192.3,"y":-111.0,"t":"a","br":"ab","skill":"explode"},{"id":"ab_wmaster","x":-228.6,"y":-132.0,"t":"a","br":"ab","skill":"wmaster"},{"id":"ab_ironskin","x":-265.0,"y":-153.0,"t":"a","br":"ab","skill":"ironskin"},{"id":"ab_djump","x":155.9,"y":-90.0,"t":"a","br":"ab","skill":"djump"},{"id":"ab_bullet","x":192.3,"y":-111.0,"t":"a","br":"ab","skill":"bullet"},{"id":"ab_meteor","x":228.6,"y":-132.0,"t":"a","br":"ab","skill":"meteor"},{"id":"ab_fengine","x":265.0,"y":-153.0,"t":"a","br":"ab","skill":"fengine"}];
-const WEB_LINKS = [["ab_bullet","ab_djump"],["ab_bullet","ab_meteor"],["ab_djump","core"],["ab_explode","ab_magnet"],["ab_explode","ab_wmaster"],["ab_fengine","ab_meteor"],["ab_gigafist","ab_stylengine"],["ab_gigafist","core"],["ab_ironskin","ab_wmaster"],["ab_magnet","core"],["ab_stylengine","ab_tornado"],["ab_tornado","ab_vampire"],["bb_k0","bb_mass0"],["bb_k0","bb_power0"],["bb_k0","box1_n"],["bb_k0","core"],["bb_k1","bb_mass2"],["bb_k1","bb_mass3"],["bb_k1","bb_power2"],["bb_k1","bb_power3"],["bb_k1","box2_n"],["bb_k2","bb_mass5"],["bb_k2","bb_mass6"],["bb_k2","bb_power5"],["bb_k2","bb_power6"],["bb_k2","handspd_n"],["bb_k3","bb_mass8"],["bb_k3","bb_power8"],["bb_k3","box3_n"],["bb_k3","k_glass"],["bb_k3","k_iron"],["bb_mass0","bb_mass1"],["bb_mass1","bb_mass2"],["bb_mass1","bb_mass_emblem"],["bb_mass3","bb_mass4"],["bb_mass4","bb_mass5"],["bb_mass6","bb_mass7"],["bb_mass7","bb_mass8"],["bb_mass7","bb_mass_cap"],["bb_power0","bb_power1"],["bb_power1","bb_power2"],["bb_power1","bb_power_emblem"],["bb_power3","bb_power4"],["bb_power4","bb_power5"],["bb_power6","bb_power7"],["bb_power7","bb_power8"],["bb_power7","bb_power_cap"],["core","cyc_k0"],["core","yoga_k0"],["cyc_endure0","cyc_endure1"],["cyc_endure0","cyc_k0"],["cyc_endure1","cyc_endure2"],["cyc_endure1","cyc_endure_emblem"],["cyc_endure2","cyc_k1"],["cyc_endure3","cyc_endure4"],["cyc_endure3","cyc_k1"],["cyc_endure4","cyc_endure5"],["cyc_endure5","cyc_k2"],["cyc_endure6","cyc_endure7"],["cyc_endure6","cyc_k2"],["cyc_endure7","cyc_endure8"],["cyc_endure7","cyc_endure_cap"],["cyc_endure8","cyc_k3"],["cyc_k0","cyc_sprint0"],["cyc_k0","mix1_n"],["cyc_k1","cyc_sprint2"],["cyc_k1","cyc_sprint3"],["cyc_k1","mix2_n"],["cyc_k2","cyc_sprint5"],["cyc_k2","cyc_sprint6"],["cyc_k2","flow_n"],["cyc_k3","cyc_sprint8"],["cyc_k3","k_brawl"],["cyc_k3","k_second"],["cyc_k3","mix3_n"],["cyc_sprint0","cyc_sprint1"],["cyc_sprint1","cyc_sprint2"],["cyc_sprint1","cyc_sprint_emblem"],["cyc_sprint3","cyc_sprint4"],["cyc_sprint4","cyc_sprint5"],["cyc_sprint6","cyc_sprint7"],["cyc_sprint7","cyc_sprint8"],["cyc_sprint7","cyc_sprint_cap"],["k_berserk","yoga_k3"],["k_wind","yoga_k3"],["kick1_n","yoga_k0"],["kick2_n","yoga_k1"],["kick3_n","yoga_k3"],["legs_n","yoga_k2"],["yoga_acro0","yoga_acro1"],["yoga_acro0","yoga_k0"],["yoga_acro1","yoga_acro2"],["yoga_acro1","yoga_acro_emblem"],["yoga_acro2","yoga_k1"],["yoga_acro3","yoga_acro4"],["yoga_acro3","yoga_k1"],["yoga_acro4","yoga_acro5"],["yoga_acro5","yoga_k2"],["yoga_acro6","yoga_acro7"],["yoga_acro6","yoga_k2"],["yoga_acro7","yoga_acro8"],["yoga_acro7","yoga_acro_cap"],["yoga_acro8","yoga_k3"],["yoga_k0","yoga_zen0"],["yoga_k1","yoga_zen2"],["yoga_k1","yoga_zen3"],["yoga_k2","yoga_zen5"],["yoga_k2","yoga_zen6"],["yoga_k3","yoga_zen8"],["yoga_zen0","yoga_zen1"],["yoga_zen1","yoga_zen2"],["yoga_zen1","yoga_zen_emblem"],["yoga_zen3","yoga_zen4"],["yoga_zen4","yoga_zen5"],["yoga_zen6","yoga_zen7"],["yoga_zen7","yoga_zen8"],["yoga_zen7","yoga_zen_cap"]];
-/*END_WEB_DATA*/
-/* ======================= THE SKILL WEB =======================
-   One constellation for everyone, each class starting on its own side of it (yoga by KICKS,
-   the bodybuilder by BOXING, spin by MIX). Small nodes are stepping stones (+5% this, +4 that),
-   notables are the moves and perks, keystones out on the tips change the rules - at a price.
-   You can only take a node next to one you have. Two points a level. */
-const WEBI = {}; WEB.forEach((n, i) => { n.i = i; WEBI[n.id] = n; });
-const WEB_ADJ = {}; WEB_LINKS.forEach(([a, b]) => { (WEB_ADJ[a] = WEB_ADJ[a] || []).push(b); (WEB_ADJ[b] = WEB_ADJ[b] || []).push(a); });
-let webSet = new Set();
-const webVis = n => n.t !== 'a' || ngPlus;
-const webK = n => n.t === 's' && n.br === CB() ? 1.5 : 1;          // your own class's branch: small nodes count 50% more                    // the ABSURD chains only exist in NEW GAME+
-function ngWebBase() {                                        // NEW GAME+: the whole web is yours, bar the keystones, the ABSURD chains and the other styles
-  webSet = new Set();
-  WEB.forEach(n => {
-    if (n.t === 'k' || n.t === 'a') return;
-    if (n.t === 'n' && STYLE_OF[n.skill] && STYLE_OF[n.skill] !== leanStyle()) return;
-    webSet.add(n.id);
-    if (n.t === 'n') { if (PASSIVES[n.skill]) passives[n.skill] = 1; else learned.add(n.skill); }
-  });
-}
-const webStart = () => 'core';
-const webPref = (n, from) => Math.hypot(n.x - from.x, n.y - from.y) + (n.br !== CB() && n.br !== 'core' ? 400 : 0);   // your own branch first
-const keystone = id => progression() && webSet.has(id);
-const webHasSkill = sk => learned.has(sk) || !!passives[sk];
-function webLocked(n) {
-  if (n.role === 'emblem' || n.role === 'cap') { if (SUBS[n.sub].cls !== CB()) return true; const s = subOf(); return !!s && s !== n.sub; }
-  return n.t === 'n' && STYLE_OF[n.skill] && styleOf() && styleOf() !== STYLE_OF[n.skill];
-}
-function webReady(n) {
-  if (!webVis(n) || webSet.has(n.id)) return false;
-  if (n.id === 'core') return true;                                          // everyone's first point
-  if (!(WEB_ADJ[n.id] || []).some(a => webSet.has(a))) return false;
-  if (n.req && !webHasSkill(n.req)) return false;
-  return !webLocked(n);
-}
-const BR = {                                                // the three branches: colour, name, what's on the trunk
-  yoga: { col: '#d59cf0', name: 'YOGA',        theme: 'ZEN',          side: 'ACROBAT',     deg: -90 },
-  cyc:  { col: '#42a5f5', name: 'SPINNING',    theme: 'ENDURANCE',    side: 'SPRINTER',    deg: 30 },
-  bb:   { col: '#ff5a4e', name: 'BODYBUILDER', theme: 'MASS MONSTER', side: 'POWERLIFTER', deg: 150 },
-  core: { col: '#ffffff', name: 'CORE' }, ab: { col: '#ff4fa3', name: 'ABSURD' }
+/* ======================= THE SKILL TREE =======================
+   One tree per class, all of it on one screen, growing to the right through the game: four chapters (the four floors), then MASTER.
+   Four rows: COMBOS (what a tap pattern can become), MOVES, ABILITIES (only this class has them) and STATS (three steps each).
+   A row is learned from left to right; a chapter opens once you've spent CHAP[i].at points in the tree (two points a level, ~50 in a run of
+   the story, 61 in the tree). A combo taken twice hits 30% harder. NEW GAME+ hands you all of it and opens the ABSURD page.
+   Nodes: { id: 'bb.quake', cls, skill, t: 'n' skill or ability | 's' stat | 'k' keystone | 'a' absurd, row, col, prev, rank, of }: a second
+   or third step is a node of its own ('bb.st0_2', of = the first), drawn as a dot on the first. webSet = the ids you have. */
+const CHAP = [{ n: 'THE GYM', at: 0 }, { n: 'BURGER JOINT', at: 10 }, { n: 'THE STREET', at: 21 }, { n: 'THE HOUSE', at: 32 }, { n: 'MASTER', at: 42 }];
+const ROWS = ['COMBOS', 'MOVES', 'ABILITIES', 'STATS'];
+const CT = {
+  yoga:  { free: ['slowdodge', 'parkour'], moves: ['charge', 'kick2', 'weapons', 'dash', 'cutter', 'wallkick', 'dfa', 'whistle'],
+           abil: ['lightfeet', 'sub_zen', 'legs', 'afterimage', 'sub_acro', 'ghost', 'cap_zen', 'cap_acro'], keys: ['k_wind', 'k_berserk'],
+           stats: [['dodgeCost', 0.06], ['hp', 4], ['kick', 0.05], ['parry', 1], ['stam', 0.08], ['airK', 0.08], ['reach', 3], ['dmg', 0.04]] },
+  bb:    { free: ['charge', 'weapons'], moves: ['quake', 'dash', 'slowdodge', 'whistle', 'cutter', 'parkour', 'dfa', 'wallkick'],
+           abil: ['ironbody', 'handspd', 'sub_power', 'sub_mass', 'titan', 'cap_power', 'b_press', 'cap_mass'], keys: ['k_glass', 'k_iron'],
+           stats: [['hp', 8], ['heavyK', 0.06], ['tough', 0.03], ['throw', 0.12], ['jab', 0.05], ['regen', 0.15], ['stam', 0.08], ['dmg', 0.05]] },
+  cyc:   { free: ['dash', 'parkour'], moves: ['slowdodge', 'mix2', 'charge', 'weapons', 'wallkick', 'cutter', 'whistle', 'dfa'],
+           abil: ['steady', 'flow', 'sub_sprint', 'sub_endure', 'spiked', 'cap_sprint', 'ironguard', 'cap_endure'], keys: ['k_brawl', 'k_second'],
+           stats: [['stam', 0.08], ['speed', 0.02], ['blockCost', -0.07], ['hp', 5], ['quick', 0.04], ['run', 0.04], ['parry', 1], ['dmg', 0.05]] },
+  dance: { free: ['slowdodge', 'parkour'], moves: ['dash', 'charge', 'wallkick', 'cutter', 'weapons', 'dfa', 'whistle', 'quake'],
+           abil: ['d_tempo', 'lightfeet', 'd_twirl', 'd_encore', 'afterimage', 'd_wave', 'ghost', 'd_show'], keys: ['k_berserk', 'k_wind'],
+           stats: [['quick', 0.04], ['hp', 4], ['dodgeCost', 0.06], ['kick', 0.04], ['speed', 0.02], ['airK', 0.08], ['furyK', 0.08], ['dmg', 0.05]] },
+  kick:  { free: ['dash', 'charge'], moves: ['kick2', 'slowdodge', 'mix2', 'weapons', 'quake', 'parkour', 'cutter', 'whistle'],
+           abil: ['t_shin', 'handspd', 't_check', 't_switch', 't_adren', 'sub_power', 't_body', 'cap_mass'], keys: ['k_brawl', 'k_glass'],
+           stats: [['kick', 0.05], ['hp', 6], ['parry', 1], ['tough', 0.02], ['clinch', 0.08], ['jab', 0.05], ['heavyK', 0.06], ['dmg', 0.05]] },
+  run:   { free: ['dash', 'parkour'], moves: ['slowdodge', 'wallkick', 'charge', 'weapons', 'dfa', 'cutter', 'whistle', 'quake'],
+           abil: ['r_wind', 'sub_sprint', 'r_pace', 'cap_sprint', 'r_hurdle', 'r_tail', 'ghost', 'r_lap'], keys: ['k_wind', 'k_second'],
+           stats: [['run', 0.05], ['stam', 0.08], ['hp', 4], ['speed', 0.025], ['airK', 0.08], ['dodgeCost', 0.06], ['quick', 0.04], ['dmg', 0.05]] },
+  swim:  { free: ['weapons', 'charge'], moves: ['dash', 'slowdodge', 'quake', 'cutter', 'parkour', 'dfa', 'whistle', 'wallkick'],
+           abil: ['s_lungs', 's_oil', 's_current', 'ironbody', 's_splash', 's_breath', 's_under', 'sub_mass'], keys: ['k_iron', 'k_second'],
+           stats: [['hp', 6], ['reach', 3], ['stam', 0.08], ['throw', 0.1], ['tough', 0.02], ['heavyK', 0.06], ['regen', 0.12], ['dmg', 0.05]] }
 };
-const BR_CLS = { yoga: 'yoga', cyc: 'cyc', bb: 'bb' };
-const ROLE_KIND = { dodge: 'DODGE UPGRADE', block: 'BLOCK UPGRADE', iron: 'IRON BODY', style: 'FIGHTING STYLE', attack: 'ATTACK', side: '', emblem: 'SUBCLASS', cap: 'CAPSTONE' };
+const COMBO_ROW = ['s3', 'aLLH', 'aLHL', 's4', 'aLLLH', 'aLLwL', 's5', 'aLLHH'];
+const KEYSTONES = {                                          // rules that change, at a price
+  k_wind:    { n: 'SECOND WIND',  desc: 'once per area, dropping under 30% health heals 30 and refills stamina. -15 max health.', fx: { hp: -15 } },
+  k_berserk: { n: 'BERSERKER',    desc: 'fury fills twice as fast and hits 25% harder. blocking costs double stamina.', fx: { furyK: 1, blockCost: 1 } },
+  k_glass:   { n: 'GLASS JAW',    desc: '+40% damage. you take 25% more.', fx: { dmg: 0.4, tough: -0.25 } },
+  k_iron:    { n: 'IRON WILL',    desc: 'nothing knocks you down. you can not dodge.', fx: { tough: 0.05 } },
+  k_brawl:   { n: "BRAWLER'S INSTINCT", desc: 'every third hit of a combo staggers them. your string costs 30% more stamina.', fx: {} },
+  k_second:  { n: 'UNTOUCHABLE',  desc: 'a much wider parry window, and perfect parries and dodges heal 8. normal blocks let 30% through.', fx: { parry: 4 } }
+};
+const WEB = [], WEBI = {}, rankId = (id, k) => k > 1 ? id + '_' + k : id;
+function treeAdd(n) { n.i = WEB.length; WEB.push(n); WEBI[n.id] = n; return n; }
+for (const c in CT) {
+  const T0 = CT[c], put = (o, ranks = 1) => { for (let k = 1; k <= ranks; k++) treeAdd(Object.assign({}, o, { cls: c, id: rankId(o.id, k), rank: k, ranks, of: k > 1 ? o.id : null, prev: k > 1 ? rankId(o.id, k - 1) : o.prev })); return o.id; };
+  const lane = (row, list, mk, ranks) => { let prev = null; list.forEach((q, col) => { prev = put(Object.assign({ row, col, prev }, mk(q, col)), ranks); }); return prev; };
+  const last = lane(0, COMBO_ROW, q => ({ id: c + '.' + q, t: 'n', skill: q }), 2);
+  lane(1, T0.moves, q => ({ id: c + '.' + q, t: 'n', skill: q }));
+  lane(2, T0.abil, q => ({ id: c + '.' + q, t: 'n', skill: q }));
+  lane(3, T0.stats, ([k, v], i) => ({ id: c + '.st' + i, t: 's', fx: { [k]: v } }), 3);
+  put({ id: c + '.aHLH', t: 'n', skill: 'aHLH', row: 0, col: 8, prev: last }, 2);
+  T0.keys.forEach((k, i) => put({ id: c + '.' + k, t: 'k', skill: k, row: 1 + i, col: 8, prev: null, fx: KEYSTONES[k].fx }));
+  T0.all = new Set([].concat(T0.free, COMBO_ROW, ['aHLH'], T0.moves, T0.abil, T0.keys, ['grab', 'parry', 'finisher', 'heavy', 'air', 'dodge']));
+}
+[['gigafist', 'stylengine', 'tornado', 'vampire'], ['magnet', 'explode', 'wmaster', 'ironskin'], ['djump', 'bullet', 'meteor', 'fengine']]
+  .forEach((L, row) => L.forEach((k, col) => treeAdd({ id: 'ab_' + k, t: 'a', skill: k, row, col, rank: 1, ranks: 1, prev: col ? 'ab_' + L[col - 1] : null })));
+let webSet = new Set();
+const webVis = n => n.t === 'a' ? ngPlus : n.cls === CLS;
+const chOf = n => Math.min(4, n.col >> 1);
+const treeSpent = () => { let v = 0; webSet.forEach(id => { const n = WEBI[id]; if (n && n.t !== 'a') v++; }); return v; };
+const chOpen = i => treeSpent() >= CHAP[i].at;
+const rk = sk => { if (!progression()) return 1; const id = CLS + '.' + sk; return webSet.has(id + '_2') ? 2 : webSet.has(id) || learned.has(sk) ? 1 : 0; };
+const nodeRank = n => { let k = 0; while (k < n.ranks && webSet.has(rankId(n.id, k + 1))) k++; return k; };      // how many steps of it you have
+const nodeNext = n => WEBI[rankId(n.id, Math.min(n.ranks, nodeRank(n) + 1))];                                         // the step you'd take next
+function ngWebBase() {                                        // NEW GAME+: all of your tree but the two keystones
+  webSet = new Set();
+  WEB.forEach(n => { if (n.cls !== CLS || n.t === 'k') return; webSet.add(n.id); if (n.t === 'n') { if (PASSIVES[n.skill]) passives[n.skill] = 1; else learned.add(n.skill); } });
+}
+const keystone = id => progression() && learned.has(id);
+function webReady(n) {                                        // could you take it now (with a point)?
+  if (!n || !webVis(n) || webSet.has(n.id)) return false;
+  return (!n.prev || webSet.has(n.prev)) && (n.t === 'a' || chOpen(chOf(n)));
+}
 const FXL = { jab: 'PUNCH DAMAGE', kick: 'KICK DAMAGE', dmg: 'DAMAGE', stam: 'STAMINA REGEN', clinch: 'ELBOWS & KNEES', heavyK: 'HEAVY DAMAGE',
-              furyK: 'FURY GAIN', airK: 'AIR DAMAGE', speed: 'SPEED', witchK: 'PERFECT-DODGE SLOW-MO' };
+              furyK: 'FURY GAIN', airK: 'AIR DAMAGE', speed: 'SPEED', witchK: 'PERFECT-DODGE SLOW-MO', throw: 'THROW DAMAGE', quick: 'FASTER ATTACKS', run: 'RUNNING SPEED' };
 function fxLabel(k, v) {
   const pc = Math.round(Math.abs(v) * 100);
   if (k === 'hp') return '+' + Math.round(v) + ' MAX HEALTH';
-  if (k === 'reach') return '+' + Math.round(v) + ' KICK REACH';
+  if (k === 'reach') return '+' + Math.round(v) + ' REACH';
   if (k === 'parry') return '+' + Math.round(v) + ' FRAMES TO PARRY';
   if (k === 'regen') return '+' + (Math.round(v * 10) / 10) + ' HEALTH/SEC';
   if (k === 'tough') return (v >= 0 ? '-' : '+') + pc + '% DAMAGE TAKEN';
@@ -13381,42 +13457,39 @@ function fxLabel(k, v) {
   if (k === 'chip') return 'NO DAMAGE THROUGH BLOCKS';
   return '+' + pc + '% ' + (FXL[k] || k.toUpperCase());
 }
-function webInfo(n) {                                     // name / kind / what it does / how
-  const mine = BR_CLS[n.br] === CLS, tag = mine ? '  -  YOUR CLASS' : '';
-  if (n.t === 'o') return { name: 'CORE', kind: 'WHERE EVERYONE STARTS', desc: '+5% damage, health, stamina and speed. then pick a branch: every class can go anywhere, your own class glows.' };
-  if (n.t === 'k') return { name: n.name, kind: 'KEYSTONE' + tag, desc: n.desc };
-  if (n.t === 'a') { const d = ABSURD[n.skill], sy = SYNERGIES.filter(q => q[0] === n.skill || q[1] === n.skill).map(q => q[2]); return { name: d.n, kind: 'ABSURD', desc: d.desc + (sy.length ? ' combos: ' + sy.join(', ') : '') }; }
-  if (n.role === 'emblem' || n.role === 'cap') {
-    const S_ = SUBS[n.sub], d = nodeDef(n.skill), other = Object.keys(SUBS).find(k => k !== n.sub && SUBS[k].cls === S_.cls);
-    return { name: d.n, kind: n.role === 'emblem' ? CLASSES[S_.cls].name + ' SUBCLASS  -  ' + S_.tag : S_.n + ' CAPSTONE',
-      desc: d.desc + (n.role === 'emblem' ? ' (pick ' + S_.n + ' or ' + SUBS[other].n + ': one per run. the rest of both strands stays open.)' : '') };
-  }
-  if (n.t === 'n') { const d = nodeDef(n.skill), ar = artOfNode(n.skill); return { name: d.n, kind: (n.sub ? SUBS[n.sub].n + ' - ' : '') + (ROLE_KIND[n.role] || (SKILLS[n.skill] ? 'NEW MOVE' : 'UPGRADE')) + tag, desc: d.desc, how: d.how,
-    combo: ar ? ar.n + ': ' + artWords(ar.seq).toLowerCase().replace(/  /g, ', ') : null }; }
-  const k = webK(n), parts = Object.entries(n.fx).map(([key, v]) => fxLabel(key, v * k));
-  return { name: parts.join('  '), kind: (ROLE_KIND[n.role] || 'SMALL') + (mine ? '  -  YOUR CLASS: +50%' : ''), desc: mine ? 'your own class: small nodes in this branch count 50% more for you.' : 'a step along the branch.' };
+const STAT_SHORT = { dodgeCost: 'DODGE', hp: 'HEALTH', kick: 'KICKS', parry: 'PARRY', stam: 'STAMINA', airK: 'AIR', reach: 'REACH', dmg: 'DAMAGE', heavyK: 'HEAVY', tough: 'TOUGH', throw: 'THROWS', jab: 'PUNCHES',
+                     regen: 'HEALING', speed: 'SPEED', blockCost: 'BLOCK', quick: 'HANDS', run: 'RUNNING', furyK: 'FURY', clinch: 'CLINCH' };
+const STAT_WHY = { dodgeCost: 'dodge more often.', hp: 'and it heals you by that much now.', kick: 'every kick you throw.', parry: 'more time to get it right.', stam: 'your stamina comes back faster.', airK: 'everything you do in the air.', reach: 'hit them before they hit you.',
+                   dmg: 'all of it, always.', heavyK: 'the big swing.', tough: 'from anything.', throw: 'people and furniture.', jab: 'every punch you throw.', regen: 'all the time, even in a fight.', speed: 'walking and running.', blockCost: 'hold the guard for longer.', quick: 'ready for the next one sooner.', run: 'flat out.', furyK: 'the red bar fills faster.', clinch: 'up close.' };
+function webInfo(n) {                                     // name / kind / what it does / how / the pattern
+  if (n.t === 's') { const k = Object.keys(n.fx)[0], have = nodeRank(WEBI[n.of || n.id]); return { name: fxLabel(k, n.fx[k]), kind: 'STAT  ' + have + ' / ' + n.ranks, desc: STAT_WHY[k] + (have && have < n.ranks ? ' so far: ' + fxLabel(k, n.fx[k] * have) + '.' : have ? ' all together: ' + fxLabel(k, n.fx[k] * have) + '.' : '') }; }
+  if (n.t === 'k') return { name: KEYSTONES[n.skill].n, kind: 'CHANGES THE RULES', desc: KEYSTONES[n.skill].desc };
+  if (n.t === 'a') { const d = ABSURD[n.skill], sy = SYNERGIES.filter(q => q[0] === n.skill || q[1] === n.skill).map(q => ABSURD[q[0] === n.skill ? q[1] : q[0]].n + ' = ' + q[2]); return { name: d.n, kind: 'ABSURD', desc: d.desc + (sy.length ? ' with ' + sy.join(', ') : '') }; }
+  const sk = n.skill, d = nodeDef(sk), have = nodeRank(WEBI[n.of || n.id]), two = n.ranks > 1 ? '  ' + have + ' / 2' : '';
+  if (sk[0] === 'a' && ART_BASE[sk]) { const a = artBy(sk); return { name: a.n, kind: (a.sig ? 'SIGNATURE COMBO' : 'COMBO') + two, desc: (sk === 'aHLH' ? SIG_TXT[CLS] : d.desc) + (have === 1 ? ' again: 30% harder.' : ''), seq: a.seq }; }
+  if (sk === 's3' || sk === 's4' || sk === 's5') return { name: d.n, kind: 'YOUR STRING' + two, desc: d.desc + (have === 1 ? ' again: the whole string 10% harder.' : ''), seq: sk === 's3' ? 'LLL' : sk === 's4' ? 'LLLL' : 'LLLLL' };
+  return { name: d.n, kind: PASSIVES[sk] ? CLASSES[CLS].name + ' ABILITY' : 'NEW MOVE', desc: d.desc, how: d.how };
 }
+const SIG_TXT = { yoga: 'heals you, puts you in ZEN and pushes everyone away.', bb: 'the floor gives way: everyone near goes down.', cyc: 'straight to MAX CADENCE with your stamina full.', dance: 'the whole room stops to clap. they are wide open.',
+                  kick: 'five more hits, faster than anyone can see.', run: 'straight through everyone in front of you.', swim: 'a wave that washes them to the far wall.' };
 function webLearn(n) {
+  n = n && nodeNext(WEBI[n.of || n.id]);
   if (!webReady(n) || pendingPicks <= 0) { A.tone(200, 150, 0.1, 'square', 0.08); return false; }
+  const ch0 = CHAP.findIndex((c, i) => !chOpen(i));
   pendingPicks--; webSet.add(n.id);
-  if (n.t === 'n' || n.t === 'a') learnNode(n.skill);
+  if ((n.t === 'n' && n.rank === 1) || n.t === 'a') learnNode(n.skill);
   if (n.t === 'a' && !(banner && banner.t > 0)) banner = { a: ABSURD[n.skill].n, b: ABSURD[n.skill].desc, t: 170 };
-  if (n.t === 'k') { learned.add(n.id); banner = { a: n.name, b: n.desc, t: 200 }; logEv('keystone:' + n.id); }
-  if (n.fx && n.fx.hp) { const hp = Math.round(n.fx.hp * webK(n)); player.maxhp += hp; player.hp = Math.max(1, Math.min(player.maxhp, player.hp + Math.max(0, hp))); }
-  if (n.t === 'n' && STYLE_OF[n.skill] && !webLearn.said) { webLearn.said = 1; banner = { a: 'YOU FIGHT ' + STYLES[STYLE_OF[n.skill]].n, b: 'for the rest of this run', t: 150 }; }
-  logEv('web:' + n.id); A.rank(); lvlCard.pulse = 20; webBurst(n);
-  if (n.t === 'k' || n.t === 'o') A.tone(330, 990, 0.3, 'triangle', 0.1);
+  if (n.t === 'k') { learned.add(n.skill); banner = { a: KEYSTONES[n.skill].n, b: KEYSTONES[n.skill].desc, t: 200 }; logEv('keystone:' + n.skill); }
+  if (n.fx && n.fx.hp) { const hp = Math.round(n.fx.hp); player.maxhp += hp; player.hp = Math.max(1, Math.min(player.maxhp, player.hp + Math.max(0, hp))); }
+  logEv('web:' + n.id); A.rank(); if (lvlCard) { lvlCard.pulse = 20; treeBurst(n); if (ch0 > 0 && chOpen(ch0)) { lvlCard.opened = { i: ch0, t: 0 }; A.tone(330, 990, 0.3, 'triangle', 0.1); } }
   saveCheckpoint();
   return true;
 }
 function webOpen() {
-  const st = WEBI[webStart()] || WEB[0];
-  const ready = WEB.filter(n => webReady(n) && (!ngPlus || n.t === 'a' || n.t === 'k')).sort((a, b) => webPref(a, st) - webPref(b, st));
-  const sel = (ready[0] || st).i;
-  lvlCard = { sel, t: 0, camX: WEB[sel].x, camY: WEB[sel].y, zoom: 0.8, ptrs: {}, drag: null };
+  lvlCard = { sel: 0, t: 0, page: ngPlus && WEB.some(n => n.t === 'a' && webReady(n)) ? 1 : 0, fx: [] };
+  const L = treeNodes(), nx = L.filter(n => webReady(nodeNext(n))).sort((a, b) => (a.col >> 1) - (b.col >> 1) || a.row - b.row)[0]; lvlCard.sel = (nx || L[0]).i;
   state = 'levelup'; stateT = 0; M.muffle(true); A.round();
 }
-const WEB_VIEW = { x: 8, y: 36, w: 464, h: 174 };
 // ---- icons: what each node is about, readable at a glance ----
 const GLYPH = {
   fist: ['.###.', '#####', '#####', '.####', '..##.'], boot: ['.##..', '.##..', '.##..', '.####', '#####'],
@@ -13429,133 +13502,62 @@ const GLYPH = {
   barbell: ['#...#', '##.##', '#####', '##.##', '#...#'], wheel: ['.###.', '#.#.#', '#####', '#.#.#', '.###.']
 };
 const FX_GLYPH = { jab: 'fist', kick: 'boot', dmg: 'sword', hp: 'heart', tough: 'shield', stam: 'bolt', reach: 'arrow', clinch: 'mix',
-                   heavyK: 'bell', furyK: 'flame', airK: 'wing', speed: 'arrow', parry: 'shield', witchK: 'clock', regen: 'heart', blockCost: 'shield', dodgeCost: 'arrow', chip: 'shield' };
+                   heavyK: 'bell', furyK: 'flame', airK: 'wing', throw: 'bell', quick: 'fist', run: 'arrow', speed: 'arrow', parry: 'shield', witchK: 'clock', regen: 'heart', blockCost: 'shield', dodgeCost: 'arrow', chip: 'shield' };
 const SKILL_GLYPH = { heart: 'heart', protein: 'bell', charge: 'bell', launch: 'bell', quake: 'bell', temper: 'flame',
                       hang: 'wing', parkour: 'wing', wallkick: 'wing', dfa: 'wing', cutter: 'wing',
                       skin: 'shield', dodge: 'arrow', dash: 'arrow', sprint: 'arrow', whistle: 'flame', weapons: 'sword', cardio: 'bolt',
                       lightfeet: 'arrow', slowdodge: 'clock', ghost: 'wing', afterimage: 'star', steady: 'shield', spiked: 'shield', ironguard: 'shield',
                       ironbody: 'heart', titan: 'heart',
                       sub_zen: 'clock', cap_zen: 'clock', sub_acro: 'wing', cap_acro: 'wing', sub_endure: 'shield', cap_endure: 'shield',
-                      sub_sprint: 'arrow', cap_sprint: 'arrow', sub_mass: 'heart', cap_mass: 'heart', sub_power: 'bell', cap_power: 'bell' };
+                      sub_sprint: 'arrow', cap_sprint: 'arrow', sub_mass: 'heart', cap_mass: 'heart', sub_power: 'bell', cap_power: 'bell',
+                      kick2: 'boot', mix2: 'mix', legs: 'boot', handspd: 'fist', flow: 'mix', b_press: 'bell', s3: 'fist', s4: 'fist', s5: 'fist',
+                      d_tempo: 'clock', d_twirl: 'wheel', d_encore: 'heart', d_wave: 'wing', d_show: 'star', t_shin: 'shield', t_check: 'boot', t_switch: 'mix', t_adren: 'flame', t_body: 'fist',
+                      r_wind: 'bolt', r_pace: 'clock', r_hurdle: 'wing', r_tail: 'shield', r_lap: 'flame', s_lungs: 'bolt', s_oil: 'shield', s_current: 'arrow', s_splash: 'wing', s_breath: 'heart', s_under: 'wheel' };
 const CLASS_GLYPH = { yoga: 'lotus', bb: 'barbell', cyc: 'wheel' };
 const ABS_GLYPH = { gigafist: 'fist', stylengine: 'star', tornado: 'wheel', vampire: 'heart', magnet: 'arrow', explode: 'flame',
                     wmaster: 'sword', ironskin: 'shield', djump: 'wing', bullet: 'clock', meteor: 'bolt', fengine: 'flame' };
-function nodeGlyph(n) {
-  if (n.t === 'k' || n.t === 'o') return 'star';
-  if (n.t === 'a') return ABS_GLYPH[n.skill] || 'star';
-  if (n.t === 'c') return CLASS_GLYPH[n.cls];
-  if (n.t === 'n') return STYLE_OF[n.skill] ? { box: 'fist', kick: 'boot', mix: 'mix' }[STYLE_OF[n.skill]] : SKILL_GLYPH[n.skill] || 'star';
-  return FX_GLYPH[Object.keys(n.fx || {})[0]] || null;
-}
+const nodeGlyph = n => n.t === 'k' ? 'star' : n.t === 'a' ? ABS_GLYPH[n.skill] || 'star' : n.t === 'n' ? SKILL_GLYPH[n.skill] || 'star' : FX_GLYPH[Object.keys(n.fx)[0]] || 'star';
 function drawGlyph(g, x, y, ps, col) {
   const G = GLYPH[g]; if (!G) return;
   ctx.fillStyle = col;
   const ox = Math.round(x - 2.5 * ps), oy = Math.round(y - 2.5 * ps);
   for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (G[r][c] === '#') ctx.fillRect(ox + c * ps, oy + r * ps, ps, ps);
 }
-// ---- the way there: the shortest route from what you have to any node ----
-function webPath(target) {
-  if (webSet.has(target.id) || webLocked(target) || !webVis(target)) return null;
-  if (!webSet.size) { if (target.id === 'core') return ['core']; const p = webPathFrom(['core'], target); return p && ['core'].concat(p); }
-  return webPathFrom([...webSet], target);
-}
-function webPathFrom(seeds, target) {
-  const prev = {}, q = seeds.slice(); const seen = new Set(q);
-  while (q.length) {
-    const id = q.shift();
-    for (const nb of WEB_ADJ[id] || []) {
-      if (seen.has(nb)) continue;
-      const n = WEBI[nb];
-      const reqOk = !n.req || webHasSkill(n.req) || (() => { for (let c = id; c && !seeds.includes(c); c = prev[c]) if (WEBI[c].skill === n.req) return true; return seeds.some(sd => WEBI[sd].skill === n.req); })();   // (or what it needs comes earlier on the way)
-      if (!webVis(n) || (nb !== target.id && (n.t === 'k' || n.t === 'a' || webLocked(n) || !reqOk || n.role === 'style' || n.role === 'emblem' || n.role === 'cap'))) continue;   // walk along the trunks, not through moves you can't take
-      seen.add(nb); prev[nb] = id;
-      if (nb === target.id) { const path = []; let c = nb; while (c && !seeds.includes(c)) { path.unshift(c); c = prev[c]; } return path; }
-      q.push(nb);
-    }
-  }
-  return null;
-}
-function webTakePath(target) {                          // tap again on a far node: walk there, as far as your points go
-  const path = webPath(target); if (!path || !path.length) return false;
-  if (target.req && !webHasSkill(target.req)) path.pop();
-  let took = 0;
-  for (const id of path) { if (pendingPicks <= 0 || !webReady(WEBI[id])) break; if (webLearn(WEBI[id])) took++; }
-  return took > 0;
-}
-const webScr = (c, n) => [WEB_VIEW.x + WEB_VIEW.w / 2 + (n.x - c.camX) * c.zoom, WEB_VIEW.y + WEB_VIEW.h / 2 + (n.y - c.camY) * c.zoom];
-const webBtns = () => ({ plus: { x: 446, y: 40, w: 22, h: 16 }, minus: { x: 446, y: 60, w: 22, h: 16 }, home: { x: 446, y: 80, w: 22, h: 16 } });
-function webZoom(c, k, fx, fy) {                           // zoom about a point on screen
-  const z0 = c.zoom, z1 = clamp(z0 * k, 0.45, 2.2); if (z1 === z0) return;
-  const cx = WEB_VIEW.x + WEB_VIEW.w / 2, cy = WEB_VIEW.y + WEB_VIEW.h / 2;
-  fx = fx == null ? cx : fx; fy = fy == null ? cy : fy;
-  const wx = c.camX + (fx - cx) / z0, wy = c.camY + (fy - cy) / z0;
-  c.zoom = z1; c.camX = wx - (fx - cx) / z1; c.camY = wy - (fy - cy) / z1;
-}
-function webSelect(i) { const c = lvlCard; c.sel = i; c.follow = 14; A.tele(); }
-function webMove(dx, dy) {                                 // keyboard: hop to the nearest node that way
-  const c = lvlCard, cur = WEB[c.sel];
-  let best = -1, bd = 1e9;
-  WEB.forEach((n, i) => {
-    if (i === c.sel || !webVis(n)) return;
-    const ddx = n.x - cur.x, ddy = n.y - cur.y, along = dx ? ddx * dx : ddy * dy, across = dx ? Math.abs(ddy) : Math.abs(ddx);
-    if (along <= 2) return;
-    const linked = (WEB_ADJ[cur.id] || []).includes(n.id);
-    const d = along + across * 2.2 - (linked ? 30 : 0);
-    if (d < bd) { bd = d; best = i; }
-  });
+// ---- the grid: rows and columns on one screen, big enough for a thumb ----
+const treeNodes = () => WEB.filter(n => !n.of && webVis(n) && (n.t === 'a') === (lvlCard.page === 1));
+const TG = { x: 50, y: 42, w: 46.5, h: 40 };
+function treeRect(n) { return n.t === 'a' ? { x: 60 + n.col * 104, y: 50 + n.row * 52, w: 88, h: 40 } : { x: Math.round(TG.x + n.col * TG.w + (n.col === 8 ? 3 : 1)), y: TG.y + n.row * TG.h + 3, w: 42, h: 33 }; }
+const treeMid = n => { const q = treeRect(n); return [q.x + q.w / 2, q.y + q.h / 2]; };
+const TREE_GO = { x: 380, y: 230, w: 90, h: 32 }, treeDone = () => ({ x: LW - 82, y: 3, w: 76, h: 21 }), TREE_PAGE = { x: 300, y: 3, w: 92, h: 21 };
+function treePage() { if (!ngPlus) return; lvlCard.page = lvlCard.page ? 0 : 1; const L = treeNodes(); lvlCard.sel = (L.find(n => webReady(nodeNext(n))) || L[0]).i; A.tele(); }
+function webSelect(i) { lvlCard.sel = i; lvlCard.selT = 0; A.tele(); }
+function webMove(dx, dy) {                                 // keyboard: the nearest node that way
+  const cur = treeMid(WEB[lvlCard.sel]); let best = -1, bd = 1e9;
+  treeNodes().forEach(n => { if (n.i === lvlCard.sel) return; const q = treeMid(n), ax = q[0] - cur[0], ay = q[1] - cur[1], along = dx ? ax * dx : ay * dy, across = dx ? Math.abs(ay) : Math.abs(ax); if (along <= 2) return; const d = along + across * 3; if (d < bd) { bd = d; best = n.i; } });
   if (best >= 0) webSelect(best);
 }
 function webUpdate() {
-  const c = lvlCard; c.t++; if (c.pulse) c.pulse--; if (c.flash) c.flash--;
-  if (c.fx) { c.fx.forEach(f => { f.life--; if (!f.ring && !f.beam) { f.x += f.vx; f.y += f.vy; f.vx *= 0.93; f.vy *= 0.93; } }); c.fx = c.fx.filter(f => f.life > 0); }
-  if (c.follow > 0) { c.follow--; const n = WEB[c.sel]; c.camX += (n.x - c.camX) * 0.25; c.camY += (n.y - c.camY) * 0.25; }
+  const c = lvlCard; c.t++; c.selT = (c.selT || 0) + 1; if (c.pulse) c.pulse--; if (c.opened && ++c.opened.t > 110) c.opened = null;
+  c.fx = (c.fx || []).filter(f => { f.life--; if (!f.ring) { f.x += f.vx; f.y += f.vy; f.vx *= 0.93; f.vy *= 0.93; } return f.life > 0; });
   for (const k of menuQ.splice(0)) {
     if (k === 'a' || k === 'arrowleft') webMove(-1, 0);
     else if (k === 'd' || k === 'arrowright') webMove(1, 0);
     else if (k === 'w' || k === 'arrowup') webMove(0, -1);
     else if (k === 's' || k === 'arrowdown') webMove(0, 1);
-    else if (k === '=' || k === '+' || k === 'e') webZoom(c, 1.25);
-    else if (k === '-' || k === 'q') webZoom(c, 0.8);
-    else if (k === 'c') { const st = WEBI[webStart()]; if (st) webSelect(st.i); }
-    else if ((k === ' ' || k === 'enter' || k === 'j') && c.t > 20 && !webReady(WEB[c.sel]) && !webSet.has(WEB[c.sel].id)) webTakePath(WEB[c.sel]);
-    else if ((k === ' ' || k === 'enter' || k === 'j') && c.t > 20) { if (webLearn(WEB[c.sel]) && pendingPicks > 0) { const nx = WEB.filter(webReady).sort((a, b) => webPref(a, WEB[c.sel]) - webPref(b, WEB[c.sel]))[0]; if (nx) webSelect(nx.i); } }
+    else if (k === 'q' || k === 'e' || k === 'tab') treePage();
+    else if ((k === ' ' || k === 'enter' || k === 'j') && c.t > 20) webLearn(WEB[c.sel]);
     else if ((k === 'k' || k === 'l' || k === 't') && c.t > 10) { closeTree(); return; }
   }
   clearEdges(); eat(['space', 'enter', 'j', 'k', 'l']);
 }
-// pointer: drag to pan, pinch to zoom, tap to pick, tap again to learn
-function webDown(x, y, id) {
+function webDown(x, y) {                                   // a tap: a node shows its card, LEARN (or the same node again) takes it
   const c = lvlCard; if (!c) return;
-  const inR = r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h, d = treeDone(), b = webBtns();
-  if (inR(d)) { closeTree(); return; }
-  if (inR(b.plus)) { webZoom(c, 1.3); return; } if (inR(b.minus)) { webZoom(c, 0.77); return; }
-  if (inR(b.home)) { const st = WEBI[webStart()]; if (st) webSelect(st.i); return; }
-  if (!inR(WEB_VIEW)) return;
-  c.ptrs[id] = { x, y, x0: x, y0: y };
-  const ids = Object.keys(c.ptrs);
-  if (ids.length === 2) { const [p, q] = ids.map(k => c.ptrs[k]); c.pinch = { d: Math.hypot(p.x - q.x, p.y - q.y), z: c.zoom }; }
+  if (inR(x, y, treeDone(), 4)) { closeTree(); return; }
+  if (ngPlus && inR(x, y, TREE_PAGE, 2)) { treePage(); return; }
+  if (inR(x, y, TREE_GO, 4)) { if (c.t > 20) webLearn(WEB[c.sel]); return; }
+  const n = treeNodes().find(q => inR(x, y, treeRect(q), 3)); if (!n) return;
+  if (n.i === c.sel && c.t > 20 && c.selT > 12 && webReady(nodeNext(n))) webLearn(n); else if (n.i !== c.sel) webSelect(n.i);
 }
-function webPtrMove(x, y, id) {
-  const c = lvlCard; if (!c || !c.ptrs[id]) return;
-  const pt = c.ptrs[id], dx = x - pt.x, dy = y - pt.y; pt.x = x; pt.y = y;
-  const ids = Object.keys(c.ptrs);
-  if (ids.length >= 2 && c.pinch) { const [p, q] = ids.slice(0, 2).map(k => c.ptrs[k]); const dd = Math.hypot(p.x - q.x, p.y - q.y);
-    webZoom(c, (c.pinch.z * dd / Math.max(1, c.pinch.d)) / c.zoom, (p.x + q.x) / 2, (p.y + q.y) / 2); pt.moved = true; return; }
-  if (Math.hypot(x - pt.x0, y - pt.y0) > 4) pt.moved = true;
-  if (pt.moved) { c.camX -= dx / c.zoom; c.camY -= dy / c.zoom; c.follow = 0; }
-}
-function webUp(x, y, id) {
-  const c = lvlCard; if (!c || !c.ptrs[id]) return;
-  const pt = c.ptrs[id]; delete c.ptrs[id];
-  if (Object.keys(c.ptrs).length < 2) c.pinch = null;
-  if (pt.moved || c.t < 12) return;
-  let best = -1, bd = 14;
-  WEB.forEach((n, i) => { if (!webVis(n)) return; const [sx, sy] = webScr(c, n), d = Math.hypot(sx - x, sy - y); if (d < bd) { bd = d; best = i; } });
-  if (best < 0) return;
-  if (best === c.sel && c.t > 20) { const n = WEB[best]; if (webReady(n)) webLearn(n); else webTakePath(n); } else { c.sel = best; A.tele(); }
-}
-/* ---- drawing the tree: a dark sky, each branch its own coloured glow, lit paths with sparks
-   running along them, nodes that breathe when you can take them, and a burst when you do ---- */
 const GLOWC = {};
 function glowSprite(col) {                                   // a soft round glow, drawn once per colour
   if (GLOWC[col]) return GLOWC[col];
@@ -13564,182 +13566,100 @@ function glowSprite(col) {                                   // a soft round glo
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (GLOWC[col] = g);
 }
 const glow = (col, x, y, r, a) => { ctx.globalAlpha = a; ctx.drawImage(glowSprite(col), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; };
-const WEB_STARS = Array.from({ length: 110 }, (_, i) => ({ x: (i * 97.13) % 1, y: (i * 61.71 + i * i * 0.013) % 1, s: i % 7 === 0 ? 2 : 1, tw: i * 1.7, d: 0.15 + (i % 5) * 0.08 }));
-const nodeCol = n => n.t === 'k' ? '#ffd23f' : n.t === 'a' ? '#ff4fa3' : n.role === 'style' && STYLE_OF[n.skill] ? STYLES[STYLE_OF[n.skill]].col : n.sub ? SUBS[n.sub].col : (BR[n.br] || BR.core).col;
+const TREE_STARS = Array.from({ length: 110 }, (_, i) => ({ x: (i * 97.13) % 1, y: (i * 61.71 + i * i * 0.013) % 1, s: i % 7 === 0 ? 2 : 1, tw: i * 1.7, d: 0.15 + (i % 5) * 0.08 }));
+const ROW_COL = () => [STYLES[CLS].col, '#4fc3f7', '#ffb74d', '#8bc34a'];
+const nodeCol = n => n.t === 'k' || n.skill === 'aHLH' ? '#ffd23f' : n.t === 'a' ? ['#ff4fa3', '#ff6b35', '#b388ff'][n.row] : ROW_COL()[n.row];
 const lighten = (hex, k) => { const v = parseInt(hex.slice(1), 16), f = c => Math.round(c + (255 - c) * k); return '#' + [f(v >> 16), f((v >> 8) & 255), f(v & 255)].map(c => c.toString(16).padStart(2, '0')).join(''); };
-function nodeShape(n, x, y, r) {                             // circles for steps, diamonds for upgrades, hexes for moves, a star for keystones
-  ctx.beginPath();
-  if (n.role === 'emblem') { ctx.moveTo(x - r * 1.2, y - r * 1.1); ctx.lineTo(x + r * 1.2, y - r * 1.1); ctx.lineTo(x + r * 1.2, y + r * 0.2); ctx.lineTo(x, y + r * 1.4); ctx.lineTo(x - r * 1.2, y + r * 0.2); }   // a crest
-  else if (n.role === 'cap') { ctx.moveTo(x - r * 1.2, y + r); ctx.lineTo(x - r * 1.2, y - r * 0.4); ctx.lineTo(x - r * 0.6, y); ctx.lineTo(x, y - r * 1.2); ctx.lineTo(x + r * 0.6, y); ctx.lineTo(x + r * 1.2, y - r * 0.4); ctx.lineTo(x + r * 1.2, y + r); }   // a crown
-  else if (n.t === 'k') { for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, rr = i % 2 ? r * 0.62 : r * 1.12; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } }
-  else if (n.t === 'n' && (n.role === 'dodge' || n.role === 'block' || n.role === 'iron')) { ctx.moveTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.2, y); ctx.lineTo(x, y + r * 1.2); ctx.lineTo(x - r * 1.2, y); }
-  else if (n.t === 'n' || n.t === 'a') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; ctx.lineTo(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05); } }
-  else ctx.arc(x, y, r, 0, 7);
-  ctx.closePath();
+function treeBurst(n) {                                      // the moment you take a node
+  const [x, y] = treeMid(n), col = nodeCol(n); lvlCard.fx = lvlCard.fx || [];
+  for (let i = 0; i < 24; i++) { const a = Math.random() * 7, v = rnd(0.8, 2.8); lvlCard.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(18, 36) | 0, col: i % 3 ? col : '#fff' }); }
+  lvlCard.fx.push({ ring: 1, x, y, life: 24, col });
 }
-function webBurst(n) {                                       // the moment you take a node
-  const c = lvlCard; if (!c) return;
-  c.fx = c.fx || [];
-  const col = nodeCol(n), big = n.t === 'k' || n.t === 'o' || n.t === 'n';
-  for (let i = 0; i < (big ? 30 : 16); i++) { const a = Math.random() * 7, v = rnd(0.6, big ? 2.6 : 1.6);
-    c.fx.push({ x: n.x, y: n.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(22, 44) | 0, col: Math.random() < 0.3 ? '#fff' : col }); }
-  c.fx.push({ ring: 1, x: n.x, y: n.y, r: 4, r1: big ? 46 : 26, life: 26, col });
-  const from = (WEB_ADJ[n.id] || []).map(id => WEBI[id]).find(m => m && webSet.has(m.id) && m.id !== n.id);
-  if (from) c.fx.push({ beam: 1, x: from.x, y: from.y, x1: n.x, y1: n.y, life: 14, col });
-  c.flash = big ? 10 : 5;
+// ---- the little film in the card: him doing it ----
+const TREE_REEL = { quake: ['hvyW1', 'hvyW2', 'hvyM1', 'hvyS', 'hvyS', 'hvyR'], charge: ['hvyW1', 'hvyW2', 'hvyW1', 'hvyW2', 'hvyM1', 'hvyS', 'hvyS', 'hvyR'], dash: ['run0', 'run1', 'run2', 'run3', 'hookW', 'jabS', 'jabS', 'jabR'], parkour: ['run0', 'run1', 'run2', 'vault1', 'vaultM', 'vault2', 'landR'],
+  wallkick: ['jumpUp', 'wallKick', 'wallKick', 'airKick', 'airKick', 'landR'], cutter: ['jumpUp', 'cutter1', 'cutterM', 'cutter2', 'cutLand', 'cutLand', 'landR'], dfa: ['jumpUp', 'jumpPeak', 'slam', 'slam', 'land', 'landR'], weapons: ['axeW', 'axeW', 'axeM', 'axeS', 'axeS', 'axeR'],
+  slowdodge: ['tuck', 'roll1', 'roll2', 'roll3', 'landR'], mix2: ['elbowW', 'elbowM', 'elbowS', 'elbowS', 'kneeW', 'kneeM', 'kneeS', 'kneeS', 'kneeR'], kick2: ['lowKW', 'lowKW', 'lowKM', 'lowKS', 'lowKS', 'lowKR'], whistle: ['kneeW', 'kneeW', 'kneeM', 'kneeS', 'kneeS', 'kneeR'] };
+function treeReel(n) {
+  const key = CLS + n.id, C0 = treeReel.c || (treeReel.c = {}); if (C0[key]) return C0[key];
+  const out = ['idle0', 'idle0'], tl = q => { const T0 = q.tl || ATTACK_TL[q.base]; ['wind', 'act', 'rec'].forEach(ph => T0[ph].forEach(f => { const nm = Array.isArray(f) ? f[0] : f, k = ph === 'act' ? 3 : ph === 'wind' && Array.isArray(f) ? 2 : 1; for (let i = 0; i < k; i++) out.push(nm); })); };
+  const S = STYLES[CLS], str = S.base.concat(n.skill === 's3' ? [] : [S.mid], [S.third], n.skill === 's5' ? [S.fin] : []), a = n.skill && ART_BASE[n.skill] && artBy(n.skill);
+  if (a) { a.seq.split('').forEach((q, i, L) => { if (i === L.length - 1) tl(STEP[a.step]); else if (q === 'L') tl(STEP[S.base[Math.min(1, L.slice(0, i).filter(z => z === 'L').length)]]); else if (q === '-') out.push('idle0', 'idle0', 'idle0', 'idle0'); else tl({ tl: moveTL('heavy') }); }); }
+  else if (/^s[345]$/.test(n.skill || '')) str.forEach(q => tl(STEP[q]));
+  else if (TREE_REEL[n.skill]) out.push(...TREE_REEL[n.skill]);
+  else return (C0[key] = SHOWREEL[CLS]);
+  return (C0[key] = out.filter(f => FS[C().sheet].f[f]));
 }
-function webDraw() {
-  const c = lvlCard, sel = WEB[c.sel], touch = isTouch() && !GP.active, t = c.t, z = c.zoom;
-  const V = WEB_VIEW;
-  // the sky
-  ctx.fillStyle = '#07050f'; ctx.fillRect(0, 0, LW, LH);
-  ctx.save(); ctx.beginPath(); ctx.rect(V.x, V.y, V.w, V.h); ctx.clip();
-  ctx.fillStyle = '#0b0818'; ctx.fillRect(V.x, V.y, V.w, V.h);
-  WEB_STARS.forEach(st => {                                   // far stars drift slower than the tree when you pan
-    const x = V.x + ((st.x * V.w - c.camX * st.d * 0.3) % V.w + V.w) % V.w, y = V.y + ((st.y * V.h - c.camY * st.d * 0.3) % V.h + V.h) % V.h;
-    ctx.globalAlpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * 0.05 + st.tw)); ctx.fillStyle = st.s > 1 ? '#d1c4e9' : '#8a7fb0'; ctx.fillRect(x | 0, y | 0, st.s, st.s);
-  });
-  ctx.globalAlpha = 1;
-  ['yoga', 'cyc', 'bb'].forEach(b => {                        // each branch sits in its own coloured haze; yours is brighter
-    const B = BR[b], mine = b === CLS, a = B.deg * Math.PI / 180;
-    for (const rr of [110, 230]) { const [x, y] = webScr(c, { x: Math.cos(a) * rr, y: Math.sin(a) * rr });
-      glow(B.col, x, y, (rr === 110 ? 120 : 150) * z, (mine ? 0.2 : 0.09) * (0.85 + 0.15 * Math.sin(t * 0.03 + rr))); }
-  });
-  const [cx0, cy0] = webScr(c, { x: 0, y: 0 });
-  glow('#ffffff', cx0, cy0, 60 * z, 0.07 + 0.03 * Math.sin(t * 0.06));
-  // links
-  const way = webSet.has(sel.id) || webReady(sel) ? null : webPath(sel), onWay = new Set(way || []);
-  WEB_LINKS.forEach(([a, b], li) => {
-    const A_ = WEBI[a], B_ = WEBI[b], ha = webSet.has(a), hb = webSet.has(b);
-    if (!webVis(A_) || !webVis(B_)) return;
-    const [x1, y1] = webScr(c, A_), [x2, y2] = webScr(c, B_);
-    if (Math.max(x1, x2) < V.x - 4 || Math.min(x1, x2) > V.x + V.w + 4 || Math.max(y1, y2) < V.y - 4 || Math.min(y1, y2) > V.y + V.h + 4) return;
-    const col = (BR[B_.br === 'core' ? A_.br : B_.br] || BR.core).col;
-    const wayLink = (onWay.has(a) || ha) && (onWay.has(b) || hb) && (onWay.has(a) || onWay.has(b));
-    const readyLink = (ha && webReady(B_)) || (hb && webReady(A_));
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    if (ha && hb) {                                           // yours: lit, with sparks running outward along it
-      ctx.strokeStyle = col; ctx.globalAlpha = 0.25; ctx.lineWidth = 5; ctx.stroke();
-      ctx.globalAlpha = 1; ctx.lineWidth = 1.6; ctx.strokeStyle = lighten(col, 0.35); ctx.stroke();
-      const out = Math.hypot(A_.x, A_.y) < Math.hypot(B_.x, B_.y), k = ((t * 0.018 + li * 0.37) % 1), f = out ? k : 1 - k;
-      ctx.fillStyle = '#fff'; ctx.globalAlpha = Math.sin(k * Math.PI); ctx.fillRect(Math.round(x1 + (x2 - x1) * f) - 1, Math.round(y1 + (y2 - y1) * f) - 1, 2, 2); ctx.globalAlpha = 1;
-    } else if (wayLink) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]); ctx.lineDashOffset = -t * 0.4; ctx.stroke(); ctx.setLineDash([]); }
-    else if (readyLink && pendingPicks) { ctx.strokeStyle = col; ctx.globalAlpha = 0.7; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.lineDashOffset = -t * 0.3; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
-    else { ctx.strokeStyle = col; ctx.globalAlpha = 0.18; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1; }
-  });
-  // nodes
-  const sc = Math.max(0.85, Math.min(1.4, z));
-  WEB.forEach((n, i) => {
-    if (!webVis(n)) return;
-    const [x, y] = webScr(c, n); if (x < V.x - 24 || x > V.x + V.w + 24 || y < V.y - 24 || y > V.y + V.h + 24) return;
-    const got = webSet.has(n.id), ready = webReady(n), locked = webLocked(n), col = nodeCol(n), mine = BR_CLS[n.br] === CLS;
-    const r = (n.t === 's' ? 4 : n.role === 'emblem' || n.role === 'cap' ? 9 : n.t === 'n' || n.t === 'a' ? 7 : n.t === 'o' ? 11 : 9) * sc;
-    const breathe = 0.5 + 0.5 * Math.sin(t * 0.12 + i);
-    if (got) glow(col, x, y, r * 3.2, n.t === 's' ? 0.35 : 0.55);
-    else if (ready && pendingPicks) glow(col, x, y, r * (2.6 + breathe), 0.25 + 0.25 * breathe);
-    else if (mine && n.t !== 's') glow(col, x, y, r * 2.2, 0.1);
-    if (n.t === 'o') {                                        // the core: an orb with a turning ring
-      const rr = r + 4 + Math.sin(t * 0.08);
-      ctx.strokeStyle = got ? '#ffd23f' : '#fff'; ctx.lineWidth = 1.2;
-      for (let k = 0; k < 6; k++) { const a0 = t * 0.02 + k * Math.PI / 3; ctx.beginPath(); ctx.arc(x, y, rr, a0, a0 + 0.6); ctx.stroke(); }
-    }
-    ctx.globalAlpha = got || ready ? 1 : locked ? 0.22 : mine ? 0.7 : 0.45;
-    nodeShape(n, x, y, r);
-    ctx.fillStyle = got ? col : '#0e0a1c'; ctx.fill();
-    ctx.strokeStyle = ready && pendingPicks ? lighten(col, 0.4 + 0.6 * breathe) : col; ctx.lineWidth = n.t === 'k' || n.t === 'o' ? 2 : 1.4; ctx.stroke();
-    if (got && n.t !== 's') { ctx.globalAlpha = 0.5; nodeShape(n, x - r * 0.25, y - r * 0.3, r * 0.35); ctx.fillStyle = '#fff'; ctx.fill(); ctx.globalAlpha = 1; }   // a shine
-    if (onWay.has(n.id)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
-    const g = nodeGlyph(n);
-    if (g && (n.t !== 's' || z >= 0.7)) drawGlyph(g, x, y, n.t === 's' ? 1 : Math.max(1, Math.round(r / 4)), got ? '#14101f' : col);
+const SHORT = { 'ONE-TWO UPPERCUT': 'ONE-TWO', 'BOB AND WEAVE': 'BOB & WEAVE', 'SPINNING BACKFIST': 'BACKFIST', 'LONGER STRING': '4TH HIT', 'FINISHING HIT': '5TH HIT', 'THIRD HIT': '3RD HIT', 'DROP THE BEAT': 'BEAT DROP', 'GRAND FINALE': 'FINALE', 'CRESCENT LIFT': 'CRESCENT', 'SPARTAN TEEP': 'SPARTAN', 'TORNADO KICK': 'TORNADO',
+  'SUN SALUTATION': 'SUN SALUTE', 'SPINNING ELBOW': 'SPIN ELBOW', 'SUPERMAN SMASH': 'SUPERMAN', 'LAST KILOMETRE': 'LAST KM', 'SLICING ELBOW': 'ELBOW', 'TREE CHOPPER': 'CHOPPER', 'SWEEPING ROUNDHOUSE': 'SWEEP', 'SHOULDER CHARGE': 'SHOULDER', 'LAST SPRINT': 'SPRINT',
+  'GROUND QUAKE': 'QUAKE', 'DEATH FROM ABOVE': 'BIG SLAM', 'CHARGED HEAVY': 'CHARGE UP', 'PERFECT DODGE': 'SLOW-MO', 'THE CUTTER': 'CUTTER', 'MASS MONSTER': 'MASS', 'HUMAN CANNONBALL': 'CANNON', 'UNTOUCHABLE': 'NO TOUCH', "BRAWLER'S INSTINCT": 'BRAWLER', 'EASY BREATHING': 'BREATHING', 'NEGATIVE SPLIT': 'SPLIT', 'DASH ATTACK': 'DASH', 'ON THE ONE': 'ON BEAT' };
+const fitName = (t, w) => { t = SHORT[t] || t; if (ctx.measureText(t).width <= w) return t; const W = t.split(/[ -]/); let o = W[0]; for (let i = 1; i < W.length && ctx.measureText(o + ' ' + W[i]).width <= w; i++) o += ' ' + W[i]; return o; };
+function drawTree() {
+  const c = lvlCard, t = c.t, touch = isTouch() && !GP.active, K0 = CLASSES[CLS], col0 = STYLES[CLS].col, sel = WEB[c.sel], spent = treeSpent(), L = treeNodes(), ab = c.page === 1;
+  ctx.fillStyle = '#0a0716'; ctx.fillRect(0, 0, LW, LH);
+  TREE_STARS.forEach(q => { ctx.globalAlpha = 0.2 + 0.25 * (0.5 + 0.5 * Math.sin(t * 0.05 + q.tw)); ctx.fillStyle = q.s > 1 ? '#d1c4e9' : '#8a7fb0'; ctx.fillRect(q.x * LW | 0, 26 + q.y * 178 | 0, q.s, q.s); }); ctx.globalAlpha = 1;
+  glow(ab ? '#ff4fa3' : col0, 60, 110, 190, 0.1); glow(ab ? '#b388ff' : '#ffd23f', 460, 120, 150, 0.07);
+  // ---- header
+  ctx.textAlign = 'left'; bigText(ab ? 'ABSURD' : K0.name, 8, 19, 16, ab ? '#ff4fa3' : col0, { grad: '#fff' });
+  ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText('LEVEL ' + level, 162, 16);
+  { const on = pendingPicks > 0, x = 206; ctx.fillStyle = on ? '#ffd23f' : '#2a2140'; ctx.fillRect(x, 5, 88, 16); ctx.fillStyle = on ? '#1b1210' : '#7d73a3'; ctx.textAlign = 'center'; ctx.fillText(on ? pendingPicks + ' POINT' + (pendingPicks > 1 ? 'S' : '') : 'NO POINTS', x + 44, 16); }
+  const btnAt = (q, tx, bg, fg) => { ctx.fillStyle = '#000'; ctx.fillRect(q.x - 1, q.y - 1, q.w + 2, q.h + 2); ctx.fillStyle = bg; ctx.fillRect(q.x, q.y, q.w, q.h); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(q.x, q.y, q.w, 1.5); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(q.x, q.y + q.h - 2, q.w, 2); ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillStyle = fg; ctx.fillText(tx, q.x + q.w / 2, q.y + q.h / 2 + 3); };
+  btnAt(treeDone(), touch ? 'DONE' : 'DONE [' + btn('k') + ']', '#4a3f6b', '#fff');
+  if (ngPlus) btnAt(TREE_PAGE, (ab ? 'YOUR TREE' : 'ABSURD') + (touch ? '' : ' [Q]'), ab ? shadeHex(col0, 0.4) : '#7a2450', '#fff');
+  if (!ab) {
+    // ---- the chapters
+    CHAP.forEach((q, i) => { const x = TG.x + i * 2 * TG.w + (i === 4 ? 2 : 0), w = (i === 4 ? 1 : 2) * TG.w - 2, open = spent >= q.at, next = !open && (!i || spent >= CHAP[i - 1].at);
+      ctx.fillStyle = open ? 'rgba(255,255,255,.055)' : 'rgba(0,0,0,.38)'; ctx.fillRect(x, 28, w, 176); ctx.fillStyle = open ? shadeHex(i === 4 ? '#ffd23f' : col0, 0.42) : '#1a1430'; ctx.fillRect(x, 28, w, 13);
+      ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace'; ctx.fillStyle = open ? '#fff' : next ? '#ffd23f' : '#6b6388';
+      ctx.fillText(open ? q.n : i === 4 ? (next ? (q.at - spent) + ' MORE' : 'MASTER') : next ? 'SPEND ' + (q.at - spent) + ' MORE' : q.n, x + w / 2, 37);
+      if (next) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(x, 40, w * clamp((spent - CHAP[i - 1].at) / (q.at - CHAP[i - 1].at), 0, 1), 1.5); } });
+    ROWS.forEach((q, i) => { const y = TG.y + i * TG.h + 20; ctx.textAlign = 'left'; ctx.font = 'bold 6.5px monospace'; ctx.fillStyle = ROW_COL()[i]; ctx.fillRect(3, y - 12, 2, 24); ctx.fillText(q, 8, y + 2.5); });
+  }
+  // ---- the lines: lit where you've been
+  L.forEach(n => { if (!n.prev) return; const a = WEBI[WEBI[n.prev].of || n.prev], q = treeRect(a), z = treeRect(n), y = q.y + q.h / 2, x0 = q.x + q.w, x1 = z.x, on = webSet.has(n.id), half = webSet.has(a.id), col = nodeCol(n);
+    ctx.fillStyle = on ? col : half ? shadeHex(col, 0.5) : '#2d2546'; ctx.fillRect(x0, y - 1, x1 - x0, 2); });
+  // ---- the nodes
+  L.forEach(n => {
+    const q = treeRect(n), k = nodeRank(n), nx = nodeNext(n), ready = webReady(nx), open = ab || chOpen(chOf(n)), col = nodeCol(n), full = k >= n.ranks, isSel = n.i === c.sel, glowOn = ready && pendingPicks > 0, br = 0.5 + 0.5 * Math.sin(t * 0.11 + n.col), big = n.t === 'k' || n.skill === 'aHLH';
+    if (glowOn) glow(col, q.x + q.w / 2, q.y + q.h / 2, 34, 0.25 + 0.25 * br); else if (k) glow(col, q.x + q.w / 2, q.y + q.h / 2, 28, 0.18);
+    ctx.globalAlpha = k || ready ? 1 : open ? 0.75 : 0.55;
+    ctx.fillStyle = '#000'; ctx.fillRect(q.x - 1, q.y - 1, q.w + 2, q.h + 2); ctx.fillStyle = k ? shadeHex(col, full ? 0.62 : 0.42) : ready ? '#221a3a' : '#130e24'; ctx.fillRect(q.x, q.y, q.w, q.h);
+    if (k) { ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(q.x, q.y, q.w, q.h * 0.4); }
+    ctx.strokeStyle = k ? lighten(col, 0.25) : glowOn ? lighten(col, 0.3 + 0.6 * br) : ready ? col : '#4a4068'; ctx.lineWidth = big ? 1.6 : 1; ctx.strokeRect(q.x + 0.5, q.y + 0.5, q.w - 1, q.h - 1);
+    const info = webInfo(n), cx = q.x + q.w / 2, ink = k ? '#fff' : ready ? lighten(col, 0.25) : '#8f85b0';
+    if (info.seq) { const w = tapW(info.seq), z = Math.min(1.35, (q.w - 6) / w); tapGlyphs(info.seq, cx - w * z / 2, q.y + 11, z, 9, ink); }
+    else drawGlyph(nodeGlyph(n), cx, q.y + 11, 2, ink);
+    ctx.textAlign = 'center'; ctx.font = '6px monospace'; ctx.fillStyle = k ? '#fff' : ready ? '#e8e0ff' : '#8f85b0'; ctx.fillText(fitName(n.t === 's' ? STAT_SHORT[Object.keys(n.fx)[0]] : info.name, q.w - 3), cx, q.y + (ab ? 28 : 25));
+    if (n.ranks > 1) for (let i = 0; i < n.ranks; i++) { ctx.fillStyle = i < k ? '#fff' : 'rgba(255,255,255,.22)'; ctx.fillRect(cx - n.ranks * 3 + i * 6 + 0.5, q.y + 28, 4.5, 2.5); }
     ctx.globalAlpha = 1;
-    if ((n.t === 'n' || n.t === 'k' || n.t === 'a' || n.t === 'o') && n.role !== 'emblem' && (z >= 0.75 || i === c.sel || n.t === 'o')) {
-      const info = webInfo(n); ctx.font = (n.t === 'k' || n.t === 'o' ? 'bold ' : '') + '6px monospace'; ctx.textAlign = 'center';
-      ctx.fillStyle = got ? '#fff' : ready ? lighten(col, 0.5) : '#6e6590'; ctx.fillText(info.name, x, y + r + 8);
-    }
-    if (n.role === 'emblem' && (z >= 0.5 || i === c.sel)) { const S_ = SUBS[n.sub];
-      ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = locked ? '#5a5070' : S_.col; ctx.fillText(S_.n, x, y - r - 12);
-      ctx.font = '5px monospace'; ctx.fillStyle = locked ? '#4a4060' : lighten(S_.col, 0.4); ctx.fillText(locked ? (SUBS[n.sub].cls !== CB() ? CLASSES[SUBS[n.sub].cls].name + ' ONLY' : 'NOT YOUR PATH') : S_.tag, x, y - r - 5); }
-    if (n.t === 'o' && !got && pendingPicks) { ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.globalAlpha = 0.6 + 0.4 * breathe; ctx.fillText('START HERE', x, y - r - 8); ctx.globalAlpha = 1; }
+    if (isSel) { const o = 2 + Math.round(br); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(q.x - o, q.y - o, q.w + o * 2, q.h + o * 2); }
   });
-  // the branches name themselves: near the core, and big past the end of each trunk
-  ['yoga', 'cyc', 'bb'].forEach(b => {
-    const B = BR[b], mine = b === CLS, a = B.deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-    const ta = ({ yoga: -122, cyc: 2, bb: 118 })[b] * Math.PI / 180, dd = Math.max(42 * z, 34), x = cx0 + Math.cos(ta) * dd, y = cy0 + Math.sin(ta) * dd;   // in the free gap beside each branch's root
-    drawGlyph(CLASS_GLYPH[b], x, y - 3, 1, B.col);
-    ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = B.col; ctx.fillText(B.name, x, y + 8);
-    const [tx, ty0] = webScr(c, { x: ca * 440, y: sa * 440 }), ty = ty0 + 16 + 6 * z;     // under the keystone at the tip
-    ctx.globalAlpha = mine ? 0.95 : 0.55; ctx.font = 'bold ' + Math.round(Math.max(9, Math.min(15, 13 * z))) + 'px monospace'; ctx.fillStyle = B.col;
-    ctx.fillText(B.name, tx, ty); ctx.font = 'bold 7px monospace'; ctx.fillStyle = lighten(B.col, 0.4);
-    ctx.fillText(B.theme + '  or  ' + B.side + (mine ? (subOf() ? '   - YOU: ' + SUBS[subOf()].n : '   - YOUR CLASS: PICK ONE') : ''), tx, ty + 10); ctx.globalAlpha = 1;
-  });
-  // the burst when you learn something
-  (c.fx || []).forEach(f => {
-    if (f.ring) { const [x, y] = webScr(c, f), k = 1 - f.life / 26; ctx.strokeStyle = f.col; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, (f.r + (f.r1 - f.r) * Math.sqrt(k)) * z, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; return; }
-    if (f.beam) { const [x1, y1] = webScr(c, f), [x2, y2] = webScr(c, { x: f.x1, y: f.y1 }), k = 1 - f.life / 14;
-      glow(f.col, x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, 10, 0.9); return; }
-    const [x, y] = webScr(c, f); ctx.globalAlpha = Math.min(1, f.life / 20); ctx.fillStyle = f.col; ctx.fillRect(Math.round(x), Math.round(y), 2, 2); ctx.globalAlpha = 1;
-  });
-  // the selected node: four corners turning around it
-  { const [x, y] = webScr(c, sel), r = (sel.t === 's' ? 4 : sel.t === 'o' ? 11 : 8) * sc + 6, a0 = t * 0.05;
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
-    for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; ctx.beginPath(); ctx.arc(x, y, r, a, a + 0.7); ctx.stroke(); } }
-  if (c.flash) { ctx.fillStyle = '#fff'; ctx.globalAlpha = c.flash / 40; ctx.fillRect(V.x, V.y, V.w, V.h); ctx.globalAlpha = 1; }
-  ctx.restore();
-  // header
-  ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = ngPlus ? '#ff4fa3' : '#d1c4e9'; ctx.fillText(ngPlus ? 'NG+ TREE' : 'SKILL TREE', 10, 20);
-  ctx.font = 'bold 8px monospace'; ctx.fillStyle = pendingPicks ? '#ffd23f' : '#6b6388';
-  ctx.fillText('LEVEL ' + level + '   ' + (pendingPicks ? pendingPicks + ' POINT' + (pendingPicks > 1 ? 'S' : '') + ' TO SPEND' : 'no points - keep fighting'), 100, 20);
-  if (styleOf()) { ctx.fillStyle = STYLES[styleOf()].col; ctx.fillText('STYLE: ' + STYLES[styleOf()].n, 250, 20); }
-  if (subOf()) { ctx.fillStyle = SUBS[subOf()].col; ctx.fillText(SUBS[subOf()].n, 340, 20); }
-  const d = treeDone();
-  ctx.fillStyle = '#3a3150'; ctx.fillRect(d.x, d.y, d.w, d.h); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace';
-  ctx.fillText(touch ? 'DONE' : 'DONE [' + btn('k') + ']', d.x + d.w / 2, d.y + 11);
-  const Bt = webBtns();
-  [['plus', '+'], ['minus', '-'], ['home', 'O']].forEach(([k, tx]) => { const r = Bt[k]; ctx.fillStyle = '#2a2140'; ctx.fillRect(r.x, r.y, r.w, r.h); ctx.fillStyle = '#d1c4e9'; ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillText(tx, r.x + r.w / 2, r.y + 12); });
-  ctx.font = '6px monospace'; ctx.fillStyle = '#7d73a3'; ctx.textAlign = 'left';
-  ctx.fillText('LIT = YOURS   BREATHING = YOU CAN TAKE IT   TAP ANY NODE TO SEE THE WAY THERE' + (touch ? '' : '   (ARROWS / Q E / C)'), 12, 208);
-  // the selected node's card, edged in its branch's colour
-  const info = webInfo(sel), got = webSet.has(sel.id), ready = webReady(sel), y0 = 214, scol = nodeCol(sel);
-  ctx.fillStyle = '#15102a'; ctx.fillRect(8, y0, LW - 16, 50); ctx.fillStyle = scol; ctx.fillRect(8, y0, 3, 50);
-  glow(scol, 8, y0 + 25, 40, 0.12);
-  ctx.textAlign = 'left'; ctx.font = 'bold 6px monospace'; ctx.fillStyle = sel.t === 'k' ? '#ffd23f' : lighten(scol, 0.3); ctx.fillText(info.kind, 16, y0 + 10);
-  ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(info.name, 16, y0 + 21);
-  ctx.font = '7px monospace'; ctx.fillStyle = '#d1c4e9'; wrapText(info.desc, 16, y0 + 32, info.how ? 200 : 300, 8);
-  if (info.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, y0 + 10); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; let cy = wrapText(tapText(info.how), 246, y0 + 10, 140, 8);
-    if (info.combo) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ff4fa3'; ctx.fillText('COMBO', 222, cy + 1); ctx.font = '7px monospace'; ctx.fillStyle = '#ffd1e8'; wrapText(info.combo, 246, cy + 1, 140, 8); } }
-  ctx.textAlign = 'right'; ctx.font = 'bold 7px monospace';
-  ctx.fillStyle = got ? '#8bc34a' : ready && pendingPicks ? '#ffd23f' : '#6b6388';
-  const wayTxt = way ? way.length + ' POINT' + (way.length > 1 ? 'S' : '') + ' AWAY' + (pendingPicks ? (touch ? ' - TAP AGAIN TO GO' : ' - [' + btn(' ') + '] TO GO') + (pendingPicks < way.length ? ' (' + pendingPicks + ' STEP' + (pendingPicks > 1 ? 'S' : '') + ' NOW)' : '') : '') : null;
-  ctx.fillText(got ? 'LEARNED' : webLocked(sel) ? (sel.sub && (sel.role === 'emblem' || sel.role === 'cap') ? (SUBS[sel.sub].cls !== CB() ? CLASSES[SUBS[sel.sub].cls].name + ' ONLY' : 'YOU PICKED ' + SUBS[subOf()].n) : 'NOT YOUR STYLE') : sel.req && !webHasSkill(sel.req) && ready ? 'NEEDS ' + nodeDef(sel.req).n
-    : !ready ? (wayTxt || 'OUT OF REACH') : pendingPicks ? (touch ? 'TAP AGAIN TO LEARN' : 'LEARN [' + btn(' ') + ']') : 'NO POINTS', LW - 14, y0 + 44);
+  (c.fx || []).forEach(f => { if (f.ring) { ctx.strokeStyle = f.col; ctx.globalAlpha = f.life / 24; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(f.x, f.y, 14 + (24 - f.life) * 1.6, 0, 7); ctx.stroke(); } else { ctx.globalAlpha = Math.min(1, f.life / 16); ctx.fillStyle = f.col; ctx.fillRect(Math.round(f.x), Math.round(f.y), 2, 2); } }); ctx.globalAlpha = 1;
+  // ---- the card: him doing it, what it is, LEARN
+  const info = webInfo(sel), k = nodeRank(sel), nx = nodeNext(sel), full = k >= sel.ranks, ready = webReady(nx), scol = nodeCol(sel), y0 = 207;
+  ctx.fillStyle = '#17112c'; ctx.fillRect(4, y0, LW - 8, 60); ctx.fillStyle = scol; ctx.fillRect(4, y0, LW - 8, 1.5);
+  ctx.save(); ctx.beginPath(); ctx.rect(4, y0 + 2, 76, 58); ctx.clip(); ctx.fillStyle = shadeHex(scol, 0.2); ctx.fillRect(4, y0 + 2, 76, 58); glow(scol, 40, y0 + 40, 44, 0.35); ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(40, y0 + 55, 24, 4, 0, 0, 7); ctx.fill();
+  { const R0 = treeReel(sel), f = R0[Math.floor((c.selT || 0) / 4) % R0.length]; drawCharFrame(C().sheet, f, 38, y0 + 55, 1, null, 0, null); } ctx.restore();
+  ctx.textAlign = 'left'; ctx.font = 'bold 7px monospace'; ctx.fillStyle = lighten(scol, 0.3); ctx.fillText(info.kind, 88, y0 + 11);
+  bigText(info.name, 88, y0 + 25, 13, '#fff', {});
+  ctx.font = '8px monospace'; ctx.fillStyle = '#d1c4e9'; const yy = wrapText(info.desc, 88, y0 + 37, 282, 9);
+  if (info.seq) { const w = tapW(info.seq) * 1.8; ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#fff3c4'; tapGlyphs(info.seq, 370 - w, y0 + 11, 1.8, 9, scol); ctx.fillText(artWords(info.seq).replace(/  /g, ', '), 88, y0 + 57); }
+  else if (info.how) { ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText(tapText(info.how), 88, y0 + 57); }
+  const G0 = TREE_GO, can = ready && pendingPicks > 0;
+  if (can) glow('#ffd23f', G0.x + G0.w / 2, G0.y + G0.h / 2, 50, 0.2 + 0.15 * Math.sin(t * 0.1));
+  const left = ab ? 0 : CHAP[chOf(sel)].at - spent, why = full ? 'LEARNED' : left > 0 ? null : !ready ? 'FIRST' : 'NO POINTS';
+  if (can) btnAt(G0, (k ? 'IMPROVE' : 'LEARN') + (touch ? '' : ' [' + btn(' ') + ']'), '#ffd23f', '#1b1210');
+  else { ctx.fillStyle = full ? shadeHex('#8bc34a', 0.35) : '#221a3a'; ctx.fillRect(G0.x, G0.y, G0.w, G0.h); ctx.textAlign = 'center'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = full ? '#c5e1a5' : '#9a8fc0'; const cx = G0.x + G0.w / 2;
+    if (why === 'FIRST') { ctx.fillText('FIRST LEARN', cx, G0.y + 13); ctx.font = '7px monospace'; ctx.fillText(fitName(sel.t === 's' ? 'THE ONE BEFORE' : webInfo(WEBI[nx.prev]).name, G0.w - 4), cx, G0.y + 24); }
+    else if (left > 0) { ctx.fillText('SPEND ' + left + ' MORE', cx, G0.y + 13); ctx.font = '7px monospace'; ctx.fillText('TO OPEN THIS PART', cx, G0.y + 24); }
+    else ctx.fillText(why, cx, G0.y + 19); }
+  if (c.opened) { const q = c.opened, a = Math.min(1, (110 - q.t) / 16), kx = Math.min(1, q.t / 8); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(8,5,18,.88)'; ctx.fillRect(LW / 2 - 130 * kx, 100, 260 * kx, 34); ctx.fillStyle = '#ffd23f'; ctx.fillRect(LW / 2 - 130 * kx, 100, 260 * kx, 2); ctx.textAlign = 'center'; if (kx >= 1) { bigText(CHAP[q.i].n + ' IS OPEN', LW / 2, 122, 16, '#ffd23f', { grad: '#fff' }); } ctx.globalAlpha = 1; }
   ctx.textAlign = 'left';
 }
-const ABS_TREE = [
-  ['gigafist', 0, 0, 0, []], ['stylengine', 0, 1, 1, ['gigafist']], ['tornado', 0, 0, 2, ['stylengine']], ['vampire', 0, 1, 3, ['tornado']],
-  ['magnet', 1, 0, 0, []], ['explode', 1, 1, 1, ['magnet']], ['wmaster', 1, 0, 2, ['explode']], ['ironskin', 1, 1, 3, ['wmaster']],
-  ['djump', 2, 0, 0, []], ['bullet', 2, 1, 1, ['djump']], ['meteor', 2, 0, 2, ['bullet']], ['fengine', 2, 1, 3, ['meteor']]
-];
-const BRANCHES = [['STYLE', '#ff6b35'], ['HEAVY', '#e53935'], ['AIR', '#4fc3f7'], ['DEFENCE & MOVES', '#ffd23f']];
-const ABS_BRANCHES = [['POWER', '#ff4fa3'], ['CHAOS', '#ff6b35'], ['PHYSICS', '#b388ff']];
-const curTree = () => ngPlus ? ABS_TREE : TREE;
-const nodeDef = id => SKILLS[id] || PASSIVES[id] || ABSURD[id];
-const nodeKind = id => SKILLS[id] ? 'NEW MOVE' : PASSIVES[id] ? 'UPGRADE' : 'ABSURD';
-const nodeHas = id => !progression() || learned.has(id) || !!passives[id];
-const styleLocked = id => { const st = STYLE_OF[id], cur = progression() ? styleOf() : null; return !!(st && cur && cur !== st); };
-const nodeReady = n => !nodeHas(n[0]) && n[4].every(nodeHas) && !styleLocked(n[0]);
-function nodeRect(n) { return { x: 12 + n[2] * 154, y: 62 + n[3] * 36, w: 146, h: 26 }; }    // one branch (tab) at a time
-const treeTabs = () => (ngPlus ? ABS_BRANCHES : BRANCHES);
-const tabRect = i => { const n = treeTabs().length, w = Math.floor((LW - 20) / n); return { x: 10 + i * w, y: 30, w: w - 4, h: 18 }; };
+const tapW = seq => seq.split('').reduce((v, q) => v + (q === 'L' ? 6 : q === 'H' ? 12 : 5), -2);
+const nodeDef = id => SKILLS[id] || PASSIVES[id] || ABSURD[id] || KEYSTONES[id];
 let treeReq = false, autoTree = false, calmT = 0, lvlBanner = null;
 const LVL_BADGE = { x: 188, y: 40, w: 104, h: 15 };
-function openLevelUp() { openTree(); }
-function openTree() {
-  webOpen(); return;
-  const T0 = curTree();
-  let sel = T0.findIndex(n => nodeReady(n)); if (sel < 0) sel = 0;
-  lvlCard = { sel, t: 0, tab: T0[sel][1] };
-  state = 'levelup'; stateT = 0; M.muffle(true); A.round();
-}
+function openTree() { webOpen(); }
 function learnNode(id) {
   if (PASSIVES[id]) {
     passives[id] = 1;
@@ -13752,69 +13672,12 @@ function learnNode(id) {
   }
   logEv('learn:' + id);
 }
-const learnPick = pk => learnNode(pk.id);
-function treeLearn(n) {
-  if (!nodeReady(n) || pendingPicks <= 0) { A.tone(200, 150, 0.1, 'square', 0.08); return; }
-  pendingPicks--; learnNode(n[0]);
-  A.rank(); flashScreen = 4; lvlCard.pulse = 20;
-  if (STYLE_OF[n[0]] && styleOf() && !treeLearn.said) { treeLearn.said = 1; banner = { a: 'YOU FIGHT ' + STYLES[styleOf()].n, b: 'for the rest of this run', t: 150 }; }
-  if (pendingPicks > 0) { const T0 = curTree(), nx = T0.findIndex(q => nodeReady(q) && q[1] === lvlCard.tab); if (nx >= 0) lvlCard.sel = nx; }   // points left: next thing in this tab
-  saveCheckpoint();
-}
 function closeTree() {
   lvlCard = null; state = 'play'; stateT = 0; M.muffle(false);
   clearEdges(); eat(['space', 'enter', 'j', 'k', 'l']);
 }
-function treeTab(d) {                                     // next / previous branch
-  const T0 = curTree(), n = treeTabs().length; lvlCard.tab = (lvlCard.tab + d + n) % n;
-  let i = T0.findIndex(q => q[1] === lvlCard.tab && nodeReady(q)); if (i < 0) i = T0.findIndex(q => q[1] === lvlCard.tab);
-  if (i >= 0) lvlCard.sel = i; A.tele();
-}
-function treeMove(dx, dy) {
-  const T0 = curTree(), cur = nodeRect(T0[lvlCard.sel]);
-  let best = -1, bd = 1e9;
-  T0.forEach((n, i) => {
-    if (i === lvlCard.sel || n[1] !== lvlCard.tab) return;
-    const r = nodeRect(n), ddx = r.x - cur.x, ddy = r.y - cur.y;
-    if (dx && Math.sign(ddx) !== dx) return; if (dy && Math.sign(ddy) !== dy) return;
-    const d = dx ? Math.abs(ddx) + Math.abs(ddy) * 3 : Math.abs(ddy) + Math.abs(ddx) * 3;
-    if (d < bd) { bd = d; best = i; }
-  });
-  if (best >= 0) { lvlCard.sel = best; A.tele(); }
-  else if (dx) treeTab(dx);                                // off the edge: the next tab
-}
-function updateLevelUp() {
-  webUpdate(); return;
-  const c = lvlCard; c.t++; if (c.pulse) c.pulse--;
-  const T0 = curTree();
-  for (const k of menuQ.splice(0)) {
-    if (k === 'a' || k === 'arrowleft') treeMove(-1, 0);
-    else if (k === 'd' || k === 'arrowright') treeMove(1, 0);
-    else if (k === 'w' || k === 'arrowup') treeMove(0, -1);
-    else if (k === 's' || k === 'arrowdown') treeMove(0, 1);
-    else if ((k === ' ' || k === 'enter' || k === 'j') && c.t > 20) treeLearn(T0[c.sel]);
-    else if ((k === 'k' || k === 'l' || k === 't') && c.t > 10) { closeTree(); return; }
-    else if (k === 'q' || k === 'tab') treeTab(-1); else if (k === 'e') treeTab(1);
-  }
-  clearEdges(); eat(['space', 'enter', 'j', 'k', 'l']);
-}
-const treeDone = () => ({ x: LW - 78, y: 8, w: 68, h: 16 });
-function levelUpTap(x, y) {
-  webDown(x, y, lastPid); return;
-  const c = lvlCard; if (!c) return;
-  const d = treeDone();
-  if (x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) { closeTree(); return; }
-  const T0 = curTree();
-  for (let i = 0; i < treeTabs().length; i++) { const r = tabRect(i); if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { if (c.tab !== i) treeTab(i - c.tab); return; } }
-  for (let i = 0; i < T0.length; i++) {
-    if (T0[i][1] !== c.tab) continue;
-    const r = nodeRect(T0[i]);
-    if (x >= r.x - 2 && x <= r.x + r.w + 2 && y >= r.y - 3 && y <= r.y + r.h + 3) {
-      if (c.sel === i && c.t > 20) treeLearn(T0[i]); else { c.sel = i; A.tele(); }
-      return;
-    }
-  }
-}
+function updateLevelUp() { webUpdate(); }
+function levelUpTap(x, y) { webDown(x, y); }
 /* bosses: one parry doesn't stop them. Read the pattern: parry or perfect-dodge three of their
    attacks without being hit, and the pattern breaks - they're wide open. */
 function bossPip(e, how) {
@@ -13832,77 +13695,7 @@ function bossBreak(e) {
   ring(e.x, e.y - 30, '#9fd0ff', 10, 80); shake = 10; hitStop = Math.max(hitStop, 10); flashScreen = 6;
   A.round(); styleAdd('break', 40); logEv('bossbreak');
 }
-function drawLevelUp() {
-  webDraw(); return;
-  const c = lvlCard, T0 = curTree(), BR = ngPlus ? ABS_BRANCHES : BRANCHES;
-  ctx.fillStyle = 'rgba(12,8,24,.95)'; ctx.fillRect(0, 0, LW, LH);
-  ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = ngPlus ? '#ff4fa3' : '#b388ff';
-  ctx.fillText(ngPlus ? 'ABSURD TREE' : 'SKILL TREE', 10, 20);
-  ctx.font = 'bold 8px monospace'; ctx.fillStyle = pendingPicks ? '#ffd23f' : '#6b6388';
-  ctx.fillText('LEVEL ' + level + '   ' + (pendingPicks ? pendingPicks + ' POINT' + (pendingPicks > 1 ? 'S' : '') + ' TO SPEND' : 'no points - keep fighting'), 120, 20);
-  const d = treeDone();
-  ctx.fillStyle = '#3a3150'; ctx.fillRect(d.x, d.y, d.w, d.h); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace';
-  ctx.fillText(isTouch() && !GP.active ? 'DONE' : 'DONE [' + btn('k') + ']', d.x + d.w / 2, d.y + 11);
-  BR.forEach(([nm, col], b) => {                             // the tabs
-    const r = tabRect(b), on = b === c.tab, ready = pendingPicks && T0.some(q => q[1] === b && nodeReady(q));
-    ctx.fillStyle = on ? col : '#1b1530'; ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.fillStyle = on ? '#14101f' : col; ctx.textAlign = 'center'; ctx.font = 'bold 8px monospace'; ctx.fillText(nm, r.x + r.w / 2, r.y + 12);
-    if (ready && !on && (c.t >> 4) % 2) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(r.x + r.w - 7, r.y + 3, 4, 4); }
-  });
-  ctx.fillStyle = BR[c.tab][1]; ctx.fillRect(10, 50, LW - 20, 1);
-  if (!ngPlus && c.tab === 0) {                               // the three styles, and which one is yours
-    const mine = progression() ? styleOf() : leanStyle();
-    ['box', 'kick', 'mix'].forEach((k, i) => { const S = STYLES[k], x = 12 + i * 154 + 73;
-      ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace'; ctx.fillStyle = mine && mine !== k ? '#4a4366' : S.col;
-      ctx.fillText(S.n + (S.lean === CB() ? '  (your lean +15%)' : '') + (mine === k && progression() ? '  - YOURS' : ''), x, 59); });
-  }
-  const byId = {}; T0.forEach(n => { byId[n[0]] = n; });
-  const inTab = n => n[1] === c.tab;
-  // the links: what leads to what
-  T0.forEach(n => n[4].forEach(rq => {
-    const a = byId[rq]; if (!a || !inTab(n) || !inTab(a)) return;
-    const ra = nodeRect(a), rb = nodeRect(n);
-    ctx.strokeStyle = nodeHas(rq) ? BR[a[1]][1] : '#3a3150'; ctx.lineWidth = 1; ctx.globalAlpha = nodeHas(rq) ? 0.8 : 1;
-    ctx.beginPath(); ctx.moveTo(ra.x + ra.w / 2, ra.y + ra.h); ctx.lineTo(rb.x + rb.w / 2, rb.y); ctx.stroke(); ctx.globalAlpha = 1;
-  }));
-  if (ngPlus) SYNERGIES.forEach(s => {                       // synergies: the pink links across branches
-    const a = byId[s[0]], b = byId[s[1]]; if (!a || !b || !inTab(a) || !inTab(b)) return;
-    const ra = nodeRect(a), rb = nodeRect(b), on = learned.has(s[0]) && learned.has(s[1]);
-    ctx.strokeStyle = on ? '#ffd23f' : 'rgba(255,79,163,.35)'; ctx.setLineDash([2, 2]); ctx.beginPath();
-    ctx.moveTo(ra.x + ra.w, ra.y + ra.h / 2); ctx.quadraticCurveTo((ra.x + rb.x) / 2 + 35, Math.max(ra.y, rb.y) + 20, rb.x, rb.y + rb.h / 2); ctx.stroke(); ctx.setLineDash([]);
-  });
-  T0.forEach((n, i) => {
-    if (!inTab(n)) return;
-    const r = nodeRect(n), col = STYLE_OF[n[0]] && !ngPlus ? STYLES[STYLE_OF[n[0]]].col : BR[n[1]][1], got = nodeHas(n[0]), ready = nodeReady(n), sel = i === c.sel;
-    ctx.fillStyle = got ? col : '#16112a'; ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.fillStyle = got ? col : ready ? (pendingPicks && (c.t >> 4) % 2 ? '#fff' : col) : '#3a3150';
-    ctx.fillRect(r.x, r.y, r.w, 1); ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1); ctx.fillRect(r.x, r.y, 1, r.h); ctx.fillRect(r.x + r.w - 1, r.y, 1, r.h);
-    if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4); }
-    const dd = nodeDef(n[0]);
-    ctx.textAlign = 'center'; ctx.font = 'bold 8px monospace';
-    ctx.fillStyle = got ? '#14101f' : ready ? '#fff' : '#6b6388';
-    ctx.fillText((PASSIVES[n[0]] ? '+ ' : '') + dd.n, r.x + r.w / 2, r.y + 12);
-    ctx.font = '6px monospace'; ctx.fillStyle = got ? 'rgba(20,16,31,.7)' : '#6b6388';
-    ctx.fillText(got ? (BASE_SKILLS.includes(n[0]) ? 'FROM THE START' : 'LEARNED') : styleLocked(n[0]) ? 'NOT YOUR STYLE' : ready ? 'READY' : 'LOCKED', r.x + r.w / 2, r.y + 21);
-  });
-  // what the selected one does
-  const n = T0[c.sel], dd = nodeDef(n[0]), col = BR[n[1]][1];
-  const y0 = 214;
-  ctx.fillStyle = '#1b1530'; ctx.fillRect(8, y0, LW - 16, 50);
-  ctx.textAlign = 'left'; ctx.font = 'bold 6px monospace'; ctx.fillStyle = col; ctx.fillText(nodeKind(n[0]), 14, y0 + 10);
-  ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(dd.n, 14, y0 + 21);
-  ctx.font = '7px monospace'; ctx.fillStyle = '#d1c4e9'; wrapText(dd.desc, 14, y0 + 32, 200, 8);
-  let yy = y0 + 10;
-  if (dd.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, yy); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; yy = wrapText(tapText(dd.how), 246, yy, 140, 8); }
-  const items = Object.keys(ITEMS).filter(k => ITEMS[k].up === n[0]).map(k => ITEMS[k].name);
-  if (items.length) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#8bc34a'; ctx.fillText('GEAR', 226, yy + 2); ctx.font = '6px monospace'; ctx.fillStyle = '#c5e1a5'; yy = wrapText(items.join(', '), 246, yy + 2, 140, 7); }
-  if (ngPlus) { const pr = SYNERGIES.filter(s => s[0] === n[0] || s[1] === n[0]); if (pr.length) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ff80ab'; ctx.fillText('PAIRS', 226, yy + 2); ctx.font = '6px monospace'; yy = wrapText(pr.map(s => ABSURD[s[0] === n[0] ? s[1] : s[0]].n + ' = ' + s[2]).join(', '), 252, yy + 2, 134, 7); } }
-  ctx.textAlign = 'right'; ctx.font = 'bold 7px monospace';
-  const got = nodeHas(n[0]), ready = nodeReady(n);
-  ctx.fillStyle = got ? '#8bc34a' : ready && pendingPicks ? '#ffd23f' : '#6b6388';
-  ctx.fillText(got ? 'LEARNED' : styleLocked(n[0]) ? 'YOU FIGHT ' + STYLES[styleOf()].n + ' THIS RUN' : !ready ? 'NEEDS ' + n[4].filter(q => !nodeHas(q)).map(q => nodeDef(q).n).join(' + ') : pendingPicks ? (isTouch() && !GP.active ? 'TAP AGAIN TO LEARN' : 'LEARN [' + btn(' ') + ']') : 'NO POINTS', LW - 14, y0 + 44);
-  ctx.textAlign = 'left';
-}
+function drawLevelUp() { drawTree(); }
 
 function drawXPBar() {
   if (!progression()) return;
@@ -15403,7 +15196,7 @@ function eveMirror() {                                  // the class select, in 
   clearEdges(); eat(['space', 'enter', 'j', 'k']); menuQ.length = 0;
 }
 function eveChose() {                                   // picked: back to the scene, dressed
-  CLS = CLASS_KEYS[selIdx]; eve.mirror = false; talkReset(); eve.t = EVE_POST; eve.cam = null; eve.camT = undefined; state = 'eve'; stateT = 0; A.rank();
+  CLS = CLASS_KEYS[selIdx]; if (player) { initSkills(); applyClass(player); player.stam = player.maxstam = C().pool || 100; } eve.mirror = false; talkReset(); eve.t = EVE_POST; eve.cam = null; eve.camT = undefined; state = 'eve'; stateT = 0; A.rank();
 }
 function eveClock(t) {                                  // what the bedside clock says
   if (t < 650) return '22:' + String(41 + Math.min(18, Math.floor(t / 40))).padStart(2, '0');
@@ -15583,10 +15376,10 @@ function drawPick() {
   bigText(c.name, X + 2, P.y + 17, 20, c.col, { grad: '#fff' });
   ctx.globalAlpha = dim; ctx.font = '9px monospace'; ctx.fillStyle = '#e8e0ff'; c.blurb.forEach((l, i) => ctx.fillText(l, X + 2, P.y + 31 + i * 11));
   ctx.fillStyle = shadeHex(c.col, 0.3); ctx.fillRect(X, P.y + 48, W, 22); ctx.fillStyle = c.col; ctx.fillRect(X, P.y + 48, 3, 22); ctx.font = 'bold 9px monospace'; ctx.fillText(c.trait[0], X + 9, P.y + 57); ctx.font = '8px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(c.trait[1], X + 9, P.y + 66);
-  Object.entries(c.bars).forEach(([lab, v], i) => { const y = P.y + 78 + i * 13; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#c8bfe0'; ctx.fillText(lab, X + 2, y + 7);
-    for (let q = 0; q < 4; q++) { const x = X + 52 + q * 22, on = q < v && since * 9 > i + q; ctx.fillStyle = '#2b2344'; ctx.fillRect(x, y, 20, 8); if (on) { ctx.fillStyle = c.col; ctx.fillRect(x, y, 20, 8); ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(x, y, 20, 2); } } });
+  Object.entries(classBars(c)).forEach(([lab, v], i) => { const y = P.y + 75 + i * 9.5, x = X + 64, w = (open && isTouch() ? startBtn().x - X - 5 : W - 4) - 64, k = Math.max(0, Math.min(1, since * 1.6 - i * 0.1)); ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#c8bfe0'; ctx.fillText(lab, X + 2, y + 6);
+    ctx.fillStyle = '#2b2344'; ctx.fillRect(x, y, w, 6.5); ctx.fillStyle = c.col; ctx.fillRect(x, y, w * v / 10 * k, 6.5); ctx.fillStyle = 'rgba(255,255,255,.38)'; ctx.fillRect(x, y, w * v / 10 * k, 1.6); ctx.fillStyle = 'rgba(14,9,30,.8)'; for (let q = 1; q < 10; q++) ctx.fillRect(x + w * q / 10 - 0.5, y, 1, 6.5); });
   ctx.fillStyle = '#3a3158'; ctx.fillRect(X, P.y + 133, W, 1);
-  if (open) [['HEAVY', c.sig[1].replace(/\s*\(.*\)/, '')], ['FINISHER', FINISH[key].name], ['STYLE', c.sig[0].replace(/LEANS TO |\s*\(.*\)/g, '')]].forEach(([a, b], i) => { const x = X + [2, 2, 158][i], y = P.y + [145, 158, 145][i]; ctx.font = '7px monospace'; ctx.fillStyle = '#8f85b0'; ctx.fillText(a, x, y); ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(b, x + [48, 48, 34][i], y); });
+  if (open) [['HEAVY', c.sig[1].replace(/\s*\(.*\)/, '')], ['FINISHER', FINISH[key].name], ['STYLE', STYLES[key].n]].forEach(([a, b], i) => { const x = X + [2, 2, 158][i], y = P.y + [145, 158, 145][i]; ctx.font = '7px monospace'; ctx.fillStyle = '#8f85b0'; ctx.fillText(a, x, y); ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(b, x + [48, 48, 34][i], y); });
   ctx.globalAlpha = 1;
   if (!open) { ctx.font = 'bold 9px monospace'; const lc = selNope > 0 && (selNope >> 2) % 2 ? '#ff5252' : '#ffd23f'; lockIcon(X + 10, P.y + 148, 1.4, lc); ctx.fillStyle = lc; ctx.fillText('TO UNLOCK:', X + 24, P.y + 146); ctx.font = '9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(c.lock, X + 24, P.y + 158); }
   if (selNope > 0) selNope--;
@@ -16527,7 +16320,7 @@ function drawPause() {
     ctx.fillText('stick move  X light  Y heavy  A jump  RB block  B grab  LB finisher  L3 taunt', LW / 2, 236);
     ctx.fillText('X,X,Y launches  -  block right before a hit = parry  -  RB + stick = dodge', LW / 2, 247);
   } else if (document.body.classList.contains('touch')) {
-    const tp = SET.pad === 'tap';
+    const tp = padTap();
     ctx.fillText(tp ? 'LEFT THUMB: move     RIGHT THUMB: tap = punch, hold = heavy, swipe up = jump, down = grab, sideways = dash' : 'LEFT THUMB anywhere: move     RIGHT THUMB: swipe = hit, up = jump, down = grab', LW / 2, 236);
     ctx.fillText(tp ? 'patterns of taps and holds make combos: see them all under CONTROLS' : 'tap = heavy   hold = charge   swipe, swipe, tap = launcher   tap your portrait = taunt', LW / 2, 247);
   } else {
@@ -17090,7 +16883,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612232046', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612232236', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -17529,7 +17322,7 @@ function boot() {
     die: () => { player.hp = 0; },
     setHP: n => { player.hp = n; return player.maxhp; },
     perkV: k => perk(k), maxHP: () => player.maxhp,
-    pas: id => { passives[id] = 1; }, sub: () => subOf(), inkCount: () => { let n = 0, px = 0; for (const w in FS) for (const fn in FS[w].f) { const fr = FS[w].f[fn]; const Ls = fr.layers ? Object.values(fr.layers) : [fr]; Ls.forEach(L => { if (L && L.img) { n++; px += L.img.width * L.img.height; } }); } return { sheets: Object.keys(FS).length, parts: n, kpx: Math.round(px / 1000) }; }, opt: (k, v) => { SET[k] = v; }, goreX: v => { gore = true; goreX = !!v; }, gfx: () => ({ pools: POOLS.length, drips: DRIPS.length, gibs: GIBS.length }), setStam: v => { player.stam = v; },
+    pas: id => { passives[id] = 1; }, sub: () => null, inkCount: () => { let n = 0, px = 0; for (const w in FS) for (const fn in FS[w].f) { const fr = FS[w].f[fn]; const Ls = fr.layers ? Object.values(fr.layers) : [fr]; Ls.forEach(L => { if (L && L.img) { n++; px += L.img.width * L.img.height; } }); } return { sheets: Object.keys(FS).length, parts: n, kpx: Math.round(px / 1000) }; }, opt: (k, v) => { SET[k] = v; }, goreX: v => { gore = true; goreX = !!v; }, gfx: () => ({ pools: POOLS.length, drips: DRIPS.length, gibs: GIBS.length }), setStam: v => { player.stam = v; },
     lowhp: () => [lowHPk(), !!tutorial, state, !!VIG],
     feats: () => ({ done: Object.keys(FEAT.done), st: FEAT.st, toasts: TOASTS.map(t => t.a), mods: MODS }),
     featGive: id => featDone(id),
@@ -17640,7 +17433,8 @@ function boot() {
     story: (id, t) => { scene = null; if (id === 'eve') { startEve(() => {}); eve.t = t - 1; } else if (id === 'wake') { startWake(); wake.t = t - 1; } },
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
     talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
-    pad: v => { if (v) { SET.pad = v; padLabels(); } return SET.pad || 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
+    bannerNow: () => banner ? banner.a : null, stagFoeN: (i, t) => { const e = enemies.filter(z => !z.dead)[i]; if (e) e.setState('stagger', t || 120); },
+    pad: v => { if (v) { SET.pad = v; padLabels(); } return padTap() ? 'tap' : 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
     cool: v => { if (v !== undefined) COOL.off = !v; return COOL.drawn; },
     redraw: () => { render(); return DLG.n; },
     stageNo: i => stageOf(i), sceneRound: k => ROUNDS.findIndex(r => r.scene === k),
@@ -17661,14 +17455,16 @@ function boot() {
     overSel: () => overSel,
     tickTrace: n => new Promise(res => { SMOOTH.rec = []; const f = () => { if (SMOOTH.rec.length < n) requestAnimationFrame(f); else { const r = SMOOTH.rec; SMOOTH.rec = null; res(r); } }; f(); }),
     drawTrace: n => new Promise(res => { const out = []; const f = () => { out.push([+(SMOOTH.px || 0).toFixed(2), playerFrame(player), player.face, player.st]); if (out.length < n) requestAnimationFrame(f); else res(out); }; requestAnimationFrame(f); }),
-    webState: () => ({ set: [...webSet], ready: WEB.filter(webReady).map(n => n.id), pts: pendingPicks, sel: lvlCard && WEB[lvlCard.sel] && WEB[lvlCard.sel].id, zoom: lvlCard && lvlCard.zoom, cam: lvlCard && [Math.round(lvlCard.camX), Math.round(lvlCard.camY)] }),
-    webTake: (...ids) => ids.map(id => { pendingPicks++; if (!lvlCard) lvlCard = { pulse: 0 }; return webLearn(WEBI[id]); }),
-    webSel: id => { if (lvlCard && WEBI[id]) { lvlCard.sel = WEBI[id].i; lvlCard.camX = WEBI[id].x * 0.5 + lvlCard.camX * 0.5; lvlCard.camY = WEBI[id].y * 0.5 + lvlCard.camY * 0.5; } return webPath(WEBI[id]); },
-    webScreen: id => { const c = lvlCard, n = WEBI[id]; return c && n ? webScr(c, n) : null; },
-    treeState: () => ({ style: styleOf(), chain: styleChain(), ready: TREE.filter(nodeReady).map(n => n[0]), locked: TREE.filter(n => styleLocked(n[0])).map(n => n[0]) }),
+    webState: () => ({ set: [...webSet], ready: WEB.filter(webReady).map(n => n.id), pts: pendingPicks, sel: lvlCard && WEB[lvlCard.sel] && WEB[lvlCard.sel].id, page: lvlCard && lvlCard.page, spent: treeSpent(), open: CHAP.map((q, i) => chOpen(i)) }),
+    webTake: (...ids) => ids.map(id => { pendingPicks++; if (!lvlCard) lvlCard = { pulse: 0, fx: [] }; const ok = webLearn(WEBI[id] || WEBI[CLS + '.' + id]); if (!ok) pendingPicks--; return ok; }),
+    webSel: id => { const n = WEBI[id] || WEBI[CLS + '.' + id]; if (lvlCard && n) lvlCard.sel = WEBI[n.of || n.id].i; return !!n; },
+    webScreen: id => { const n = WEBI[id] || WEBI[CLS + '.' + id]; return n ? treeMid(WEBI[n.of || n.id]) : null; }, treeBtns: () => ({ go: TREE_GO, done: treeDone(), page: TREE_PAGE }),
+    treeAll: () => WEB.filter(n => n.cls === CLS).map(n => ({ id: n.id, t: n.t, row: n.row, col: n.col, info: webInfo(n) })), clsNums: k => Object.assign({ bars: classBars(CLASSES[k]) }, CLASSES[k]), perkOf: k => perk(k),
+    treeFill: n => { pendingPicks += n; for (let i = 0; i < n; i++) { const q = WEB.filter(webReady).sort((a, b) => (a.col >> 1) - (b.col >> 1) || a.rank - b.rank || a.row - b.row)[0]; if (!q || !webLearn(q)) break; } },
+    treeState: () => ({ style: styleOf(), chain: styleChain(), ready: WEB.filter(webReady).map(n => n.skill || n.id), arts: artsOn().map(a => a.sk) }),
     resetSkills: () => { initSkills(); player.chain = 0; },
     setCls: k => { CLS = k; },
-    openTreeTab: t => { pendingPicks = Math.max(pendingPicks, 1); openTree(); if (ngPlus) { lvlCard.tab = t; const i = TREE.findIndex(n => n[1] === t); if (i >= 0) lvlCard.sel = i; } },
+    openTreeTab: t => { pendingPicks = Math.max(pendingPicks, 1); openTree(); if (ngPlus && t && !lvlCard.page) treePage(); },
     xp: n => gainXP(n),
     oldSave: (lvl, skills) => putSlot(curSlot, { round: 2, cls: CLS, gear: {}, score: 100, hp: 100, seen: [], diff: SET.diff, at: Date.now(), skills, pas: { protein: 1 }, lvl, xp: 0, pts: 0, ng: false }),
     loadSlot: () => { continueRun(); },
