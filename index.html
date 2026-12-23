@@ -1006,7 +1006,7 @@ cv.addEventListener('pointerdown', e => {
   else if (state === 'bag') bagTap(x, y);
   else if (state === 'intro') introTap(x, y);
   else if (state === 'levelup') levelUpTap(x, y);
-  else if (['scene', 'eve', 'wake'].includes(state) && onSkipBtn(x, y)) { if (skipTap(e.pointerType === 'mouse')) sceneSkipReq = true; }
+  else if (['scene', 'eve', 'wake', 'stage'].includes(state) && onSkipBtn(x, y)) { if (skipTap(e.pointerType === 'mouse')) sceneSkipReq = true; }
   else if (state === 'over' && canRetry()) overTap(x, y);
   else if (['scene', 'over', 'win', 'stage', 'clear', 'credits', 'wake', 'eve'].includes(state)) tapGo = true;
   else if (state === 'play' && pendingPicks > 0 && x > LVL_BADGE.x - 10 && x < LVL_BADGE.x + LVL_BADGE.w + 10 && y > LVL_BADGE.y - 10 && y < LVL_BADGE.y + LVL_BADGE.h + 10) treeReq = true;
@@ -1533,7 +1533,7 @@ function rigOf(spr) {
   const fr = set.f[fname], m = set.meta, S = SCALE;
   const bbox = k => {
     const L = fr.layers[k]; if (!L) return null;
-    const c = L.img, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    const c = { width: m.w, height: m.h }, d = framePx(fr, m.w, m.h, k);
     let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
     for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1];
@@ -3465,9 +3465,9 @@ function rimOf(img, col, dx = 0, dy = 1) {       // one edge of the part (top by
 /* neon rims: the outline's left and right sides turn the floor's two neon colours (the dark ink stays on top
    and bottom). It sits outside the body, so not one of the drawn pixels changes colour.
    Made the first time a frame is drawn in a room's light, a few a frame so nothing hitches. */
-function rimOut(sil, col, side) {                 // per row: one pixel just outside the body's outermost pixel on that side
-  const w = sil.width, h = sil.height, c = document.createElement('canvas'); c.width = w + 2; c.height = h; const g = c.getContext('2d');
-  let D; try { D = (sil.getContext ? sil : (() => { const t = document.createElement('canvas'); t.width = w; t.height = h; t.getContext('2d').drawImage(sil, 0, 0); return t; })()).getContext('2d').getImageData(0, 0, w, h).data; } catch (e) { return c; }
+function rimOut(fr, w, h, col, side) {                 // per row: one pixel just outside the body's outermost pixel on that side
+  const c = document.createElement('canvas'); c.width = w + 2; c.height = h; const g = c.getContext('2d');
+  let D; try { D = framePx(fr, w, h); } catch (e) { return c; }
   g.fillStyle = col;
   for (let y = 0; y < h; y++) {
     let x = side < 0 ? 0 : w - 1; const end = side < 0 ? w : -1;
@@ -3476,21 +3476,26 @@ function rimOut(sil, col, side) {                 // per row: one pixel just out
   }
   return c;
 }
-const RIMB = { n: 0 };
-function frameSil(fr) {                          // the frame's whole silhouette (all its parts stacked)
-  if (fr.sil) return fr.sil;
-  if (!fr.layers) return (fr.sil = fr.img);
-  const ls = Object.values(fr.layers).filter(L => L && L.img); if (!ls.length) return null;
-  const c = document.createElement('canvas'); c.width = ls[0].img.width; c.height = ls[0].img.height; const g = c.getContext('2d');
-  ls.forEach(L => g.drawImage(L.img, 0, 0)); return (fr.sil = c);
+const READPX = { g: null };
+function readPx(draw, w, h) {                            // the pixels of something small, without asking the graphics chip for them (that stops everything until it's done)
+  let g = READPX.g; if (!g) g = READPX.g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const c = g.canvas; if (c.width < w || c.height < h) { c.width = Math.max(c.width, w); c.height = Math.max(c.height, h); }
+  g.clearRect(0, 0, c.width, c.height); g.imageSmoothingEnabled = false; draw(g); return g.getImageData(0, 0, w, h).data;
 }
+function framePx(fr, w, h, part) {                       // a frame's shape (or one part of it), read from the picture file it was cut from: the cut pieces live on the graphics chip
+  const q = fr.src; return readPx(g => {
+    if (q) { const b = q.meta.bands; if (b) b.forEach((k, i) => { if (!part || k === part) g.drawImage(q.im, q.x, q.y + i * q.meta.bandH, w, h, 0, 0, w, h); }); else g.drawImage(q.im, q.x, q.y, w, h, 0, 0, w, h); }
+    else if (fr.layers) { for (const k of DRAW_ORDER) if (fr.layers[k] && (!part || k === part)) g.drawImage(fr.layers[k].img, 0, 0); } else g.drawImage(fr.img, 0, 0);
+  }, w, h);
+}
+const RIMB = { n: 0 };
 function drawNeonRims(fr, face, dx, dy, w, h) {
   if (!nightOn() || !NIGHT.N || (ARTX & 8) || ATQ.low) return;
   const ca = face > 0 ? NIGHT.N.a : NIGHT.N.b, cb = face > 0 ? NIGHT.N.b : NIGHT.N.a, ka = 'nrL' + ca, kb = 'nrR' + cb;
   if ((!fr[ka] || !fr[kb]) && RIMB.n < 4) {
-    const sil = frameSil(fr); if (!sil) return; RIMB.n++;
-    if (!fr[ka]) fr[ka] = rimOut(sil, ca, -1);
-    if (!fr[kb]) fr[kb] = rimOut(sil, cb, 1);
+    const m = fr.src ? fr.src.meta : null, L = m ? null : fr.layers ? Object.values(fr.layers).find(q => q && q.img) : fr; if (!m && !L) return; const W = m ? m.w : L.img.width, H = m ? m.h : L.img.height; RIMB.n++;
+    if (!fr[ka]) fr[ka] = rimOut(fr, W, H, ca, -1);
+    if (!fr[kb]) fr[kb] = rimOut(fr, W, H, cb, 1);
   }
   const ga = DC.globalAlpha, S = w / (fr[ka] ? fr[ka].width - 2 : 1); DC.globalAlpha = ga * 0.62;
   if (fr[ka]) DC.drawImage(fr[ka], dx - S, dy, w + 2 * S, h); if (fr[kb]) DC.drawImage(fr[kb], dx - S, dy, w + 2 * S, h);
@@ -3552,9 +3557,9 @@ function sliceFrameSets() {
       if (meta.bands) {                      // limb-layered: one band per layer
         const layers = {};
         meta.bands.forEach((b, k) => { layers[b] = lazyImg(() => cut(x, y + k * meta.bandH)); });   // (cut when something asks: most frames only ever come from the sheet)
-        f[name] = { layers, stumps: (meta.stumps || {})[name] || {}, boxes: (meta.boxes || {})[name] || {} };
+        f[name] = { layers, stumps: (meta.stumps || {})[name] || {}, boxes: (meta.boxes || {})[name] || {}, src: { im: sheet.img, x, y, meta } };
       } else {
-        f[name] = { img: cut(x, y) };
+        f[name] = { img: cut(x, y), src: { im: sheet.img, x, y, meta } };
       }
     }
     FS[who] = { meta, f, layered: !!meta.bands };
@@ -3570,8 +3575,8 @@ function sliceFrameSets() {
       if (fr.layers) {
         const layers = {};
         for (const b in fr.layers) layers[b] = lazyImg(() => recolor(fr.layers[b].img, el.hue, el.keep));
-        f[name] = { layers, stumps: fr.stumps, boxes: fr.boxes };
-      } else f[name] = { img: recolor(fr.img, el.hue, el.keep) };
+        f[name] = { layers, stumps: fr.stumps, boxes: fr.boxes, src: fr.src };                  // (same shape, other colours)
+      } else f[name] = { img: recolor(fr.img, el.hue, el.keep), src: fr.src };
     }
     FS[el.spr] = { meta: base.meta, f, layered: base.layered, elite: k };
     const img = recolor(SPR[el.base].img, el.hue, el.keep);
@@ -3936,10 +3941,7 @@ function strideOf(sheet, names) {
   const set = FS[sheet]; let span = 0;
   if (set) names.forEach(n => {
     const fr = set.f[n]; if (!fr) return;
-    const m = set.meta, c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
-    const g = c.getContext('2d');
-    if (fr.layers) { for (const k of DRAW_ORDER) if (fr.layers[k]) g.drawImage(fr.layers[k].img, 0, 0); } else g.drawImage(fr.img, 0, 0);
-    const px = g.getImageData(0, 0, m.w, m.h).data;
+    const m = set.meta, px = framePx(fr, m.w, m.h);
     let bot = -1; for (let y = m.h - 1; y >= 0 && bot < 0; y--) for (let x = 0; x < m.w; x++) if (px[(y * m.w + x) * 4 + 3] > 40) { bot = y; break; }
     let a = m.w, b = -1;                                   // the feet: the bottom two rows
     for (let y = Math.max(0, bot - 1); y <= bot; y++) for (let x = 0; x < m.w; x++) if (px[(y * m.w + x) * 4 + 3] > 40) { a = Math.min(a, x); b = Math.max(b, x); }
@@ -7466,10 +7468,7 @@ function headTop(spr) {                                  // how far above the fe
   const set = FS[spr], fr = set && (set.f.idle0 || set.f.idle);
   let v = 60;
   if (fr) {
-    const m = set.meta, c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
-    const g = c.getContext('2d');
-    if (fr.layers) { for (const k of DRAW_ORDER) if (fr.layers[k]) g.drawImage(fr.layers[k].img, 0, 0); } else g.drawImage(fr.img, 0, 0);
-    const px = g.getImageData(0, 0, m.w, m.h).data;
+    const m = set.meta, px = framePx(fr, m.w, m.h);
     let top = 0; outer: for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (px[(y * m.w + x) * 4 + 3] > 40) { top = y; break outer; }
     v = (m.anchor[1] + 1 - top) * SCALE;
   }
@@ -9974,10 +9973,9 @@ function update() {
   if (state === 'wake') { if (wake) updateWake(); else state = 'credits'; return; }
   if (state === 'eve') { if (eve) updateEve(); else state = 'play'; return; }
   if (state === 'stage') {
-    const go = stateT > 40 && startPressed();
-    clearEdges(); eat(['space', 'enter', 'j', 'k']);
-    if ((go || stateT > STAGE_LEN) && bag.length && !stageBagDone) { stageBagDone = true; openBag('stage'); return; }   // sort the bag first
-    if (go || stateT > STAGE_LEN || stageBagDone === 'back') {   // a quick cut to the next place, no button needed
+    const go = stepStage();
+    if (go && bag.length && !stageBagDone) { stageBagDone = true; openBag('stage'); return; }   // sort the bag first
+    if (go || stageBagDone === 'back') {   // a quick cut to the next place, no button needed
       stageBagDone = false;
       state = 'play'; stateT = 0;
       const heal = Math.min(40, player.maxhp - player.hp);   // he did get his snack
@@ -11459,7 +11457,7 @@ function atmosAuto(now) {                                // every drawn frame: w
   ATQ.fps += (1000 / dt - ATQ.fps) * 0.05;
   if ((SET.perf || 'auto') !== 'auto' || state !== 'play' || paused || menu || document.hidden) { ATQ.n = ATQ.slow = 0; return; }
   if (!ATQ.n) ATQ.sum = ATQ.cap = 0;
-  ATQ.n++; ATQ.sum += dt; if (dt > 21) ATQ.slow++; if (Math.abs(dt - 33.3) < 3) ATQ.cap++;
+  ATQ.n++; ATQ.sum += dt; if (dt > 24) ATQ.slow++; if (Math.abs(dt - 33.3) < 3) ATQ.cap++;
   if (ATQ.n < 240 && ATQ.sum < 4000) return;
   const n = ATQ.n, mean = ATQ.sum / n, slow = ATQ.slow / n, capped = ATQ.cap > n * 0.8; ATQ.bad = slow > 0.37 ? ATQ.bad + 1 : 0; ATQ.n = ATQ.slow = 0;
   if (!ATQ.bad) { ATQ.was = 0; return; }
@@ -14565,14 +14563,14 @@ const SCENES = {
       { show: 'wife' }, { move: 'wife', x: 340 }, { face: 'wife', d: -1 },
       { say: 'wife', s: "HONEY?! you're home EARLY!", pose: { wife: 'shock' } },
       { say: 'you', s: 'WHAT. WAS. THAT. NOISE?' },
-      { say: 'wife', s: "that? that was... the bed! it's old. it creaks. by itself.", pose: { wife: 'point' } },
+      { say: 'wife', s: "that? that was... the floor! it's old. it creaks. by itself.", pose: { wife: 'point' } },
       { show: 'yoga' }, { move: 'yoga', x: 388 }, { emo: 'yoga', icon: 'note' },
       { say: 'yoga', s: 'namaste.' },
       { emo: 'you', icon: 'twitch' }, { wait: 40 },
       { say: 'you', s: '...why is HE coming out of our bedroom?' },
       { say: 'wife', s: 'he was just... fixing my posture!', pose: { wife: 'shock' } },
       { say: 'yoga', s: 'she had a very tight lower back. it is a private practice.' },
-      { say: 'you', s: 'in. MY. BED.', anger: 3 },
+      { say: 'you', s: 'in. MY. HOUSE.', anger: 3 },
       { say: 'yoga', s: 'breathe in. let go of your attachments. like your wife did.' },
       { say: 'wife', s: 'you can NOT say that!', pose: { wife: 'cross' } },
       { sfx: 'scratch' }, { cam: 'you', k: 2.6 }, { wait: 50 },
@@ -14619,10 +14617,10 @@ function nextBeat() {
     if (st.music) { if (st.music === 'stop') M.stop(); else M.play(st.music); continue; }
     if (st.sfx) { (SFX[st.sfx] || (() => {}))(); continue; }
     if (st.emo) { (st.emo === 'all' ? sc.cast.filter(c => !c.hidden).map(c => c.id) : [st.emo]).forEach(id => { sc.emo[id] = { icon: st.icon, t: st.t || 110 }; }); continue; }
-    if (st.pose) { if (st.pose === 'you') player.pose = st.f; else { const c = castOf(sc, st.pose); if (c) c.frame = st.f; } continue; }
+    if (st.pose && !st.say) { if (st.pose === 'you') player.pose = st.f; else { const c = castOf(sc, st.pose); if (c) c.frame = st.f; } continue; }
     if (st.face) { const a = actorOf(st.face); if (a) a.face = st.d; continue; }
     if (st.show) { const c = castOf(sc, st.show); if (c) c.hidden = false; continue; }
-    if (st.anger) { sc.anger = st.anger; continue; }
+    if (st.anger && !st.say) { sc.anger = st.anger; continue; }
     if (st.hop) { (st.hop === 'all' ? sc.cast : [castOf(sc, st.hop)]).forEach(c => { if (c) c.hop = 14; }); continue; }
     if (st.cam) {
       sc.hold = true;                                      // (a shot the script asks for stays until the next line but one)
@@ -14682,7 +14680,7 @@ function updateScene() {
   sc.t++;
   // camera eases toward its target
   const c = sc.cam, ce = sc.i < 6 ? 0.05 : 0.09; if (st.move === 'you' && !sc.hold) { c.tx = player.x + 30 * (player.face || 1); c.tk = 1.35; c.ty = player.y - 34; }
-  c.x += (c.tx - c.x) * ce; c.y += (c.ty - c.y) * ce; c.k += (c.tk - c.k) * ce;
+  c.x = glide(c.x, c.tx, ce, 0.16); c.y = glide(c.y, c.ty, ce, 0.16); c.k = glide(c.k, c.tk, ce, 0.004);
   if (sc.movers) sc.movers = stepMovers(sc.movers, sc);
   for (const id in sc.emo) if (--sc.emo[id].t <= 0) delete sc.emo[id];
   sc.cast.forEach(k => { if (k.hop > 0) k.hop--; if (k.hurt > 0) k.hurt--; });
@@ -14707,13 +14705,13 @@ function updateScene() {
     const full = sc.t / 2 >= st.s.length;
     if (sc.t % 4 === 0 && !full && st.s[sc.t / 2] !== ' ' && st.say !== 'sound' && st.s !== '...')
       A.tone(st.say === 'you' || st.say === 'think' ? 220 : st.say === 'wife' ? 520 : 360 + (st.say.length * 40) % 200, st.say === 'yoga' ? 300 : 0, 0.03, 'square', 0.04);
-    if (press && sc.t > 8) { if (!full) sc.t = st.s.length * 2; else done = true; }
-    if (sc.t > 80 + st.s.length * 3) done = true;
+    if (press && sc.t > 8) { if (!full) sc.t = st.s.length * 2; else if (sc.t > st.s.length * 2 + 10) done = true; }
+    if ((st.say === 'sound' || /^\(?\.+\)?$/.test(st.s)) && sc.t > 110 + st.s.length * 5) done = true;      // a noise or a silence passes by itself; words wait for you
   }
   else if (st.wait) done = sc.t >= st.wait || (press && sc.t > 10);
   else if (st.move) { const a = actorOf(st.move); stepMovers([st], sc); done = !a.walking && sc.t > 1; }
   else if (st.throw) done = sc.flying.length === 0;
-  else if (st.slam) { sc.slam.t++; done = sc.slam.t > 95 || (press && sc.slam.t > 40); }
+  else if (st.slam) { sc.slam.t++; done = sc.slam.t > 160 || (press && sc.slam.t > 40); }
   else if (st.ding) { if (sc.t % Math.max(3, 12 - (sc.t >> 3)) === 0) { SFX.ding(); shake = Math.max(shake, 2); st.n = (st.n || 0) + 1; } done = (st.n || 0) >= st.ding; }
   else done = true;
   if (done) { if (!st.slam) sc.slam = null; nextBeat(); }
@@ -14729,7 +14727,7 @@ function drawSceneWorld() {
     else if (c.walking && FS[spr] && FS[spr].f.walk0) fr = gaitFrame(c, spr, ['walk0', 'walk1', 'walk2', 'walk3']);
     else if (c.walking) fr = 'walk' + ((t >> 2) % 4);
     else { const base = c.frame || 'idle'; fr = /\d$/.test(base) ? base : base + ((t >> 5) % 2); }
-    const now = sc.steps[sc.i], talk = now && now.say === c.id && sc.t / 2 < now.s.length && (sc.t >> 2) % 2 ? 1 : 0;      // a nod with every word
+    const now = sc.steps[sc.i], talk = now && now.say === c.id && sc.t > 2 && sc.t < 11 ? 1 : 0;      // one nod as they start
     const y = c.y - (c.hop > 0 ? Math.sin((14 - c.hop) / 14 * Math.PI) * 8 : 0) - talk;
     const gx = c.x + (c.walking ? (c.gaitOff || 0) : 0);
     if (!drawCharFrame(spr, fr, gx, y, c.face, null, 0, null) && !drawCharFrame(spr, 'idle0', c.x, y, c.face, null, 0, null) && SPR[spr]) drawRaw(SPR[spr], c.x, y, c.face, 1, 1, null);
@@ -14902,18 +14900,18 @@ function dlgFrame(k) {                                  // the black bars: thin 
 const DLG_H = 66;
 /* o: who ('you' = left side), name, col, spr + fr (the face), s, n (letters shown), think, big, sound, more (waiting for you) */
 function drawDlg(o) {
-  if (DLG.last !== o.s + o.name) { DLG.last = o.s + o.name; DLG.t = 0; }
-  DLG.t++; const pop = 1 - Math.pow(1 - Math.min(1, DLG.t / 9), 3), me = o.who === 'you', y = LH - DLG_H, col = o.col || '#fff';
+  if (DLG.last !== o.s + o.name) { DLG.last = o.s + o.name; DLG.t = DLG.w = 0; }
+  DLG.n = o.n - o.s.length; DLG.t++; const pop = 1 - Math.pow(1 - Math.min(1, DLG.t / 9), 3), me = o.who === 'you', y = LH - DLG_H, col = o.col || '#fff';
   const pic = o.spr ? portraitOf(o.spr, o.fr) : null, P = 68, px = me ? 10 : LW - 10 - P, py = LH - P - 8;
   const g = ctx.createLinearGradient(0, y, 0, LH); g.addColorStop(0, 'rgba(22,15,42,.95)'); g.addColorStop(1, 'rgba(7,5,16,.98)');
   ctx.fillStyle = g; ctx.fillRect(0, y, LW, DLG_H);
   ctx.fillStyle = 'rgba(255,255,255,.022)'; for (let yy = y + 2; yy < LH; yy += 2) ctx.fillRect(0, yy, LW, 1);
   ctx.fillStyle = col; ctx.globalAlpha = 0.22; ctx.fillRect(0, y - 2, LW, 5); ctx.globalAlpha = 1; ctx.fillRect(0, y, LW, 1);
   if (pic) {
-    const slide = Math.round((1 - pop) * (me ? -26 : 26)), X = px + slide, talking = o.n < o.s.length, bob = talking && (DLG.t >> 2) % 2 ? 1 : 0;
+    const slide = Math.round((1 - pop) * (me ? -26 : 26)), X = px + slide, bob = 0;
     ctx.fillStyle = '#000'; ctx.fillRect(X - 2, py - 2, P + 4, P + 4); ctx.fillStyle = shadeHex(col, 0.28); ctx.fillRect(X, py, P, P);
     ctx.fillStyle = shadeHex(col, 0.42); for (let i = 0; i < 4; i++) ctx.fillRect(X, py + P - 8 - i * 13, P, 6 - i);                      // light from below, in bands
-    const k = Math.floor(P / pic.width), sz = k * pic.width, sh = o.big && talking ? rnd(-1, 1) : 0;
+    const k = Math.floor(P / pic.width), sz = k * pic.width, sh = 0;
     ctx.save(); ctx.beginPath(); ctx.rect(X, py, P, P); ctx.clip(); ctx.imageSmoothingEnabled = false;
     ctx.translate(X + P / 2 + sh, py + P - sz + (P - sz) * 0 - bob + 1); if (!me) ctx.scale(-1, 1);
     ctx.drawImage(pic, -sz / 2, 0, sz, sz); ctx.restore();
@@ -14932,8 +14930,14 @@ function drawDlg(o) {
   const lh = Math.round(size * 1.3), y0 = y + 12 + Math.round((DLG_H - 14 - lines.length * lh) / 2) + size - 1; let left = o.n;
   ctx.textAlign = ta; ctx.fillStyle = o.sound ? '#bdb6d2' : o.think ? '#d9d0f5' : '#fff';
   lines.forEach((l, i) => { if (left <= 0) return; ctx.fillText(l.slice(0, left), X, y0 + i * lh); left -= l.length + 1; });
-  if (o.more && o.n >= o.s.length) { const ax = me || o.sound ? LW - 22 : px - 16, b = (stateT >> 4) % 2; ctx.fillStyle = col; ctx.fillRect(ax, LH - 14 + b, 7, 2); ctx.fillRect(ax + 1, LH - 12 + b, 5, 2); ctx.fillRect(ax + 3, LH - 10 + b, 1, 1); }
+  if (o.more && o.n >= o.s.length) { const ax = me || o.sound ? LW - 22 : px - 16, b = (stateT >> 4) % 2; ctx.fillStyle = col; ctx.fillRect(ax, LH - 14 + b, 7, 2); ctx.fillRect(ax + 1, LH - 12 + b, 5, 2); ctx.fillRect(ax + 3, LH - 10 + b, 1, 1);
+    if (++DLG.w > 80) { ctx.globalAlpha = Math.min(0.85, (DLG.w - 80) / 30); ctx.font = 'bold 7px monospace'; ctx.textAlign = 'right'; ctx.fillText(isTouch() && !GP.active ? 'TAP' : btn(' '), ax - 5, LH - 8); ctx.globalAlpha = 1; } }
   ctx.textAlign = 'left';
+}
+const glide = (a, b, k, least) => { const d = b - a, s = Math.max(Math.abs(d) * k, least); return Math.abs(d) <= s ? b : a + Math.sign(d) * s; };
+function storyGlide(w, tgt, k) {                         // the story camera, by the story's clock (not by the screen's: a 120 Hz phone went twice as fast)
+  const now = w.t + (w.v || 0), n = w.camT === undefined ? 1 : clamp(now - w.camT, 0, 8); w.camT = now;
+  for (let q = 0; q < n; q++) for (let i = 0; i < 3; i++) w.cam[i] = glide(w.cam[i], tgt[i], k, i ? 0.1 : 0.004);
 }
 function camOver(k, cx, cy, vy) { ctx.translate(LW / 2, vy); ctx.scale(k, k); ctx.translate(-cx, -cy); }
 const footShade = (x, y, w) => { ctx.fillStyle = 'rgba(8,4,20,.34)'; ctx.beginPath(); ctx.ellipse(x + 1, y + 1, w || 9, 2.6, 0, 0, 7); ctx.fill(); };
@@ -15172,28 +15176,41 @@ const toStreet = (x, y, cx, cy, k) => { const half = LW / 2 / k; return [(x - cl
 /* ...AND THEN HE WOKE UP: a white-out, the same bedroom, 05:59 -> 06:00. It was all a dream. ...the golden whistle in his bag glints. */
 let wake = null;
 const WAKE_END = 860;
-function startWake() { wake = { t: 0, said: {} }; state = 'wake'; stateT = 0; M.stop(); M.muffle(false); }
+function startWake() { talkReset(); wake = { t: 0, said: {} }; state = 'wake'; stateT = 0; M.stop(); M.muffle(false); }
 function updateWake() {
-  const w = wake; w.t++;
+  const w = wake, skip = (sceneSkipReq || tapped('k')) && w.t > 20, press = startPressed(); sceneSkipReq = false; clearEdges(); eat(['space', 'enter', 'j', 'k']);
+  const talk = skip ? null : talkTick(WAKE_SAY, w.t, press); w.held = talk === 'hold'; if (w.held) { w.v = (w.v || 0) + 1; return; }
+  if (talk === 'jump') w.t = TALK.l[1] - 1; else if (!skip && !talk && press && w.t > 30) w.t = Math.min(WAKE_END, w.t + 90, nextLine(WAKE_SAY, w.t) - 1);      // a tap: on a bit, never past a line
+  w.t++;
   if (w.t === 60) M.play('dream');
   if (w.t >= 180 && w.t < 256 && w.t % 20 === 0) { A.tone(1900, 1900, 0.08, 'square', 0.12); A.tone(1900, 1900, 0.08, 'square', 0.12, 0.1); }   // BEEP BEEP
   if (w.t === 258) { A.tone(300, 900, 0.15, 'triangle', 0.15); shake = 6; }
   if (w.t === 700 || w.t === 745) A.tone(2400, 3200, 0.2, 'sine', 0.1);            // ...ting
-  const skip = (sceneSkipReq || tapped('k')) && w.t > 20; sceneSkipReq = false;
-  if (!skip && w.t > 30 && startPressed()) { const l = WAKE_SAY.find(q => w.t >= q[0] && w.t < q[1]); w.t = Math.min(WAKE_END, l ? l[1] : w.t + 90); }    // a tap: on a bit
-  clearEdges(); eat(['space', 'enter', 'j', 'k']);
   if (w.t > WAKE_END || skip) { wake = null; credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }
 }
+/* READING: a line stays up until YOU go on (a tap, Enter, Space). It types out; a tap while it types only finishes it; the next
+   one goes on. The story's clock stands still meanwhile (at the line's last tick, or its own: entry 5), but the room doesn't:
+   `v` = the ticks spent waiting, added to the clock of everything that just lives (curtains, cars, snoring). */
+const TALK = { l: null, n: 0, full: 0, done: false };
+function talkReset() { TALK.l = null; TALK.n = TALK.full = 0; TALK.done = false; }
+function talkTick(list, t, press) {                      // -> 'hold' (stand still), 'jump' (on to the end of the line), 'on' (a line is up, time runs), null (nobody's talking)
+  const l = list.find(q => t >= q[0] && t < q[1]) || null; if (l !== TALK.l) { talkReset(); TALK.l = l; } if (!l) return null;
+  TALK.n++; const full = TALK.n * SAYCPS >= l[3].length; if (full) TALK.full++;
+  if (press && TALK.n > 6) { if (!full) TALK.n = Math.ceil(l[3].length / SAYCPS); else if (TALK.done) return 'jump'; else if (TALK.full > 10) { TALK.done = true; if (!l[5]) return 'jump'; } }
+  if (cardsOff && TALK.full > 20) TALK.done = true;      // (the test bots don't read)
+  return !TALK.done && t >= (l[5] || l[1] - 1) ? 'hold' : 'on';
+}
+const nextLine = (list, t) => { const l = list.find(q => q[0] > t); return l ? l[0] : Infinity; };
 const HER = '#ff80ab', HIM = '#ffb74d';
-const WAKE_SAY = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [470, 560, 'wife', "it's six. your class isn't for hours."],
+const WAKE_SAY = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [474, 560, 'wife', "it's six. your class isn't for hours."],
   [565, 650, 'think', "(...hours. it hasn't even started.)"], [690, 760, 'think', '(...just a dream.)'], [765, 830, 'think', '(...right?)']];
 function storySay(list, t, sheet, hisFr) {               // the line being said at tick t, from a list of [from, to, who, words, face]
   const l = list.find(q => t >= q[0] && t < q[1]); if (!l) return false;
   const her = l[2] === 'wife', s = l[2] === 'think' ? l[3].replace(/^\(|\)$/g, '') : l[3];
-  drawDlg({ who: her ? 'wife' : 'you', name: her ? 'THE WIFE' : 'YOU', col: her ? HER : l[2] === 'think' ? '#c9b8ff' : HIM, spr: her ? 'wife' : sheet, fr: l[4] || (her ? 'idle0' : hisFr || 'frontIdle'), s, n: Math.floor((t - l[0]) * SAYCPS * 1.6), think: l[2] === 'think', more: false });
+  drawDlg({ who: her ? 'wife' : 'you', name: her ? 'THE WIFE' : 'YOU', col: her ? HER : l[2] === 'think' ? '#c9b8ff' : HIM, spr: her ? 'wife' : sheet, fr: l[4] || (her ? 'idle0' : hisFr || 'frontIdle'), s, n: TALK.l && TALK.l[3] === l[3] ? Math.floor(TALK.n * SAYCPS) : 0, think: l[2] === 'think', more: !TALK.done });
   return true;
 }
-function storyHint() { ctx.font = '6px monospace'; ctx.fillStyle = 'rgba(200,190,235,.55)'; ctx.textAlign = 'left'; ctx.fillText(isTouch() ? 'TAP: ON A BIT' : btn(' ') + ': ON A BIT', 8, 11); }
+function storyHint() { ctx.font = '6px monospace'; ctx.fillStyle = 'rgba(200,190,235,.55)'; ctx.textAlign = 'left'; ctx.fillText(isTouch() ? 'TAP: NEXT' : btn(' ') + ': NEXT', 8, 11); }
 function bedClock(toScr, ck, time, alarm, t, ff) {        // the red numbers, crisp at screen size
   const [sx, sy] = toScr(134, 209); ctx.font = 'bold ' + Math.max(5, Math.round(ck * 2.2)) + 'px monospace'; ctx.textAlign = 'center';
   softGlow(sx - ck * 9, sy - ck * 6, ck * 18, ck * 12, '#ff3b3b', 0.5); ctx.fillStyle = alarm && (t >> 3) % 2 ? '#7a1010' : '#ff5252'; ctx.fillText(time, sx, sy + ck * 0.9);
@@ -15201,12 +15218,12 @@ function bedClock(toScr, ck, time, alarm, t, ff) {        // the red numbers, cr
   if (alarm && (t >> 3) % 2) bigText('BEEP BEEP', sx + 10, sy - ck * 6, 14, '#ff5252'); ctx.textAlign = 'left';
 }
 function drawWake() {
-  const w = wake, t = w.t, up = t >= 258, alarm = t >= 180 && t < 258, sheet = playerSheet(), bagT = t > 660;
+  const w = wake, t = w.t, v = t + (w.v || 0), up = t >= 258, alarm = t >= 180 && t < 258, sheet = playerSheet(), bagT = t > 660;
   const tgt = t < 170 ? [1.7, 246, 184] : !bagT ? [3.1, 180, 200] : [3.4, 326, 214]; if (!w.cam) w.cam = tgt.slice();
-  for (let i = 0; i < 3; i++) w.cam[i] += (tgt[i] - w.cam[i]) * (bagT ? 0.035 : 0.045);
+  storyGlide(w, tgt, bagT ? 0.035 : 0.045);
   const [ck, cx, cy] = w.cam, toScr = (x, y) => [(x - cx) * ck + LW / 2, (y - cy) * ck + VIEW_Y], dawn = clamp((t - 230) / 420, 0, 0.8);
   ctx.save(); camOver(ck, cx, cy, VIEW_Y);
-  drawBedroom({ t, lamp: false, dawn, alarm, bed: { him: up && t < 660 ? 'sit' : 'lie', sheet, look: up && t < 340 ? ((t >> 5) % 2 ? 1 : -1) : up && t < 660 ? 1 : 0 },
+  drawBedroom({ t: v, lamp: false, dawn, alarm, bed: { him: up && t < 660 ? 'sit' : 'lie', sheet, look: up && t < 340 ? ((t >> 5) % 2 ? 1 : -1) : up && t < 660 ? 1 : 0 },
     live() { gymBag(326, t, (t > 690 && t < 722) || (t > 740 && t < 775)); if (t < 170) zzz(t); } });
   ctx.restore(); bedClock(toScr, ck, t < 180 ? '05:59' : '06:00', alarm, t);
   if (up && t < 278) { const [sx, sy] = toScr(EVE_BX + 26, 168); bigText('!!', sx, sy, 22, '#ffd23f'); }
@@ -15233,13 +15250,13 @@ let eve = null;
 let eveDone = false;                                    // once per run
 const EVE_IN = 100, EVE_OFF = 540, EVE_ALARM = 760, EVE_UP = 826, EVE_MIRROR = 1080, EVE_POST = 1100, EVE_WALK = 1290, EVE_WALK_LEN = 310, EVE_END = EVE_WALK + EVE_WALK_LEN;
 const EVE_BX = 150, EVE_BT = 214, EVE_BAG = 326, EVE_DOOR = 356, EVE_MIR = 290, EVE_WARD = 331;
-function startEve(after) { eve = { t: 0, after, mirror: false, swap: 0 }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
+function startEve(after) { talkReset(); eve = { t: 0, v: 0, still: 0, after, mirror: false, swap: 0 }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
 const EVE_SAY = [[120, 196, 'think', '(tomorrow. my very first class.)'], [200, 272, 'you', "what if they don't like me?", 'frontIdle'], [276, 348, 'wife', "they're going to LOVE you."],
   [352, 432, 'think', '(...the lucky whistle. just in case.)'], [436, 512, 'wife', "now come to bed. it's late, coach."], [560, 610, 'you', 'night, love.'], [612, 652, 'wife', 'night.'],
   [836, 890, 'you', "IT'S TODAY!", 'jabS'], [900, 966, 'wife', "mmh... knock 'em dead, love."], [984, 1046, 'think', '(what to wear... what to wear...)'],
-  [EVE_POST + 4, EVE_POST + 58, 'think', '(...looking good, coach.)'], [EVE_POST + 112, EVE_POST + 176, 'think', '(smile. be positive.)']];
+  [EVE_POST + 4, EVE_POST + 58, 'think', '(...looking good, coach.)'], [EVE_POST + 100, EVE_POST + 176, 'think', '(smile. be positive.)', null, EVE_POST + 111]];
 const EVE_BEATS = [EVE_IN, 200, 276, 352, 436, 512, EVE_OFF, 612, 660, EVE_ALARM, EVE_UP, 900, 984, 1046, EVE_MIRROR, EVE_POST + 60, EVE_POST + 112, EVE_WALK, EVE_WALK + 110, EVE_WALK + 215, EVE_END - 30, EVE_END];
-const WALK_SAY = [[24, 106, 'think', '(new day. new me.)'], [112, 212, 'think', "(be nice. be positive. they'll LOVE me.)"], [226, 276, 'think', '(...here we go.)', 'hurt']];
+const WALK_SAY = [[24, 106, 'think', '(new day. new me.)'], [112, 212, 'think', "(be nice. be positive. they'll LOVE me.)"], [226, 276, 'think', '(...here we go.)', 'hurt', 260]], EVE_ALL = EVE_SAY.concat(WALK_SAY.map(l => [l[0] + EVE_WALK, l[1] + EVE_WALK, l[2], l[3], l[4], l[5] ? l[5] + EVE_WALK : 0]));
 function eveJump(nb) {                                     // fast-forward to the next beat, with the music it would have reached
   const mus = t => t < 40 ? null : t < EVE_OFF ? 'dream' : t < EVE_UP + 6 ? null : t < EVE_WALK + 10 ? 'title' : 'gym';
   const a = mus(eve.t), b = mus(nb);
@@ -15256,7 +15273,7 @@ function eveMirror() {                                  // the class select, in 
   clearEdges(); eat(['space', 'enter', 'j', 'k']); menuQ.length = 0;
 }
 function eveChose() {                                   // picked: back to the scene, dressed
-  CLS = CLASS_KEYS[selIdx]; eve.mirror = false; eve.t = EVE_POST; eve.cam = null; state = 'eve'; stateT = 0; A.rank();
+  CLS = CLASS_KEYS[selIdx]; eve.mirror = false; talkReset(); eve.t = EVE_POST; eve.cam = null; eve.camT = undefined; state = 'eve'; stateT = 0; A.rank();
 }
 function eveClock(t) {                                  // what the bedside clock says
   if (t < 650) return '22:' + String(41 + Math.min(18, Math.floor(t / 40))).padStart(2, '0');
@@ -15265,7 +15282,18 @@ function eveClock(t) {                                  // what the bedside cloc
   return t < 960 ? '07:00' : t < EVE_POST ? '07:0' + Math.min(9, 1 + ((t - 960) / 30 | 0)) : '07:12';
 }
 function updateEve() {
-  const e = eve; e.t++;
+  const e = eve, skip = (sceneSkipReq || tapped('k')) && e.t > 20, press = startPressed(); sceneSkipReq = false; clearEdges(); eat(['space', 'enter', 'j', 'k']); e.held = false;
+  if (!skip) {
+    if (e.t === 26 && e.still < 130) { e.still = press ? 999 : e.still + 1; e.v++; return; }                       // the first picture: time to take it in
+    const talk = talkTick(EVE_ALL, e.t, press); if (talk === 'hold') { e.held = true; e.v++; return; }
+    if (talk === 'jump') e.t = TALK.l[1] - 1;
+    else if (!talk && press && e.t > 30) {                                                                            // nobody's talking: on to the next beat, or the next line
+      const nb = Math.min(EVE_BEATS.find(b => b > e.t + 4) || Infinity, nextLine(EVE_ALL, e.t));
+      if (e.t < EVE_MIRROR && nb > EVE_MIRROR) { eveMirror(); return; }                                              // never past the mirror, however fast you tap
+      if (nb >= EVE_END) { endEve(); return; } eveJump(nb);
+    }
+  }
+  e.t++;
   const t = e.t, click = () => A.tone(1300, 700, 0.03, 'square', 0.08), step = () => A.tone(160, 110, 0.08, 'triangle', 0.1);
   if (t === 40) M.play('dream');
   if (t === 412) { A.tone(2400, 3200, 0.2, 'sine', 0.1); }                          // the whistle: ting
@@ -15278,25 +15306,21 @@ function updateEve() {
   if (t === EVE_MIRROR) { eveMirror(); return; }
   if (t === EVE_POST + 106) A.tone(500, 260, 0.05, 'square', 0.08);                 // the bag, off the floor
   if (t === EVE_POST + 124 || t === EVE_POST + 178) step();                         // the door
+  if (t <= EVE_WALK) e.v0 = e.v;                                                    // (the street's own clock starts at the door)
   if (t === EVE_WALK + 10) M.play('gym');
   if (t === EVE_WALK + 272) step();                                                 // the gym door
-  const skip = (sceneSkipReq || tapped('k')) && t > 20; sceneSkipReq = false;
-  const next = !skip && t > 30 && startPressed();
-  clearEdges(); eat(['space', 'enter', 'j', 'k']);
   if (skip && t < EVE_MIRROR) { eveMirror(); return; }                              // skip the night: straight to the mirror
   if (t > EVE_END || (skip && t > EVE_POST)) { endEve(); return; }
-  if (next) { const nb = EVE_BEATS.find(b => b > t + 4); if (t < EVE_MIRROR && nb > EVE_MIRROR) { eveMirror(); return; }      // never past the mirror, however fast you tap
-    if (nb === undefined || nb >= EVE_END) endEve(); else eveJump(nb); }
 }
 function drawEve() {
-  const w = eve, t = w.t;
+  const w = eve, t = w.t, v = t + w.v;
   if (t >= EVE_WALK) { drawEveWalk(t - EVE_WALK); return; }
   if (t < EVE_IN) { drawEveOutside(t); return; }
   const BX = EVE_BX, BT = EVE_BT, BAGX = EVE_BAG, MIRX = EVE_MIR, sheet = eveSheet(t), mirror = w.mirror;
   if (w.swap > 0) w.swap--;
   // where he is and what he's doing, beat by beat
   const lamp = t < EVE_OFF, inBed = t >= EVE_OFF + 8 && t < 896, sat = t >= EVE_UP && t < 896, bagGone = t >= EVE_POST + 106, wx = MIRX - 13;
-  let hx = BAGX - 10, hf = 1, hfr = 'idle' + ((t / 26 | 0) % 2), walking = false, hop = 0, gone = false;
+  let hx = BAGX - 10, hf = 1, hfr = 'idle' + ((v / 26 | 0) % 2), walking = false, hop = 0, gone = false;
   const go = (a, b, x0, x1) => { hx = x0 + (x1 - x0) * clamp((t - a) / (b - a), 0, 1); hf = x1 < x0 ? -1 : 1; walking = true; };
   if (t < 436) { if (IN(128, 200, t)) hfr = 'frontIdle'; if (t >= 200 && t < 352) hf = -1; if (IN(366, 420, t)) hfr = 'grab'; }          // at the bag, packing; turns to her; the whistle goes in
   else if (t < 520) go(436, 520, BAGX - 10, BX + 66);                                                                                       // over to the bed
@@ -15312,19 +15336,20 @@ function drawEve() {
     else if (u < 112) { hx = BAGX - 6; hfr = 'grab'; }
     else { go(EVE_POST + 112, EVE_POST + 172, BAGX - 6, 372); if (u > 178) gone = true; }                                                     // out
   }
+  if (w.held && (walking || hfr === 'grab')) { walking = false; hfr = 'idle' + ((v / 26 | 0) % 2); }                                      // he stops while you read
   if (walking) hfr = 'walk' + ((t / 4 | 0) % 6);
   // the camera: always closer to whoever matters
   const tgt = t < 128 ? [1.62, 246, 180] : t < 200 ? [2.5, 306, 194] : t < 276 ? [2.5, 306, 194] : t < 352 ? [3.0, 184, 200] : t < 432 ? [3.2, 326, 204] : t < 520 ? [2.1, 226, 192] : t < 656 ? [2.8, 180, 200]
     : t < EVE_ALARM ? [1.75, 206, 180] : t < 900 ? [3.2, 172, 200] : t < 975 ? [2.1, 240, 188] : t < 1046 ? [3.0, 326, 194] : t < EVE_POST + 58 ? [3.1, 296, 192] : [2.5, 338, 194];
   if (!w.cam) w.cam = t < 140 ? [2.6, 240, 172] : tgt.slice();
-  for (let i = 0; i < 3; i++) w.cam[i] += (tgt[i] - w.cam[i]) * 0.055;
+  storyGlide(w, tgt, 0.055);
   const ck = w.cam[0], cx = clamp(w.cam[1], BEDR.x + LW / 2 / ck, BEDR.x + BEDR.w - LW / 2 / ck), cy = w.cam[2], toScr = (x, y) => [(x - cx) * ck + LW / 2, (y - cy) * ck + VIEW_Y], dawn = clamp((t - 664) / 170, 0, 1), alarm = t >= EVE_ALARM && t < EVE_UP;
   const atMirror = mirror || (t >= 1066 && t < EVE_POST + 64), doorOpen = t >= EVE_POST + 124 && t < EVE_POST + 178;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, LW, LH); ctx.save(); camOver(ck, cx, cy, VIEW_Y);
-  drawBedroom({ t, lamp, dawn, alarm, open: dawn, ward: t >= 984 && t < 1052, door: doorOpen, bed: { him: inBed ? (sat ? 'sit' : 'lie') : null, sheet, look: 0 },
+  drawBedroom({ t: v, lamp, dawn, alarm, open: dawn, ward: t >= 984 && t < 1052, door: doorOpen, bed: { him: inBed ? (sat ? 'sit' : 'lie') : null, sheet, look: 0 },
     mirror: atMirror ? () => { ctx.globalAlpha = 0.9; drawCharFrame(sheet, hfr === 'frontIdle' ? 'backIdle' : 'frontIdle', MIRX + 3, 213, -1, null, 0, null); ctx.globalAlpha = 1; } : null,
     live() {
-      if (!bagGone) gymBag(BAGX, t, t > 412 && t < 440);
+      if (!bagGone) gymBag(BAGX, v, t > 412 && t < 440);
       if (IN(372, 412, t)) { const k = (t - 372) / 40; ctx.fillStyle = '#ffd23f'; ctx.fillRect(BAGX + 4 + k * 8, 200 + k * k * 17, 3, 2); ctx.fillStyle = '#fff'; ctx.fillRect(BAGX + 4 + k * 8, 200 + k * k * 17, 1, 1); }
       if (!inBed && !gone) {
         const out = t >= EVE_POST + 112 ? clamp((t - EVE_POST - 112) / 50, 0, 1) : 0, lift = Math.round(out * 15);      // leaving: he steps back to the wall, so he goes out through the door, not past it
@@ -15333,7 +15358,7 @@ function drawEve() {
         if (bagGone) { const bx = hx - 8 * hf - 5; ctx.fillStyle = '#1f2a36'; ctx.fillRect(bx, y - 25, 11, 7); ctx.fillStyle = '#4a5e70'; ctx.fillRect(bx, y - 25, 11, 1); ctx.fillStyle = '#ff6b35'; ctx.fillRect(bx + 2, y - 25, 2, 7); ctx.fillRect(bx + 7, y - 25, 2, 7); }
         ctx.restore();
       }
-      if (inBed && !sat && t > EVE_OFF + 60 && t < EVE_ALARM) zzz(t);
+      if (inBed && !sat && t > EVE_OFF + 112 && t < EVE_ALARM) zzz(v);
     } });
   ctx.restore();
   if (IN(EVE_OFF, EVE_OFF + 16, t)) { ctx.fillStyle = 'rgba(0,0,0,' + (0.95 * (1 - Math.abs(t - EVE_OFF - 6) / 10)).toFixed(3) + ')'; ctx.fillRect(0, 0, LW, LH); }          // the click to black
@@ -15352,7 +15377,7 @@ function drawEve() {
 function drawEveOutside(t) {
   const q = easeIO(clamp((t - 26) / 74, 0, 1)), wx = 236 + HOUSE_WIN[0] + 10, wy = HOUSE_WIN[1] + 13, k = 1.5 * Math.pow(9, q), cx = 306 + (wx - 306) * Math.min(1, q * 1.7), cy = 158 + (wy - 158) * Math.min(1, q * 1.7);
   drawStreetShot('eve', cx, cy, k, t, { near: q < 0.05, live() {
-    const [x, y] = [236 + HOUSE_WIN[0], HOUSE_WIN[1] + 4]; ctx.fillStyle = 'rgba(90,50,30,.75)'; const s = x + 6 + Math.sin(t / 22) * 3; ctx.fillRect(s, y + 7, 4, 4); ctx.fillRect(s - 1, y + 11, 6, 7);          // his shadow, pacing
+    const [x, y] = [236 + HOUSE_WIN[0], HOUSE_WIN[1] + 4]; ctx.fillStyle = 'rgba(90,50,30,.75)'; const s = x + 6 + Math.sin((t + eve.v) / 22) * 3; ctx.fillRect(s, y + 7, 4, 4); ctx.fillRect(s - 1, y + 11, 6, 7);          // his shadow, pacing
   } });
   dlgFrame(1);
   if (t > 8 && t < 84) { const a = clamp((t - 8) / 14, 0, 1) * clamp((84 - t) / 16, 0, 1); ctx.globalAlpha = a * 0.8; { const g = ctx.createLinearGradient(0, 160, 0, 256); g.addColorStop(0, 'rgba(8,5,24,0)'); g.addColorStop(0.5, 'rgba(8,5,24,.85)'); g.addColorStop(1, '#080518'); ctx.fillStyle = g; ctx.fillRect(0, 160, LW, 94); } ctx.globalAlpha = a; ctx.textAlign = 'left'; bigText('THE NIGHT BEFORE', 26, 224, 26, '#ffd9a0', { grad: '#fff6e0' }); ctx.font = '9px monospace'; ctx.fillStyle = '#c9d2ff'; ctx.fillText('22:41. somebody can\'t sleep.', 28, 240); ctx.globalAlpha = 1; }
@@ -15367,14 +15392,14 @@ function placeCard(small, big, sub, u, col) {            // DAY ONE / THE GYM / 
 }
 /* the walk to work: out of their front door, down the street in the morning, into the gym */
 function drawEveWalk(u) {
-  const sheet = C().sheet, enter = u > 262, gymOn = u > 120 && (u > 160 || (u >> 2) % 2) ? 1 : 0;
+  const v = u + eve.v - (eve.v0 || 0), sheet = C().sheet, enter = u > 262, gymOn = u > 120 && (u > 160 || (u >> 2) % 2) ? 1 : 0;
   let px = Math.min(91 + u * 1.42, 462), fr = 'walk' + ((u / 4 | 0) % 6), y = u < 12 ? 206 + u : 218;
-  if (px >= 462) fr = enter ? 'backIdle' : 'frontIdle'; if (enter) y = 218 - (u - 262) * 0.6;
+  if (eve.held) fr = 'frontIdle'; if (px >= 462) fr = enter ? 'backIdle' : 'frontIdle'; if (enter) y = 218 - (u - 262) * 0.6;
   const k = 1.5 + easeIO(clamp((u - 200) / 90, 0, 1)) * 0.3, cx = px + 34 - clamp((u - 190) / 60, 0, 1) * 34;
-  drawStreetShot('dawn', cx, 175 - easeIO(clamp((u - 200) / 90, 0, 1)) * 6, k, u, { gym: gymOn, sunUp: u / EVE_WALK_LEN, live() {
-    const sx = 210 + u * 1.12; if (sx < 462) { footShade(sx, 212, 8); drawCharFrame('shades', 'walk' + ((u / 6 | 0) % 4), sx, 212, 1, null, 0, null); }       // someone else heading in for the early class
+  drawStreetShot('dawn', cx, 175 - easeIO(clamp((u - 200) / 90, 0, 1)) * 6, k, v, { gym: gymOn, sunUp: u / EVE_WALK_LEN, live() {
+    const sx = 210 + v * 1.12; if (sx < 462) { footShade(sx, 212, 8); drawCharFrame('shades', 'walk' + ((v / 6 | 0) % 4), sx, 212, 1, null, 0, null); }       // someone else heading in for the early class
     
-    ctx.save(); if (enter) ctx.globalAlpha = clamp(1 - (u - 280) / 16, 0, 1); footShade(px, y); drawCharFrame(sheet, fr, px, y, 1, null, 0, null); if (fr !== 'frontIdle') strollBag(px, y, 1); ctx.restore(); stageCar(560 - u * 2.1, 240, '#43a047', -1); if (u > 60) stageCar((u - 60) * 2.8, 247, '#e0a94a', 1);
+    ctx.save(); if (enter) ctx.globalAlpha = clamp(1 - (u - 280) / 16, 0, 1); footShade(px, y); drawCharFrame(sheet, fr, px, y, 1, null, 0, null); if (fr !== 'frontIdle') strollBag(px, y, 1); ctx.restore(); stageCar(560 - v * 2.1, 240, '#43a047', -1); if (v > 60) stageCar((v - 60) * 2.8, 247, '#e0a94a', 1);
   } });
   dlgFrame(1); if (u > 14 && u < 190) placeCard('DAY ONE', 'THE GYM', '07:58. your first class. no pressure.', Math.min(u - 14, (190 - u)), '#ff6b35');
   storySay(WALK_SAY, u, sheet);
@@ -15564,6 +15589,15 @@ function drawLootCard() {
    gym -> burger place at dusk (stomach growls, the neon buzzes on); burger place -> the walk home
    at night (the night bus does NOT stop, a cat bolts); the walk home -> home (pink light, OMMMM). */
 const STAGE_LEN = 300;
+const STAGE_SAY = { 2: [[98, 150, 'you', '*GRRRRUMBLE*'], [196, 280, 'you', '...burger. just one.']], 3: [[108, 150, 'you', 'HEY! WAIT!'], [158, 214, 'you', '...seriously?', null, 203]], 4: [[170, 292, 'think', '(...why is the door open?)']] };
+const STG = { v: 0, held: false };                       // the walk's waiting time (see READING)
+function stepStage() {                                   // true = the walk is over
+  const skip = (sceneSkipReq || tapped('k')) && stateT > 20, press = startPressed(), list = STAGE_SAY[clamp(stageOf(round), 2, 4)]; sceneSkipReq = false; clearEdges(); eat(['space', 'enter', 'j', 'k']);
+  if (stateT <= 1) { STG.v = 0; talkReset(); } STG.held = false; if (skip || stateT > STAGE_LEN) return true;
+  const talk = talkTick(list, stateT, press); if (talk === 'hold') { STG.held = true; STG.v++; stateT--; return false; }
+  if (talk === 'jump') stateT = TALK.l[1] - 1; else if (!talk && press && stateT > 40) { const n = nextLine(list, stateT); if (n > STAGE_LEN) return true; stateT = n - 1; }
+  return false;
+}
 function stageBubble(txt, x, y, k) { const n = Math.min(txt.length, Math.floor(k * 1.3)); ctx.font = '7px monospace';
   const w = ctx.measureText(txt).width + 10, bx = clamp(x - w / 2, 4, LW - w - 4);
   ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillRect(bx, y - 10, w, 13); ctx.fillStyle = '#1b1630'; ctx.textAlign = 'left'; ctx.fillText(txt.slice(0, n), bx + 5, y);
@@ -15601,34 +15635,33 @@ function drawRoute(from, to, k, y, a = 1) {               // from, to = 0..3; k 
   const pic = portraitOf(playerSheet(), 'idle0'), hop = k < 1 && to !== from ? Math.abs(Math.sin(stateT / 5)) * 3 : 0; if (pic && k > 0.1 && k < 0.96) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(mx - 14, y - 27 - hop, 28, 28); ctx.fillStyle = '#1a1330'; ctx.fillRect(mx - 13, y - 26 - hop, 26, 26); ctx.imageSmoothingEnabled = false; ctx.drawImage(pic, mx - 13, y - 26 - hop, 26, 26); }
   ctx.textAlign = 'left'; ctx.restore();
 }
-function bubbleAt(txt, x, y, n) {                         // something short said out in the street, over his head
+function bubbleAt(txt, x, y, n, more) {                         // something short said out in the street, over his head
   ctx.font = 'bold 10px monospace'; const w = Math.ceil(ctx.measureText(txt).width) + 16, bx = clamp(x - w / 2, 6, LW - w - 6);
   ctx.fillStyle = '#150f26'; ctx.fillRect(bx - 1, y - 14, w + 2, 20); ctx.fillStyle = '#fff'; ctx.fillRect(bx, y - 13, w, 18); ctx.fillRect(clamp(x, bx + 6, bx + w - 10), y + 5, 4, 4); ctx.fillStyle = '#1b1630'; ctx.textAlign = 'left'; ctx.fillText(txt.slice(0, Math.floor(n)), bx + 8, y);
+  if (more && n >= txt.length && (++DLG.w >> 4) % 2) { ctx.fillStyle = '#ff6b35'; ctx.fillRect(bx + w - 8, y, 5, 2); ctx.fillRect(bx + w - 7, y + 2, 3, 1); ctx.fillRect(bx + w - 6, y + 3, 1, 1); }      // your turn
 }
 function drawStageCard() {
-  const t = stateT, st = clamp(stageOf(round), 2, 4), next = STAGES[st], sheet = playerSheet(), kind = { 2: 'dusk', 3: 'night', 4: 'pink' }[st], pv = Math.min(1, t / STAGE_LEN);
-  let px, fr = 'walk' + ((t / 4 | 0) % 6), k = 1.5, o = {}, said = null, extra = null, ahead = 34;
+  const t = stateT, v = t + STG.v, st = clamp(stageOf(round), 2, 4), next = STAGES[st], sheet = playerSheet(), kind = { 2: 'dusk', 3: 'night', 4: 'pink' }[st], pv = Math.min(1, t / STAGE_LEN);
+  let px, fr = 'walk' + ((t / 4 | 0) % 6), k = 1.5, o = {}, extra = null, ahead = 34;
   if (st === 2) {                                            // GYM -> BURGERS, at dusk: the stomach decides
     px = 74 + Math.min(t, 96) * 1.7 + Math.max(0, t - 150) * 1.75; if (IN(96, 150, t)) fr = t < 124 ? 'hurt' : 'frontIdle'; px = Math.min(px, 500); if (px >= 500) fr = 'idle0';
     o.gym = t < 40 || (t < 60 && (t >> 2) % 2) ? 1 : 0; o.burger = t > 176 && (t > 196 || (t >> 2) % 2) ? 1 : 0;
-    said = IN(98, 150, t) ? ['*GRRRRUMBLE*', 98] : IN(196, 280, t) ? ['...burger. just one.', 196] : null;
-    extra = () => { stageCar(-60 + t * 3, 240, '#e53935', 1); stageCar(620 - t * 2.4, 247, '#43a047', -1); };
+    extra = () => { stageCar(-60 + v * 3, 240, '#e53935', 1); stageCar(620 - v * 2.4, 247, '#43a047', -1); };
   } else if (st === 3) {                                     // BURGERS -> THE WAY HOME, at night: the bus does not stop
     px = 104 + Math.min(t, 104) * 1.55 + clamp(t - 104, 0, 44) * 3 + Math.max(0, t - 204) * 1.7; if (IN(104, 148, t)) fr = 'run' + ((t / 3 | 0) % 4); if (IN(148, 204, t)) fr = t < 170 ? 'idle0' : 'frontIdle';
-    said = IN(108, 150, t) ? ['HEY! WAIT!', 108] : IN(158, 214, t) ? ['...seriously?', 158] : null;
-    extra = () => { const bx = -60 + (t - 60) * 5.6; if (t > 60 && bx < 720) stageCar(bx, 243, '#fb8c00', 1, true); const c = t < 212 ? 346 : 346 + (t - 212) * 4.5, cy = t < 212 ? 176 : 195 + Math.abs(Math.sin(t / 2)) * -3; ctx.fillStyle = '#17131f'; ctx.fillRect(c, cy, 9, 4); ctx.fillRect(c + 7, cy - 3, 4, 4); ctx.fillRect(c - 3, cy - 3, 2, 4); ctx.fillStyle = '#ffeb3b'; ctx.fillRect(c + 9, cy - 2, 1, 1); };
+    extra = () => { const bx = -60 + (v - 60) * 5.6; if (v > 60 && bx < 720) stageCar(bx, 243, '#fb8c00', 1, true); const c = t < 212 ? 346 : 346 + (t - 212) * 4.5, cy = t < 212 ? 176 : 195 + Math.abs(Math.sin(t / 2)) * -3; ctx.fillStyle = '#17131f'; ctx.fillRect(c, cy, 9, 4); ctx.fillRect(c + 7, cy - 3, 4, 4); ctx.fillRect(c - 3, cy - 3, 2, 4); ctx.fillStyle = '#ffeb3b'; ctx.fillRect(c + 9, cy - 2, 1, 1); };
   } else {                                                   // THE WAY HOME -> HOME: why is the door open?
-    px = Math.min(110 + t * 1.6, 352); if (px >= 352) fr = t < 200 ? 'idle' + ((t / 18 | 0) % 2) : 'hurt'; const z = easeIO(clamp((t - 130) / 90, 0, 1)); k = 1.5 + z * 0.35; ahead = 34 - z * 14;
-    said = IN(170, 292, t) ? ['(...why is the door open?)', 170] : null;
-    extra = () => { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 + 0.2 * Math.sin(t / 9); ctx.drawImage(glowOf([255, 95, 176]), 320, 130, 120, 110); ctx.restore(); ctx.textAlign = 'center'; for (let i = 0; i < 3; i++) { const q = ((t + i * 50) % 150) / 150; ctx.globalAlpha = 1 - q; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#ff9fce'; ctx.fillText(i === 1 ? 'OMMMM' : '~', 380 + Math.sin(q * 6 + i) * 10, 154 - q * 44); } ctx.globalAlpha = 1; ctx.textAlign = 'left'; };
+    px = Math.min(110 + t * 1.6, 352); if (px >= 352) fr = t < 200 ? 'idle' + ((v / 18 | 0) % 2) : 'hurt'; const z = easeIO(clamp((t - 130) / 90, 0, 1)); k = 1.5 + z * 0.35; ahead = 34 - z * 14;
+    extra = () => { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 + 0.2 * Math.sin(v / 9); ctx.drawImage(glowOf([255, 95, 176]), 320, 130, 120, 110); ctx.restore(); ctx.textAlign = 'center'; for (let i = 0; i < 3; i++) { const q = ((v + i * 50) % 150) / 150; ctx.globalAlpha = 1 - q; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#ff9fce'; ctx.fillText(i === 1 ? 'OMMMM' : '~', 380 + Math.sin(q * 6 + i) * 10, 154 - q * 44); } ctx.globalAlpha = 1; ctx.textAlign = 'left'; };
   }
-  const cx = px + ahead, cy = 176;
-  drawStreetShot(kind, cx, cy, k, t, Object.assign(o, { live() { if (extra && st !== 2) extra(); footShade(px, 218); drawCharFrame(sheet, fr, px, 218, 1, null, 0, null); if (st === 3) { ctx.fillStyle = '#c98a4a'; ctx.fillRect(px + 6, 199, 7, 8); ctx.fillStyle = '#e0a868'; ctx.fillRect(px + 6, 199, 7, 2); } if (extra && st === 2) extra(); } }));
+  if (STG.held && /^(walk|run)/.test(fr)) fr = 'idle' + ((v / 26 | 0) % 2);
+  const cx = px + ahead, cy = 176, said = STAGE_SAY[st].find(l => t >= l[0] && t < l[1]);
+  drawStreetShot(kind, cx, cy, k, v, Object.assign(o, { live() { if (extra && st !== 2) extra(); footShade(px, 218); drawCharFrame(sheet, fr, px, 218, 1, null, 0, null); if (st === 3) { ctx.fillStyle = '#c98a4a'; ctx.fillRect(px + 6, 199, 7, 8); ctx.fillStyle = '#e0a868'; ctx.fillRect(px + 6, 199, 7, 2); } if (extra && st === 2) extra(); } }));
   placeCard('STAGE ' + (st - 1) + ' CLEAR', next.name, next.sub + '. badly.', Math.max(0, Math.min(t - 20, STAGE_LEN - t)));
-  if (said) { const [sx, sy] = toStreet(px, 166, cx, cy, k); bubbleAt(said[0], sx, sy, (t - said[1]) * 0.8); }
+  if (said) { const [sx, sy] = toStreet(px, 166, cx, cy, k); bubbleAt(said[3], sx, sy, TALK.l === said ? TALK.n * SAYCPS : 0, !TALK.done); }
   const g = ctx.createLinearGradient(0, LH - 62, 0, LH); g.addColorStop(0, 'rgba(16,10,32,.93)'); g.addColorStop(1, 'rgba(6,4,14,.98)'); ctx.fillStyle = g; ctx.fillRect(0, LH - 60, LW, 60); ctx.fillStyle = ROUTE[st - 1][1]; ctx.fillRect(0, LH - 60, LW, 1); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, LW, 16);
   drawRoute(st - 2, st - 1, easeIO(clamp((t - 24) / (STAGE_LEN - 70), 0, 1)), LH - 33);
-  if (t > 40) { ctx.font = '6px monospace'; ctx.fillStyle = 'rgba(200,190,235,.6)'; ctx.textAlign = 'right'; ctx.fillText(isTouch() ? 'TAP TO SKIP' : 'ENTER TO SKIP', LW - 8, 11); }
+  if (t > 30) { storyHint(); drawSkipBtn(); }
   ctx.textAlign = 'left'; if (t < 26) { drawStatic(0.4 * (1 - t / 26)); drawTracking(1 - t / 26); }
 }
 
@@ -16926,7 +16959,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612231909', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612232011', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -17195,6 +17228,8 @@ function fit() {
   layoutTouch();
 }
 let RES = 1;
+const COOL = { off: false, n: false, drawn: 0 };
+const stillScreen = () => paused || !!menu || mapOpen || ['levelup', 'bag', 'skills', 'loot', 'intro'].includes(state) || (state === 'eve' && !!eve && !!eve.held) || (state === 'wake' && !!wake && !!wake.held) || (state === 'stage' && STG.held);
 
 function boot() {
   cv.width = LW; cv.height = LH;
@@ -17233,11 +17268,16 @@ function boot() {
   fontsIn.then(() => { if (l) l.style.display = 'none'; last = performance.now(); requestAnimationFrame(loop); });
   function loop(now) {
     acc += Math.min(now - last, 100); last = now;
+    /* HEAT: phones refresh 90-120 times a second and the game thinks 60: drawing in between only makes the phone hot. On touch a
+       picture is drawn when the game has moved on, and every second time while nothing moves but a cursor (`stillScreen`). */
+    const cool = isTouch() && !COOL.off; if (cool && acc < 1000 / 60 - 1.2) { requestAnimationFrame(loop); return; }
     atmosAuto(now);
     STEP = modOn('turbo') && state === 'play' ? 1000 / 72 : 1000 / 60;   // TURBO: 72 ticks a second instead of 60
     if (Math.abs(acc - STEP) < 1.2) acc = STEP;       // a frame that's a hair early or late is still one tick
     const t0 = PERF.on ? performance.now() : 0;
     while (acc >= STEP) { snapPrev(); pollPad(); if (!frozen) update(); acc -= STEP; if (PERF.on) PERF.ticks++; if (SMOOTH.rec) SMOOTH.rec.push([+player.x.toFixed(2), player.st, enemies.filter(e => !e.dead).map(e => Math.round(e.x - player.x) + "/" + Math.round(e.y - player.y)).join(","), +player.vx.toFixed(2)]); }
+    if (cool && stillScreen() && (COOL.n = !COOL.n)) { syncControls(); requestAnimationFrame(loop); return; }
+    COOL.drawn++;
     ctx.setTransform(RES, 0, 0, RES, 0, 0);
     ctx.clearRect(0, 0, LW, LH);
     ctx.imageSmoothingEnabled = false;
@@ -17468,6 +17508,11 @@ function boot() {
     face: (who, fr) => { const c = portraitOf(who, fr); return c && c.toDataURL(); },
     story: (id, t) => { scene = null; if (id === 'eve') { startEve(() => {}); eve.t = t - 1; } else if (id === 'wake') { startWake(); wake.t = t - 1; } },
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
+    talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
+    cool: v => { if (v !== undefined) COOL.off = !v; return COOL.drawn; },
+    redraw: () => { render(); return DLG.n; },
+    stageNo: i => stageOf(i), sceneRound: k => ROUNDS.findIndex(r => r.scene === k),
+    stageWalk: r => { scene = null; round = r; state = 'stage'; stateT = 0; }, storyLines: () => ({ eve: EVE_ALL.map(l => l[3]), wake: WAKE_SAY.map(l => l[3]), stage: STAGE_SAY, scenes: Object.fromEntries(Object.keys(SCENES).map(k => [k, SCENES[k].steps ? SCENES[k].steps.filter(q => q.say).map(q => q.s) : null])) }),
     lessonReset: () => { SET.lessonDone = false; },
     lessonNext: () => { if (lesson && lesson.i >= 0) lesson.force = true; },
     fcam: () => ({ z: +FCAM.z.toFixed(3), x: Math.round(FCAM.x), y: Math.round(FCAM.y), on: FCAM.on, hold: FCAM.hold }),
