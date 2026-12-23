@@ -226,7 +226,7 @@ const A = {
     const f = c.createBiquadFilter(); f.type = o.type || 'lowpass'; f.Q.value = (o.q || 1) * this.j(0.15);
     f.frequency.setValueAtTime(Math.min(15000, o.f * kf), t); if (o.f1) f.frequency.exponentialRampToValueAtTime(Math.min(15000, o.f1 * kf * this.j(0.12)), t + d);
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(V, t + Math.min(d * 0.6, o.atk || 0.002)); g.gain.linearRampToValueAtTime(0, t + d);
-    src.connect(f); f.connect(g); g.connect(o.out || this.sfx);
+    src.connect(f); f.connect(g); g.connect(o.out || this.dst());
     if (o.room) { const r = c.createGain(); r.gain.value = o.room; g.connect(r); r.connect(this.room); }
     src.start(t, Math.random() * 1.5, d + 0.02);
   },
@@ -237,7 +237,7 @@ const A = {
     const v = c.createOscillator(), g = c.createGain(); v.type = o.type || 'sine';
     v.frequency.setValueAtTime(f0, t); if (f1 && o.f1 !== o.f0) v.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + D * 0.8);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.v * e.v * this.j(0.08), t + (o.atk || 0.003)); g.gain.exponentialRampToValueAtTime(0.0008, t + D);
-    v.connect(g); g.connect(o.grit ? this.drive : (o.out || this.sfx));
+    v.connect(g); g.connect(o.grit ? this.drive : (o.out || this.dst()));
     if (o.room) { const r = c.createGain(); r.gain.value = o.room; g.connect(r); r.connect(this.room); }
     v.start(t); v.stop(t + D + 0.03);
   },
@@ -413,7 +413,7 @@ const A = {
   sever()  { this.play('sever', 3, { p: 2.5, f: 0.25, d: 0.22, v: 0.12 }, k => {
              this.nz({ d: [0.24, 0.12, 0.3][k], v: 0.85, f: [1300, 2400, 850][k], q: 2 }); this.osc({ f0: [220, 300, 165][k], f1: 55, d: 0.2, v: 0.26, type: 'sawtooth' });
              this.nz({ d: 0.12, v: 0.5, f: 4200, at: [0.05, 0.02, 0.09][k], q: 4 }); if (k === 2) this.grains(5, 0.12, 0.35, 1800, 4800, 0.02); }); },
-  rank()   { this.tone(760, 1140, 0.1, 'square', 0.18); this.tone(1140, 1520, 0.13, 'square', 0.14, 0.08); },
+  rank()   { this.tune(760, 1140, 0.1, 0.18); this.tune(1140, 1520, 0.13, 0.14, 0.08); },
   launch() { this.play('launch', 3, { p: 2, f: 0.25, d: 0.2, v: 0.12 }, k => { this.noise([0.14, 0.09, 0.2][k], 0.5, [2200, 3400, 1300][k]); this.tone([260, 310, 215][k], [760, 900, 640][k], [0.17, 0.13, 0.21][k], 'square', 0.2); if (k === 2) this.osc({ f0: 150, f1: 60, d: 0.12, v: 0.4 }); }); },
   whiff()  { this.whoosh(1); },
   block()  { this.play('block', 4, { p: 2.5, f: 0.25, d: 0.25, v: 0.14 }, k => {                 // forearms: a clack, a pad, a double, a dull one
@@ -429,8 +429,8 @@ const A = {
   tele()   { this.tone(980, 1320, 0.035, 'square', 0.045); this.tone(1960, 1960, 0.02, 'sine', 0.02); },   // the menu blip: short, bright, not harsh
   teleRed(){ this.tone(420, 300, 0.1, 'sawtooth', 0.14); },
   whistle(){ const q = Math.random(); this.tone(2000, 2550, 0.08 + q * 0.05, 'square', 0.18); this.tone(2550, 1900, 0.13 + (1 - q) * 0.07, 'square', 0.16, 0.09); },
-  pickup() { this.tone(620, 930, 0.09, 'square', 0.16); this.tone(930, 1250, 0.09, 'square', 0.13, 0.07); },
-  round()  { this.tone(440, 660, 0.14, 'square', 0.17); this.tone(660, 880, 0.18, 'square', 0.15, 0.12); },
+  pickup() { this.tune(620, 930, 0.09, 0.16); this.tune(930, 1250, 0.09, 0.13, 0.07); },
+  round()  { this.tune(440, 660, 0.14, 0.17); this.tune(660, 880, 0.18, 0.15, 0.12); },
   down()   { this.play('down', 3, { p: 2.5, f: 0.25, d: 0.22, v: 0.14 }, k => { this.osc({ f0: [120, 145, 98][k], f1: [48, 58, 38][k], d: [0.26, 0.18, 0.34][k], v: 0.32, type: 'triangle' }); this.nz({ d: [0.2, 0.12, 0.28][k], v: 0.42, f: [600, 950, 420][k] }); if (k === 1) this.nz({ d: 0.1, v: 0.25, f: 500, at: 0.09 }); }); }
 };
 
@@ -2434,7 +2434,8 @@ function splashHurt(o, dmg, txt, col) {
     if (e.hp <= 0) killEnemy(e);
   });
 }
-function breakProp(o, dir) {
+function breakProp(o, dir) { const was = A.at; A.at = o.x; jolt(o.x, 0.16); try { breakProp1(o, dir); } finally { A.at = was; } }
+function breakProp1(o, dir) {
   A.inBreak = true;
   const cx = o.x, cy = o.y - o.h * 0.5;
   if (!o.flat && wrecks.length < 40) wrecks.push({ o: Object.assign({}, o, { gone: false, held: false, vz: 0, z: 0 }), tilt: rnd(-0.12, 0.12) * (dir || 1), seed: (Math.random() * 1e6) | 0 });
@@ -2704,7 +2705,7 @@ function boom(x, y, pw, o) {
 function boomFX(x, y, pw) {
   const R = 26 + pw * 18;
   shake = Math.max(shake, 7 + pw * 3); hitStop = Math.max(hitStop, 3 + pw * 2); flashScreen = Math.max(flashScreen, 2 + pw * 2);
-  A.boom(pw);
+  A.from(x, () => A.boom(pw)); jolt(x, 0.4 + pw * 0.2);
   haptic([[30, 20, 70], Math.min(1, 0.35 + pw * 0.22)]);
   if (pw >= 1.5) quake(x, pw);
   ofx.push({ k: 'flash', x, y: y - 10, r: R * 1.4, life: 10, max: 10 });
@@ -2921,7 +2922,7 @@ function scenePanes() {
   return panes;
 }
 function quake(x, amt) {
-  if (state !== 'play') return;
+  if (state !== 'play') return; jolt(x, 0.22 + amt * 0.16);
   decorHit(x, amt); wreckAdd(amt);
   const ps = scenePanes().filter(p => p.dmg < 3 && Math.abs(p.x + p.w / 2 - x) < 150);
   if (!ps.length) return;
@@ -5458,20 +5459,24 @@ function drawArt() {                                         // the HUD layer
   }
 }
 
-/* ---------- THE SOUNDTRACK: real tracks per floor (Pixabay, chosen by NutG's team) ----------
+/* ---------- THE SOUNDTRACK: real tracks per floor (Pixabay, chosen by NutG's team; floor 4 and the shop are our own) ----------
    The synth tunes still play on the title, the night before and anything outside the crawl. In the crawl each
    floor has its track, each floor boss its own, and the opening scene with the class has one. Files stream from
    music/ next to the page (in the Android app: from the live site, cached by the WebView); <audio> elements with
    their own volume (no Web Audio routing, so nothing can be silenced by CORS). If a file can't load, the synth
    carries on. Fades over ~1 s when the track changes. */
+/* bpm / off = where the beat is (first beat in seconds, as heard: tools/beatgrid.py), key = the root (0 = C), maj = major.
+   f4 and shop are written for this game (tools/compose.py). b3 and final have no steady measured grid: no bpm, so
+   nothing is synced to them. */
 const MUSIC = {
-  class: { f: 'class', n: 'Happy Childrens Tunes', by: 'Gameotoon (slimeyfox)' },
-  f1: { f: 'f1', n: 'Electronic Arcade Game', by: 'atlasaudio' },  b1: { f: 'b1', n: 'Arcade Drift', by: 'kissan4' },
-  f2: { f: 'f2', n: 'Synthwave Arcade Rush', by: 'kissan4' },     b2: { f: 'b2', n: 'Arcade Darkterror', by: 'slimeyfox' },
-  f3: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets' }, b3: { f: 'b3', n: 'Gaming Stream Arcade Session', by: 'Alex Morgan' },
-  f4: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets' }, final: { f: 'final', n: 'Chiptune Hard Boss Mode', by: 'nickpanek' }
+  class: { f: 'class', n: 'Happy Childrens Tunes', by: 'Gameotoon (slimeyfox)', bpm: 122, off: 0, key: 7, maj: 1 },
+  f1: { f: 'f1', n: 'Electronic Arcade Game', by: 'atlasaudio', bpm: 138, off: 0.373, key: 6 },  b1: { f: 'b1', n: 'Arcade Drift', by: 'kissan4', bpm: 170, off: 0.33, key: 4 },
+  f2: { f: 'f2', n: 'Synthwave Arcade Rush', by: 'kissan4', bpm: 88, off: 0.314, key: 2, maj: 1 },     b2: { f: 'b2', n: 'Arcade Darkterror', by: 'slimeyfox', bpm: 168.2, off: 0.111, key: 10 },
+  f3: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets', bpm: 155, off: 0.201, key: 0 }, b3: { f: 'b3', n: 'Gaming Stream Arcade Session', by: 'Alex Morgan', key: 4 },
+  f4: { f: 'f4', n: 'Wrong House', by: 'written for Last Class', bpm: 128, off: 0, key: 9 }, final: { f: 'final', n: 'Chiptune Hard Boss Mode', by: 'nickpanek', key: 8 },
+  shop: { f: 'shop', n: 'Members Only', by: 'written for Last Class', bpm: 96, off: 0, key: 5, maj: 1 }
 };
-const FM = { rate: 1, duck: 0, cur: null, els: {}, bad: {}, muffled: false, t: 0 };
+const FM = { rate: 1, duck: 0, mix: 1, cur: null, els: {}, bad: {}, muffled: false, t: 0 };
 const musicBase = () => location.host === 'appassets.androidplatform.net' ? LIVE_URL + 'music/' : 'music/';
 function fmEl(id) {
   const f = MUSIC[id].f;
@@ -5486,6 +5491,7 @@ function wantMusic() {
   if (state === 'scene' && dungeon.story && fl === 1 && R && R.type === 'start') return 'class';
   if (R && R.type === 'boss' && !R.cleared && enemies.some(e => !e.dead && e.t.boss)) return fl === 4 ? 'final' : 'b' + fl;
   if (R && R.type === 'boss' && R.cleared && FM.cur && FM.cur[0] === 'b') return FM.cur;        // the boss's tune rides out the victory
+  if (R && ['shop', 'treasure', 'rest', 'arcade'].includes(R.type) && !enemies.some(e => !e.dead && !e.crowd)) return 'shop';      // a breather: the lounge
   return 'f' + fl;
 }
 function stepMusic() {
@@ -5493,12 +5499,13 @@ function stepMusic() {
   if (FM.duck < 0.01) FM.duck = 0;
   if (FM.cur && FM.els[MUSIC[FM.cur].f]) { const E = FM.els[MUSIC[FM.cur].f]; try { E.a.volume = Math.max(0, Math.min(1, E.v * dk)); } catch (e) {} }
   if (++FM.t % 6) return;                                       // ten times a second is plenty
+  stepSound(); { const calm = dungeon && state === 'play' && !lesson && !enemies.some(e => !e.dead && !e.crowd) ? 0.74 : 1; FM.mix += (calm - FM.mix) * (calm > FM.mix ? 0.3 : 0.05); }      // quieter between fights, up again the moment one starts
   let want = SET.music > 0 && M.on && A.on ? wantMusic() : null;
   if (want && FM.bad[MUSIC[want].f]) want = null;
   const wantF = want && MUSIC[want].f;
   { const b = wantF && enemies.find(e => e.t && e.t.boss && !e.dead), r = b ? 1 + 0.035 * ((b.phase || 1) - 1) + (b.last ? 0.04 : 0) : 1; FM.rate += (r - FM.rate) * 0.08; if (Math.abs(r - FM.rate) < 0.003) FM.rate = r; }
   if (want !== FM.cur) FM.cur = want;
-  const vol = (SET.music / 10) * 0.45 * (FM.muffled ? 0.35 : 1) * (document.hidden ? 0 : 1);
+  const vol = (SET.music / 10) * 0.45 * FM.mix * (FM.muffled ? 0.35 : 1) * (document.hidden ? 0 : 1);
   for (const k in FM.els) {
     const E = FM.els[k], target = k === wantF ? vol : 0;
     E.v += (target - E.v) * 0.25; if (Math.abs(target - E.v) < 0.01) E.v = target;
@@ -5512,6 +5519,141 @@ function stepMusic() {
   }
 }
 const fileMusicOn = () => !!(FM.cur && !FM.bad[MUSIC[FM.cur].f] && FM.els[MUSIC[FM.cur].f] && !FM.els[MUSIC[FM.cur].f].a.paused);
+
+/* ============================== THE ROOM YOU HEAR ==============================
+   What the picture shows, the ears get too. (1) STEREO: a sound is where the thing is (A.at = the x of whoever is acting
+   while their code runs; nz/osc go through one of seven shared panners; music cues stay in the middle). (2) ACOUSTICS:
+   ROOMSOUND.verb = how each place rings - the pool and the car park echo, the freezer is a tin box, the street is dry -
+   one convolver behind the whole effects bus, its tail swapped as you walk in. (3) AMBIENCE: beds (loops of shaped noise and
+   hum, made here) plus things that happen now and then (ev), under everything, following the SOUND FX setting.
+   (4) FOOTSTEPS on what the floor is made of. (5) IN KEY: jingles, combo notes and stings are played in the key of the
+   track that's on (MUSIC[id].key), the combo notes on its sixteenths. */
+const VERBS = {                                          // [seconds, decay, brightness 0..1, how much]
+  dry: [0.25, 5, 0.3, 0.05], room: [0.5, 3.6, 0.35, 0.14], hall: [0.8, 3, 0.3, 0.17], tile: [1.0, 2.8, 0.75, 0.24], pool: [1.7, 2.1, 0.6, 0.36], garage: [1.9, 2.2, 0.4, 0.4], tin: [0.55, 2.4, 0.95, 0.26], alley: [0.7, 3.2, 0.5, 0.18], open: [0.6, 5, 0.25, 0.05] };
+const ROOMSOUND = {
+  gym:     { g: 1.2, verb: 'hall', step: 'wood', beds: [{ f: 180, q: 0.5, v: 0.05 }, { hum: 100, v: 0.006 }, { f: 2400, q: 0.6, v: 0.006, lfo: [0.7, 0.5] }], ev: [['clank', 5, 12], ['tread', 9, 20]] },
+  spin:    { g: 1.6, verb: 'room', step: 'wood', beds: [{ f: 120, q: 0.7, v: 0.05 }, { f: 1100, q: 3, v: 0.02, lfo: [2.6, 0.5] }], ev: [] },
+  locker:  { verb: 'tile', step: 'tile', beds: [{ f: 3800, q: 0.4, v: 0.022 }, { hum: 100, v: 0.008 }], ev: [['drip', 1, 3.4], ['locker', 9, 22]] },
+  pool:    { verb: 'pool', step: 'wet', beds: [{ f: 420, q: 0.7, v: 0.05, lfo: [0.21, 0.7] }, { f: 1300, q: 0.8, v: 0.018, lfo: [0.33, 0.8] }], ev: [['drip', 1.4, 4], ['lap', 2, 5]] },
+  diner:   { verb: 'room', step: 'tile', beds: [{ f: 3200, q: 0.5, v: 0.014, lfo: [5.3, 0.25] }, { hum: 120, v: 0.007 }, { f: 260, q: 0.6, v: 0.03 }], ev: [['ding', 10, 24], ['car', 7, 16]] },
+  kitchen: { g: 0.8, verb: 'tile', step: 'tile', beds: [{ f: 4600, q: 0.4, v: 0.03, lfo: [7.1, 0.4] }, { f: 210, q: 0.5, v: 0.07 }], ev: [['sizzle', 2, 7], ['ding', 14, 30], ['clank', 8, 18]] },
+  freezer: { g: 0.6, verb: 'tin', step: 'metal', beds: [{ hum: 50, v: 0.03 }, { hum: 151, v: 0.006 }, { f: 320, q: 0.8, v: 0.08, lfo: [0.11, 0.35] }], ev: [['creak', 6, 15], ['tick', 2, 6]] },
+  play:    { g: 1.7, verb: 'room', step: 'soft', beds: [{ hum: 120, v: 0.005 }, { f: 300, q: 0.6, v: 0.025 }], ev: [['squeak', 7, 18], ['ding', 14, 30]] },
+  street:  { verb: 'open', step: 'wet', beds: [{ rain: 1, v: 0.07 }, { f: 160, q: 0.5, v: 0.05, lfo: [0.07, 0.5] }], ev: [['car', 5, 13], ['siren', 24, 60], ['dog', 14, 34]] },
+  alley:   { verb: 'alley', step: 'wet', beds: [{ rain: 1, v: 0.055 }, { f: 140, q: 0.5, v: 0.05 }], ev: [['drip', 0.8, 2.6], ['dog', 9, 24], ['cat', 16, 40], ['siren', 30, 70]] },
+  park:    { verb: 'open', step: 'grass', beds: [{ rain: 1, v: 0.045 }, { f: 700, q: 0.5, v: 0.03, lfo: [0.13, 0.8] }, { f: 5200, q: 14, v: 0.016, lfo: [11, 0.9] }], ev: [['owl', 10, 26], ['dog', 20, 45]] },
+  carpark: { verb: 'garage', step: 'stone', beds: [{ hum: 100, v: 0.014 }, { hum: 200, v: 0.005 }, { f: 130, q: 0.5, v: 0.06 }], ev: [['drip', 2, 6], ['tyre', 12, 28], ['car', 9, 20]] },
+  hall:    { g: 1.8, verb: 'room', step: 'wood', beds: [{ rain: 1, v: 0.02 }, { f: 150, q: 0.6, v: 0.03 }], ev: [['clock', 1, 1], ['creak2', 10, 26]] },
+  living:  { verb: 'dry', step: 'wood', beds: [{ rain: 1, v: 0.016 }, { f: 380, q: 0.5, v: 0.03, lfo: [0.9, 0.5] }], ev: [['crackle', 0.25, 1.1], ['clock', 1, 1], ['creak2', 14, 34]] },
+  homekit: { verb: 'room', step: 'tile', beds: [{ rain: 1, v: 0.018 }, { hum: 50, v: 0.012 }, { hum: 100, v: 0.006 }], ev: [['drip', 2, 5], ['clock', 1, 1]] },
+  landing: { g: 1.4, verb: 'dry', step: 'soft', beds: [{ rain: 1, v: 0.026 }, { f: 200, q: 0.8, v: 0.03, lfo: [0.09, 0.8] }], ev: [['creak2', 6, 16], ['clock', 1, 1]] }
+};
+const roomSound = () => ROOMSOUND[curRoom()] || ROOMSOUND.gym;
+const AMB = { bus: null, key: null, set: null, next: {}, irs: {}, verb: null };
+Object.assign(A, {
+  at: null, pans: null,
+  // where a sound goes: straight to the effects bus, or through the panner nearest to where it happened on the screen
+  dst() {
+    if (this.at === null || !this.ctx || !this.ctx.createStereoPanner) return this.sfx;
+    if (!this.pans) this.pans = [-0.66, -0.44, -0.22, 0, 0.22, 0.44, 0.66].map(p => { if (!p) return this.sfx; const n = this.ctx.createStereoPanner(); n.pan.value = p; n.connect(this.sfx); return n; });
+    return this.pans[clamp(Math.round(((this.at - CAM.x) * CAM.z / (LW / 2)) * 3) + 3, 0, 6)];
+  },
+  from(x, fn) { const was = this.at; this.at = x; try { return fn(); } finally { this.at = was; } },
+  // the nearest note of the track that's playing (minor / major pentatonic): how every jingle stays in tune with it
+  inKey(f) {
+    const T = FM.cur && fileMusicOn() && MUSIC[FM.cur]; if (!T || T.key == null) return f;
+    const n = 69 + 12 * Math.log2(f / 440), S = T.maj ? [0, 2, 4, 7, 9] : [0, 3, 5, 7, 10]; let best = n, d = 99;
+    for (let o = -1; o < 11; o++) for (const s of S) { const q = o * 12 + T.key + s; if (Math.abs(q - n) < d) { d = Math.abs(q - n); best = q; } } return 440 * Math.pow(2, (best - 69) / 12);
+  },
+  note(f, d, v, at, type) { const was = this.ev; this.ev = { p: 1, f: 1, d: 1, v: 1 }; const j = this.j; this.j = () => 1; try { this.osc({ f0: this.inKey(f), d, v, at: at || 0, type: type || 'triangle', room: 0.35 }); } finally { this.ev = was; this.j = j; } },
+  // a jingle's slide f0 -> f1, both ends in the track's key (no track: the plain cue)
+  tune(f0, f1, d, v, at) { const T = FM.cur && fileMusicOn() && MUSIC[FM.cur]; if (!T || T.key == null) return this.tone(f0, f1, d, 'square', v, at); const w = this.ev, j = this.j; this.ev = { p: 1, f: 1, d: 1, v: 1 }; this.j = () => 1; try { this.tone(this.inKey(f0), this.inKey(f1), d, 'square', v, at); } finally { this.ev = w; this.j = j; } },
+  // a combo climbs the track's scale, a quiet pluck on top of each hit, on the next sixteenth if that's close
+  comboNote(n) {
+    if (!this.on || !this.ctx || !(SET.music > 0) || n < 3 || state !== 'play') return; const T = FM.cur && fileMusicOn() && MUSIC[FM.cur]; if (!T || T.key == null) return;
+    const S = T.maj ? [0, 2, 4, 7, 9] : [0, 3, 5, 7, 10], i = Math.min(n - 3, 14), k = i < 14 ? i : 10 + (n % 5), m = 60 + T.key % 12 - (T.key % 12 > 6 ? 12 : 0) + S[k % 5] + 12 * Math.floor(k / 5), v = (0.05 + Math.min(0.05, n * 0.003)) * SET.music / 10;
+    let at = 0; if (BEAT.on && T.bpm) { stepBeat(); const w = (1 - mod(BEAT.n * 4, 1)) * 15 / T.bpm; if (w < 0.075) at = w; }
+    this.note(midi(m), 0.22, v * 1.5, at, 'triangle'); this.note(midi(m + 12), 0.12, v * 0.7, at, 'square');
+  },
+  sting(kind) {                                          // clear = up and home; boss = a big chord; both start on the beat
+    if (!this.on || !this.ctx) return; const T = FM.cur && fileMusicOn() && MUSIC[FM.cur], root = T && T.key != null ? 60 + T.key % 12 - (T.key % 12 > 6 ? 12 : 0) : 60, mj = !T || T.maj, q = T && T.bpm ? 15 / T.bpm : 0.1;
+    let at = 0; if (T && T.bpm && BEAT.on) { stepBeat(); at = (1 - mod(BEAT.n * 2, 1)) * 30 / T.bpm; }
+    const L = kind === 'boss' ? [0, 7, 12, mj ? 16 : 15, 19, 24] : [0, mj ? 4 : 3, 7, 12]; L.forEach((s, i) => { this.note(midi(root + 12 + s), kind === 'boss' ? 0.9 : i === L.length - 1 ? 0.6 : 0.22, 0.17, at + i * q, 'square'); this.note(midi(root + s), 0.4, 0.2, at + i * q); });
+  },
+  step(surf, k, run) {                                   // one foot down (k = how loud: yours 1, theirs less)
+    this.play('step', 4, { p: 3, f: 0.25, d: 0.25, v: 0.3 }, n => { const v = k * (run ? 1.35 : 1), h = n & 1 ? 1.12 : 0.92;
+      if (surf === 'wood') { this.nz({ d: 0.035, v: 0.3 * v, f: 620 * h, type: 'bandpass', q: 2.4 }); this.osc({ f0: 128 * h, f1: 70, d: 0.05, v: 0.16 * v }); if (n === 3) this.nz({ d: 0.05, v: 0.1 * v, f: 2600, type: 'bandpass', q: 9, at: 0.01 }); }
+      else if (surf === 'tile') { this.nz({ d: 0.018, v: 0.32 * v, f: 2300 * h, type: 'bandpass', q: 2 }); this.nz({ d: 0.03, v: 0.18 * v, f: 700 * h, type: 'bandpass', q: 2 }); }
+      else if (surf === 'wet') { this.nz({ d: 0.05, v: 0.2 * v, f: 1500 * h, f1: 3600, type: 'bandpass', q: 1.2 }); this.nz({ d: 0.03, v: 0.2 * v, f: 520 * h, type: 'bandpass', q: 1.6 }); }
+      else if (surf === 'metal') { this.nz({ d: 0.03, v: 0.24 * v, f: 1500 * h, type: 'bandpass', q: 6 }); this.osc({ f0: 380 * h, f1: 372 * h, d: 0.09, v: 0.035 * v, type: 'triangle' }); this.osc({ f0: 110, f1: 70, d: 0.05, v: 0.12 * v }); }
+      else if (surf === 'grass') { this.nz({ d: 0.07, v: 0.16 * v, f: 2900 * h, type: 'bandpass', q: 0.7, atk: 0.012 }); this.nz({ d: 0.04, v: 0.12 * v, f: 340 * h }); }
+      else if (surf === 'soft') this.nz({ d: 0.05, v: 0.3 * v, f: 300 * h });
+      else { this.nz({ d: 0.03, v: 0.3 * v, f: 1100 * h, type: 'bandpass', q: 1.4 }); this.nz({ d: 0.05, v: 0.1 * v, f: 3400, type: 'bandpass', q: 1, at: 0.01 }); } }); },
+  flutter(x) { this.from(x, () => { for (let i = 0; i < 6; i++) this.nz({ d: 0.03, v: 0.09, f: 1300 + i * 120, type: 'bandpass', q: 1.2, at: i * 0.05 }); }); },
+  thunder(near) { if (!AMB.bus) return; const v = 0.5; this.play('thunder', 3, { p: 3, f: 0.3, d: 0.3, v: 0.2 }, k => { if (k !== 1) this.nz({ d: 0.16, v: 0.24 * v, f: 1500, f1: 500, out: AMB.bus }); this.nz({ d: 2.4, v: 0.8 * v, f: 170, f1: 60, atk: 0.05, at: 0.05, out: AMB.bus }); this.nz({ d: 1.6, v: 0.5 * v, f: 240, f1: 80, atk: 0.3, at: 0.5 + k * 0.2, out: AMB.bus }); }); }
+});
+const AMBEV = {                                          // the now-and-then sounds; o = where they go (the ambience bus, somewhere left or right)
+  drip: o => { const f = 900 + Math.random() * 900; A.osc({ f0: f, f1: f * 1.7, d: 0.05, v: 0.06, out: o, room: 0.5 }); },
+  lap: o => A.nz({ d: 0.7, v: 0.05, f: 500, f1: 1100, type: 'bandpass', q: 1, atk: 0.25, out: o }),
+  clank: o => { const f = 420 + Math.random() * 260; [1, 2.76, 5.4].forEach((q, i) => A.osc({ f0: f * q, d: 0.5 - i * 0.12, v: 0.02 / (i + 1), out: o, room: 0.6 })); A.nz({ d: 0.05, v: 0.05, f: 300, out: o, at: 0.01 }); },
+  tread: o => { for (let i = 0; i < 9; i++) A.nz({ d: 0.05, v: 0.035, f: 240, at: i * 0.34, out: o }); },
+  locker: o => { A.nz({ d: 0.06, v: 0.07, f: 900, type: 'bandpass', q: 3, out: o, room: 0.5 }); A.osc({ f0: 210, f1: 196, d: 0.25, v: 0.03, type: 'triangle', out: o, room: 0.4 }); },
+  ding: o => { A.osc({ f0: 2093, d: 0.9, v: 0.022, out: o, room: 0.4 }); A.osc({ f0: 4186 * 1.01, d: 0.4, v: 0.008, out: o }); },
+  car: o => { A.nz({ d: 3, v: 0.07, f: 260, f1: 480, type: 'bandpass', q: 0.7, atk: 1.4, out: o }); A.nz({ d: 2.6, v: 0.025, f: 1500, type: 'bandpass', q: 0.6, atk: 1.3, at: 0.2, out: o }); },
+  siren: o => { for (let i = 0; i < 5; i++) { A.osc({ f0: 620, f1: 880, d: 0.7, v: 0.009, atk: 0.2, at: i * 1.3, out: o }); A.osc({ f0: 880, f1: 620, d: 0.7, v: 0.009, atk: 0.2, at: i * 1.3 + 0.62, out: o }); } },
+  dog: o => { const n = 2 + (Math.random() * 3 | 0), f = 300 + Math.random() * 160; for (let i = 0; i < n; i++) { A.osc({ f0: f * 1.3, f1: f * 0.7, d: 0.12, v: 0.03, type: 'sawtooth', at: i * 0.32, out: AMB.far }); A.nz({ d: 0.08, v: 0.04, f: f * 3, type: 'bandpass', q: 2, at: i * 0.32, out: AMB.far }); } },
+  cat: o => { A.osc({ f0: 520, f1: 760, d: 0.35, v: 0.014, type: 'sawtooth', atk: 0.08, out: AMB.far }); A.osc({ f0: 760, f1: 430, d: 0.5, v: 0.014, type: 'sawtooth', atk: 0.05, at: 0.3, out: AMB.far }); },
+  owl: o => { [[0, 0.22], [0.4, 0.14], [0.6, 0.45]].forEach(([at, d]) => A.osc({ f0: 392, f1: 370, d, v: 0.035, atk: 0.05, at, out: o, room: 0.5 })); },
+  sizzle: o => { A.nz({ d: 1.4, v: 0.05, f: 6200, type: 'bandpass', q: 0.6, atk: 0.06, out: o }); for (let i = 0; i < 9; i++) A.nz({ d: 0.006, v: 0.09, f: 5200, type: 'highpass', at: Math.random() * 1.2, out: o }); },
+  creak: o => { A.osc({ f0: 190 + Math.random() * 60, f1: 120, d: 0.8, v: 0.02, type: 'sawtooth', atk: 0.2, out: AMB.far, room: 0.6 }); },
+  creak2: o => { for (let i = 0; i < 7; i++) A.nz({ d: 0.02, v: 0.05, f: 900 + i * 60, type: 'bandpass', q: 9, at: i * (0.035 + Math.random() * 0.02), out: o }); },
+  tick: o => A.nz({ d: 0.01, v: 0.05, f: 2600, type: 'bandpass', q: 6, out: o, room: 0.5 }),
+  squeak: o => { A.osc({ f0: 900, f1: 1500, d: 0.09, v: 0.018, type: 'triangle', out: o }); A.osc({ f0: 1400, f1: 950, d: 0.1, v: 0.016, type: 'triangle', at: 0.13, out: o }); },
+  tyre: o => A.nz({ d: 0.8, v: 0.035, f: 1500, f1: 1150, type: 'bandpass', q: 14, atk: 0.15, out: o, room: 0.8 }),
+  clock: o => { AMB.tk = !AMB.tk; A.nz({ d: 0.012, v: 0.05, f: AMB.tk ? 2500 : 1900, type: 'bandpass', q: 7, out: AMB.bus }); },
+  crackle: o => { const n = 1 + (Math.random() * 4 | 0); for (let i = 0; i < n; i++) A.nz({ d: 0.004 + Math.random() * 0.012, v: 0.05 + Math.random() * 0.09, f: 1500 + Math.random() * 3500, type: 'highpass', at: Math.random() * 0.2, out: o }); }
+};
+function irOf(k) {                                       // a room's echo, made once: a few early slaps off the walls, then the tail
+  if (AMB.irs[k]) return AMB.irs[k]; const [s, dec, br] = VERBS[k], c = A.ctx, n = Math.floor(c.sampleRate * s), b = c.createBuffer(2, n, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let lp = 0, e = 0; for (let i = 0; i < n; i++) { const q = i / n; lp += ((Math.random() * 2 - 1) - lp) * (0.12 + br * 0.75 * (1 - q * 0.6)); d[i] = lp * Math.pow(1 - q, dec) * Math.min(1, i / (c.sampleRate * 0.006)); }
+    for (let r = 0; r < 5; r++) { const i = Math.floor(c.sampleRate * (0.007 + s * 0.02 * (r + 1) * (ch ? 1.13 : 1))); if (i < n) d[i] += (r % 2 ? -1 : 1) * 0.5 / (r + 1); } for (let i = 0; i < n; i++) e += d[i] * d[i]; e = 1 / Math.sqrt(e); for (let i = 0; i < n; i++) d[i] *= e; }
+  return (AMB.irs[k] = b);
+}
+function ambSetup() {
+  const c = A.ctx, G = v => { const g = c.createGain(); g.gain.value = v; return g; };
+  AMB.bus = G(0); AMB.bus.connect(A.master); AMB.far = c.createBiquadFilter(); AMB.far.type = 'lowpass'; AMB.far.frequency.value = 900; AMB.far.connect(AMB.bus);
+  AMB.pan = [-0.7, 0.7].map(p => { if (!c.createStereoPanner) return AMB.bus; const n = c.createStereoPanner(); n.pan.value = p; n.connect(AMB.bus); return n; });
+  AMB.send = G(0); AMB.verb = c.createConvolver(); AMB.verb.normalize = false; A.sfx.connect(AMB.send); AMB.send.connect(AMB.verb); AMB.verb.connect(A.comp);
+  const n = c.sampleRate * 5, b = AMB.rain = c.createBuffer(2, n, c.sampleRate);                                  // rain: a hiss made of drops, some of them close
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { lp += ((Math.random() * 2 - 1) - lp) * 0.5; d[i] = lp * 0.34; } for (let k = 0; k < 900; k++) { const i = Math.random() * (n - 900) | 0, a = 0.2 + Math.random() * Math.random() * 1.3, f = 0.12 + Math.random() * 0.35; for (let q = 0; q < 700; q++) d[i + q] += Math.sin(q * f) * a * Math.exp(-q / 90) * 0.6; }
+    for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[n - 2000 + i] * (1 - k); } }
+}
+function stepSound() {                                   // ten times a second, from stepMusic
+  if (!A.ctx || !A.sfx || A.ctx.state !== 'running') return; if (!AMB.bus) ambSetup();
+  const live = A.on && ['play', 'dgdoor', 'intro', 'clear', 'scene'].includes(state) && !document.hidden, now = A.ctx.currentTime, k = live ? curRoom() : null, R = k && roomSound();
+  AMB.bus.gain.setTargetAtTime(live ? SET.sfx / 10 * (paused || mapOpen ? 0.35 : 1) * 3.2 : 0, now, 0.25);
+  if (k !== AMB.key) {                                   // through a door: the old air fades out, the new one in
+    AMB.key = k; if (AMB.set) { const S = AMB.set; S.g.gain.setTargetAtTime(0, now, 0.18); S.src.forEach(s => { try { s.stop(now + 1.2); } catch (e) {} }); setTimeout(() => { try { S.g.disconnect(); } catch (e) {} }, 1600); AMB.set = null; }
+    if (R) {
+      const c = A.ctx, g = c.createGain(), src = []; g.gain.setValueAtTime(0, now); g.gain.setTargetAtTime(R.g || 1, now + 0.05, 0.35); g.connect(AMB.bus);
+      R.beds.forEach(b => { const v = c.createGain(); v.gain.value = b.v; let s;
+        if (b.hum) { s = c.createOscillator(); s.type = 'triangle'; s.frequency.value = b.hum; s.connect(v); }
+        else { s = c.createBufferSource(); s.buffer = b.rain ? AMB.rain : A.nbuf; s.loop = true; if (b.rain) { const f = c.createBiquadFilter(), out = ROOMS[k] && ROOMS[k].indoor === false; f.type = 'lowpass'; f.frequency.value = out ? 9000 : 900; s.connect(f); f.connect(v); if (!out) v.gain.value *= 2; } else { const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = b.f; f.Q.value = b.q; s.connect(f); f.connect(v); } }
+        if (b.lfo) { const l = c.createOscillator(), d = c.createGain(); l.frequency.value = b.lfo[0]; d.gain.value = b.v * b.lfo[1]; l.connect(d); d.connect(v.gain); l.start(); src.push(l); }
+        v.connect(g); s.start(now, s.buffer ? Math.random() * 1.5 : undefined); src.push(s); });
+      AMB.set = { g, src }; AMB.next = {}; R.ev.forEach(([n, a, b]) => { AMB.next[n] = now + a * 0.5 + Math.random() * b; });
+      const V = VERBS[R.verb]; AMB.send.gain.cancelScheduledValues(now); AMB.send.gain.setTargetAtTime(0, now, 0.04); clearTimeout(AMB.vt); AMB.vt = setTimeout(() => { AMB.verb.buffer = irOf(R.verb); AMB.send.gain.setTargetAtTime(ATQ.low ? 0 : V[3], A.ctx.currentTime, 0.08); }, 160);
+    }
+  }
+  if (R && live && !paused) R.ev.forEach(([n, a, b]) => { if (now >= (AMB.next[n] || 0)) { AMB.next[n] = now + a + Math.random() * (b - a); const was = A.at; A.at = null; try { AMBEV[n](AMB.pan[Math.random() * 2 | 0]); } finally { A.at = was; } } });
+}
+/* feet: a step each time half a stride has been walked, on whatever the floor is */
+function stepFeet(a, isP) {
+  if (a.dead || (a.airY || 0) > 1 || (a.baseZ || 0) > 0 || !(isP ? ['walk', 'run'] : ['idle', 'enter']).includes(a.st)) { a._ft = null; return; }
+  const h = (a.st === 'run' || Math.abs(a.x - (a._fx || a.x)) > 2) ? 34 : 23, k = Math.floor((a.stepD || 0) / h); a._fx = a.x; if (a._ft == null) { a._ft = k; return; } if (k === a._ft) return; a._ft = k;
+  const wet = puddles.length && puddleAt(a), S = roomSound().step; A.from(a.x, () => A.step(wet ? 'wet' : S, isP ? 0.85 : 0.4, a.st === 'run'));
+  if (S === 'wet' && isP && stormy()) for (let i = 0; i < 3; i++) parts.push({ x: a.x + rnd(-4, 4), y: a.y, vx: rnd(-0.7, 0.7), vy: rnd(-1.1, -0.4), g: 0.12, life: 11, col: '#a9c6ee', s: 0.6 });
+}
 
 /* ---------- BOSS PATTERNS: things to dodge ----------
    Every boss has its own attacks on top of the old ones, and a SPECIAL with its own entrance (the room dims, a
@@ -7173,6 +7315,7 @@ function impact(x, y, dir, big) {
                  g: 0, life: rnd(7, big ? 13 : 10), col: i % 3 ? '#fff' : '#ffd23f' });
   }
   camKX += dir * (big ? 4 : 2); camKY += big ? 2 : 1;
+  if (big) jolt(x, 0.12);
   if (big) ofx.push({ k: 'lines', x, y, dir, life: 7, max: 7, seed: (x * 7 + y * 13) | 0 });
   PCAM.kick = Math.min(0.08, PCAM.kick + (big ? 0.05 : 0.012));
 }
@@ -7379,7 +7522,7 @@ function addCombo() {
     if (was < 10 && p.cad >= 10) { say(p.x, p.y - 74, 'IN THE ZONE', '#4fc3f7', true); A.tone(500, 1000, 0.2, 'square', 0.06); }
     if (was < 20 && p.cad >= 20) { say(p.x, p.y - 74, 'MAX CADENCE', '#fff', true); ring(p.x, p.y - 24, '#4fc3f7', 5, 50); A.tone(700, 1400, 0.3, 'square', 0.07); }
   }
-  combo++; comboT = 112;
+  combo++; comboT = 112; A.comboNote(combo);
   if (combo > comboBest) comboBest = combo;
   if (roundStats && combo > roundStats.combo) roundStats.combo = combo;
   p.super = Math.min(p.maxsuper, p.super + 2 * (1 + perk('superK') + (has('whistle') && progression() && learned.has('whistle') ? 0.5 : 0)));
@@ -9811,10 +9954,10 @@ function update() {
   if (comboT > 0) { comboT--; if (comboT === 0) combo = 0; }
 
   classTime++;
-  updatePlayer();
+  A.at = player.x; updatePlayer(); A.at = null;
   enemies.forEach(e => { e._px = e.x; e._py = e.y; });
   if (witchT > 0) witchT--;
-  if (!(witchT > 0) || classTime % 3 === 0) enemies.forEach(updateEnemy);
+  if (!(witchT > 0) || classTime % 3 === 0) { enemies.forEach(e => { A.at = e.x; updateEnemy(e); }); A.at = null; }
   if (lesson && state === 'play') stepLesson();
   if (tutorial && state === 'play') {
     if (tutorial.done) { if (--tutorial.done <= 0) { tutorial = null; flowOff = false; state = 'title'; stateT = 0; titleSel = titleItems().indexOf('NEW GAME'); M.play('title'); enemies = []; } }
@@ -9842,7 +9985,7 @@ function update() {
   }
 
   if (!(witchT > 0) || classTime % 3 === 0) stepShots();
-  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  stepPickups(); stepParts(); stepFX(); stepItems(); stepChamps(); stepMotion(); stepDepth(); stepFeet(player, true); enemies.forEach(e => { if (massOf(e) < 2.2) stepFeet(e, false); }); stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
   if (treeReq) { treeReq = false; if (state === 'play' && progression() && !(dungeon && !dungeon.story)) openTree(); }
@@ -10650,7 +10793,7 @@ function dgDrawWorld() {
   if (R.n.w != null) arrow(WALL_L - 10, mid, -1, 0, R.n.w);
   if (R.n.e != null) arrow(WALL_R + 10, mid, 1, 0, R.n.e);
   if (R.n.n != null) {                                   // a doorway in the back wall
-    ctx.fillStyle = '#120e1e'; ctx.fillRect(LW / 2 - 13, FLOOR_TOP - 42, 26, 42);
+    drawDoorway(open);
     ctx.fillStyle = open ? '#5d4037' : '#3e2723'; ctx.fillRect(LW / 2 - 15, FLOOR_TOP - 44, 30, 3); ctx.fillRect(LW / 2 - 15, FLOOR_TOP - 44, 3, 44); ctx.fillRect(LW / 2 + 12, FLOOR_TOP - 44, 3, 44);
     if (!open) { ctx.fillStyle = '#7a2a2a'; for (let i = 0; i < 4; i++) ctx.fillRect(LW / 2 - 12, FLOOR_TOP - 38 + i * 10, 24, 2); }
     arrow(LW / 2, DEPTH_TOP - 2, 0, -1, R.n.n);
@@ -11155,59 +11298,6 @@ function drawRaw(s, x, y, face, squash, stretch, mode) {
   ctx.restore();
 }
 
-function drawGym() {
-  if (state !== 'title' && ROOMS[curRoom()] && ROOMS[curRoom()].draw) { ROOMS[curRoom()].draw(); return; }
-  if (state !== 'title' && stageOf(round) === 2) { drawDiner(); return; }
-  if (state !== 'title' && stageOf(round) === 3) { drawStreet(); return; }
-  if (state !== 'title' && stageOf(round) === 4) { drawHome(); return; }
-  const md = MOODS[state === 'title' ? 0 : ROUNDS[Math.min(round, ROUNDS.length - 1)].mood];
-  ctx.fillStyle = md.wall; ctx.fillRect(0, 0, LW, FLOOR_TOP);
-  ctx.fillStyle = md.top; ctx.fillRect(0, 0, LW, 34);
-  ctx.fillStyle = md.win; ctx.fillRect(24, 44, LW - 48, 78);
-  ctx.fillStyle = md.winTop; ctx.fillRect(24, 44, LW - 48, 10);
-  if (md.glow) {                                  // class lighting: a strip of lamps that pulses with the beat
-    const beat = Math.floor(classTime / 14) % 2;
-    for (let i = 0; i < 12; i++) {
-      const on = (i + beat) % 2 === 0;
-      ctx.fillStyle = md.glow[i % 2];
-      ctx.globalAlpha = on ? 0.9 : 0.25;
-      ctx.fillRect(18 + i * 39, 26, 14, 4);
-      ctx.globalAlpha = on ? 0.10 : 0.03;
-      ctx.beginPath(); ctx.moveTo(18 + i * 39, 30); ctx.lineTo(32 + i * 39, 30);
-      ctx.lineTo(46 + i * 39, FLOOR_TOP); ctx.lineTo(4 + i * 39, FLOOR_TOP); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
-  for (let i = 0; i < 4; i++) { ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(40 + i * 110, 48, 22, 70); }
-  ctx.fillStyle = '#2b2440';
-  for (let i = 1; i < 4; i++) ctx.fillRect(24 + i * (LW - 48) / 4 - 2, 44, 4, 78);
-  ctx.fillStyle = '#ff6b35'; ctx.fillRect(LW - 92, 56, 54, 36);
-  ctx.fillStyle = '#ffd23f'; ctx.fillRect(LW - 88, 60, 46, 10);
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center';
-  ctx.fillText('NO', LW - 65, 82); ctx.fillText('EXCUSES', LW - 65, 90);
-  const CKX = 300, CKY = 72;
-  ctx.fillStyle = '#eee'; ctx.beginPath(); ctx.arc(CKX, CKY, 14, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#2b2440'; ctx.lineWidth = 2;
-  const a1 = classTime * 0.01, a2 = classTime * 0.1;
-  ctx.beginPath(); ctx.moveTo(CKX, CKY); ctx.lineTo(CKX + Math.cos(a1) * 7, CKY + Math.sin(a1) * 7); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(CKX, CKY); ctx.lineTo(CKX + Math.cos(a2) * 11, CKY + Math.sin(a2) * 11); ctx.stroke();
-  ctx.fillStyle = '#3b3356'; ctx.fillRect(132, 136, 120, 4); ctx.fillRect(132, 148, 120, 4);
-  for (let i = 0; i < 6; i++) {
-    const dx = 140 + i * 19, sz = 3 + (i % 3);
-    ctx.fillStyle = '#4a4268'; ctx.fillRect(dx - 1, 130 - sz, 10, 6 + sz);
-    ctx.fillStyle = '#6d6192'; ctx.fillRect(dx - 2, 130 - sz, 3, 6 + sz); ctx.fillRect(dx + 6, 130 - sz, 3, 6 + sz);
-  }
-  ctx.fillStyle = '#2f2849'; ctx.fillRect(300, 132, 64, 7);
-  ctx.fillStyle = '#453c66'; ctx.fillRect(300, 132, 64, 3);
-  ctx.fillStyle = '#241e3b'; ctx.fillRect(306, 139, 5, 14); ctx.fillRect(353, 139, 5, 14);
-  ctx.fillStyle = '#1d1830'; ctx.fillRect(0, FLOOR_TOP - 12, LW, 12);
-  for (let i = 0; i < 14; i++) { ctx.fillStyle = i % 2 ? '#b97a3f' : '#c98a4b'; ctx.fillRect(i * 36, FLOOR_TOP, 36, LH - FLOOR_TOP); }
-  ctx.fillStyle = 'rgba(0,0,0,.10)';
-  for (let i = 0; i < 5; i++) ctx.fillRect(0, FLOOR_TOP + i * 22, LW, 2);
-  ctx.fillStyle = '#7e57c2'; ctx.fillRect(40, FLOOR_BOT + 2, 60, 9);
-  ctx.fillStyle = '#26a69a'; ctx.fillRect(LW - 112, FLOOR_BOT + 2, 60, 9);
-  ctx.fillStyle = '#1d1830'; ctx.fillRect(0, LH - 4, LW, 4);
-}
 
 /* Stage 2: Big Belly Burgers. Night street through the window, menu boards over the counter,
    a fryer that never stops steaming, chequered floor. */
@@ -11464,8 +11554,9 @@ function bakeNight() {                                   // the room as it is, r
   const src = document.createElement('canvas'); src.width = LW; src.height = LH; const sg = src.getContext('2d', { willReadFrequently: NIGHT.wrf });
   sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'high';
   ctx.save(); ctx.setTransform(RES, 0, 0, RES, 0, 0); ctx.clearRect(0, 0, LW, LH);
+  const vx0 = DP.vx, fl0 = DP.flash; DP.vx = DP.flash = 0;      // (read from the middle, without lightning)
   try { drawGym(); drawDecor(); } catch (e) { /* a room that can't draw out of turn: no emissives */ }
-  ctx.restore();
+  DP.vx = vx0; DP.flash = fl0; ctx.restore();
   sg.drawImage(cv, 0, 0, cv.width, cv.height, 0, 0, LW, LH);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore();
   // what shines: bright, and clearly brighter than its surroundings (a white tiled wall doesn't; a lamp does)
@@ -11528,7 +11619,7 @@ function drawNight() {                                   // after the room's bac
   if (!(ARTX & 1)) { if (NIGHT.shade && !(ARTX & 128)) ctx.drawImage(NIGHT.shade, 0, 0); else { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(NIGHT.map, 0, 0); ctx.restore(); } }
   ctx.globalAlpha = 1;
   const b = ARTX & 2 ? null : NIGHT.bb;
-  if (b && (atmosParts() & 1)) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.42 + 0.04 * Math.sin(classTime * 0.05); ctx.drawImage(NIGHT.bloom, b[0], b[1], b[2], b[3], b[0], b[1], b[2], b[3]); ctx.restore(); }
+  if (b && (atmosParts() & 1)) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.38 + 0.12 * beatPulse(); ctx.drawImage(NIGHT.bloom, b[0], b[1], b[2], b[3], b[0], b[1], b[2], b[3]); ctx.restore(); }
   ctx.imageSmoothingEnabled = sm;
 }
 /* depth is hard to read in a still picture: whoever is close and in your lane (your hits reach them)
@@ -11568,7 +11659,7 @@ function doorSpot(dir) {                                  // where a doorway is,
 function momClear(R) {                                    // the room's done: light pulse, doors unlock one by one
   MOM.clear = { t: 0 };
   MOM.unlock = Object.keys(R.n).map((d, i) => ({ d, t: -14 - i * 9 }));
-  haptic([[12, 60, 12], 0.4]);
+  haptic([[12, 60, 12], 0.4]); A.sting('clear');
 }
 function momBossIn(e) {
   MOM.bossIn = { t: 0, e }; MOM.barK = 0; e.introDone = true; banner = null;
@@ -11579,9 +11670,9 @@ function momBossDown(e) {
   MOM.bossDown = { t: 0, x: e.x, y: e.y - 30 };
   hitStop = Math.max(hitStop, 14); flashScreen = Math.max(flashScreen, 14); CHROMA.t = Math.max(CHROMA.t, 12); shake = Math.max(shake, 10);
   ring(e.x, e.y - 30, '#ffffff', 6, 120);
-  A.heavy && A.heavy(1.4); A.noise(0.6, 0.5, 900); haptic([[60, 40, 30, 40, 90], 1]);
+  A.heavy && A.heavy(1.4); A.noise(0.6, 0.5, 900); A.sting('boss'); jolt(e.x, 1); haptic([[60, 40, 30, 40, 90], 1]);
 }
-function momItem(name, it) { MOM.item = { t: 0, name: String(name || '?'), kind: it && it.kind, id: it && it.id }; haptic([[10, 50, 10, 50, 25], 0.5]); [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => A.tone(f, f, 0.12, 'square', 0.05), 120 + i * 85)); }
+function momItem(name, it) { MOM.item = { t: 0, name: String(name || '?'), kind: it && it.kind, id: it && it.id }; haptic([[10, 50, 10, 50, 25], 0.5]); [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => A.tune(f, f, 0.12, 0.05), 120 + i * 85)); }
 function momCoins(x, y, n) {                              // cash flies from your corner to the stand
   const r = HUD.miniRect, fx = r ? r.x + 8 : LW - 120, fy = r ? r.y + r.h - 6 : 30;
   for (let i = 0; i < Math.min(8, 2 + n / 3 | 0); i++) MOM.coins.push({ t: -i * 3, fx, fy, x, y: y - 10, last: i === Math.min(8, 2 + n / 3 | 0) - 1 });
@@ -11743,14 +11834,6 @@ let WRK = null, decor = [], falling = [], chunks = [], roomMemo = {}, door = nul
 const freshWreck = () => ({ lvl: 0, said: 0, collapsed: false, holes: [], nextChunk: 0 });
 const FR = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
 const roomMood = () => MOODS[ROUNDS[Math.min(round, ROUNDS.length - 1)].mood] || {};
-function dimRoom() { const l = roomMood().light; if (l != null && l < 1) FR('rgba(10,4,16,' + (1 - l) * 0.6 + ')', 0, 0, LW, LH); }
-function boards(c1, c2) {
-  for (let y = FLOOR_TOP, k = 0; y < LH; y += 9, k++) { FR(k % 2 ? c1 : c2, 0, y, LW, 9);
-    ctx.fillStyle = 'rgba(0,0,0,.12)'; for (let x = (k * 37) % 60; x < LW; x += 60) ctx.fillRect(x, y, 1, 9); }
-}
-function tiles(c1, c2, size, y0, y1) {
-  for (let y = y0, j = 0; y < y1; y += size, j++) for (let x = 0, i = 0; x < LW; x += size, i++) FR((i + j) % 2 ? c1 : c2, x, y, size, Math.min(size, y1 - y));
-}
 
 /* ---------- the rooms ---------- */
 const ROOMS = {
@@ -12306,204 +12389,602 @@ function drawChunks() {
   });
 }
 
-/* ---------- the new rooms ---------- */
-function drawLocker() {
-  tiles('#b2dfdb', '#a7d7d1', 10, 20, FLOOR_TOP);
-  FR('#37474f', 0, 0, LW, 20);
-  for (let k = 0; k < 4; k++) { FR('#eceff1', 40 + k * 110, 20, 40, 3); if ((classTime >> 3) % 37 !== k) { ctx.globalAlpha = 0.08; FR('#fff', 20 + k * 110, 23, 80, 40); ctx.globalAlpha = 1; } }
-  // sinks and mirrors
-  [34, 94].forEach(x => { FR('#90a4ae', x - 2, 46, 54, 46); FR('#cfe8ff', x, 48, 50, 42); ctx.globalAlpha = 0.5; FR('#fff', x + 8, 52, 3, 30); FR('#fff', x + 14, 52, 1, 20); ctx.globalAlpha = 1; });
-  FR('#eceff1', 26, 100, 130, 8); FR('#b0bec5', 26, 108, 130, 3); [56, 116].forEach(x => { FR('#90a4ae', x, 96, 2, 5); FR('#546e7a', x - 6, 111, 14, 24); });
-  // shower stalls
-  for (let k = 0; k < 3; k++) {
-    const x = 300 + k * 54;
-    FR('#80cbc4', x, 40, 50, FLOOR_TOP - 40); FR('#4db6ac', x, 40, 2, FLOOR_TOP - 40);
-    FR('#b0bec5', x + 22, 46, 8, 3); FR('#b0bec5', x + 25, 42, 2, 5);
-    FR('#90a4ae', x - 2, 38, 54, 3);
-    for (let s = 0; s < 4; s++) FR(s % 2 ? '#e1f5fe' : '#4fc3f7', x + 2 + s * 5, 41, 5, 70 + (s % 2) * 6);          // curtain, half pulled
-    if ((classTime + k * 20) % 6 < 3) { ctx.globalAlpha = 0.18; FR('#fff', x + 18 + rnd(-6, 6), 60 + rnd(0, 40), 6, 6); ctx.globalAlpha = 1; }
+/* ============================== DEPTH: the rooms have a third dimension ==============================
+   Every room is seen by one camera: the floor runs to a vanishing point (dpS = how big a thing on floor line y is),
+   things that stick out of the back wall are boxes with sides you see more or less of as you move (box3), windows
+   and doorways are sunk into it (recess3), and what's outside slides behind the glass (city, trees).
+   DP.vx = where the eye is, left or right of the middle: the camera plus a bit of where you stand, so it moves even in
+   the WIDE camera. The floor itself never slides (you walk in and out of it: it has to stay under everyone's feet).
+   The parts that never change - wall texture, floor, flat art - are painted once per room and mood (roomArt), so a
+   room costs one picture a frame plus whatever moves. Colours go pixel by pixel through small functions: FLOORS[kind]
+   (u, v = floor coordinates: u across, v 0 at the wall .. 200 at the front) and WALLS (x, y). */
+const DP = { vx: 0, room: null, lamps: [], jolt: 0, jx: 240, flash: 0, flashT: 900, thunder: 0, balls: null, cat: null, birds: [], t: 0 };
+const VPY = -90, VH = LH - VPY, dpS = y => (y - VPY) / VH, DP_Z0 = 1 / dpS(FLOOR_TOP);
+let DEPTH_OFF = false;                                   // (tests: time the frame without the moving parts)
+const h2 = (i, j) => { let h = Math.imul(i | 0, 374761393) ^ Math.imul(j | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function vn(x, y) { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b); return (h2(i, j) * (1 - s) + h2(i + 1, j) * s) * (1 - t) + (h2(i, j + 1) * (1 - s) + h2(i + 1, j + 1) * s) * t; }
+const HEXC = {}, hx = c => HEXC[c] || (HEXC[c] = hexRGB(c.length === 4 ? hex6(c) : c));
+const lit = (c, k) => [c[0] * k, c[1] * k, c[2] * k], mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const mod = (a, n) => ((a % n) + n) % n, stepk = k => Math.round(k * 28) / 28;      // shading in steps: pixel art, not a gradient
+function shadeHex(c, k) { const a = lit(hx(c), k); return 'rgb(' + a.map(v => Math.max(0, Math.min(255, v | 0))).join(',') + ')'; }
+
+const fTile = (c1, c2, sz, o = {}) => (u, v) => {        // tiles: a bevel, a grout line, no two quite the same
+  const i = Math.floor(u / sz), j = Math.floor(v / sz), fu = mod(u, sz), fv = mod(v, sz), c = hx(c2 && (i + j) & 1 ? c2 : c1);
+  if (fu < 1.1 || fv < 1.7) return lit(o.grout ? hx(o.grout) : c, o.grout ? 1 : 0.8);
+  let k = 0.96 + h2(i, j + 90) * 0.1; if (fu < 2.4 || fv < 3.6) k += 0.06;
+  return lit(c, stepk(k - (o.dirt || 0) * Math.max(0, vn(u / 26, v / 20) - 0.45)));
+};
+const fPlank = (c, w = 20, L = 96) => (u, v) => {        // boards running away from you
+  const i = Math.floor(u / w), off = h2(i, 7) * L, j = Math.floor((v + off) / L), fu = mod(u, w);
+  if (fu < 1 || mod(v + off, L) < 1.6) return lit(hx(c), 0.72);
+  return lit(hx(c), stepk(0.93 + h2(i, j) * 0.15 + (h2(Math.floor(u), i + j) - 0.5) * 0.05 + (fu < 2 ? 0.05 : 0)));
+};
+const fBoard = (c, d = 15, L = 74) => (u, v) => {        // boards running across
+  const j = Math.floor(v / d), off = h2(j, 3) * L, i = Math.floor((u + off) / L), fv = mod(v, d);
+  if (fv < 1.7 || mod(u + off, L) < 1) return lit(hx(c), 0.7);
+  return lit(hx(c), stepk(0.92 + h2(i, j) * 0.17 + (h2(Math.floor(v * 1.4), i) - 0.5) * 0.06 + (fv < 3.4 ? 0.06 : 0)));
+};
+const over = (base, fn) => (u, v, x, y) => { const a = fn(u, v, x, y); if (!a) return base(u, v, x, y); return a.length > 3 ? mixc(base(u, v, x, y), a, a[3]) : a; };
+const line = (d, w) => Math.abs(d) < w;
+const FLOORS = {
+  gym: over(fPlank('#c98a4b'), (u, v) => {               // the hall it used to be: court markings under the weights
+    const r = Math.hypot(u, (v - 104) * 1.0), worn = vn(u / 9, v / 9) > 0.24 ? 1 : 0;
+    if (line(r - 66, 1.8)) return [255, 240, 214, 0.5 * worn]; if (r < 66) return [196, 84, 52, 0.16];
+    if (line(v - 104, 1.3) && Math.abs(u) > 66) return [255, 240, 214, 0.4 * worn]; if (line(Math.abs(u) - 226, 1.6) || line(v - 14, 1.8)) return [61, 160, 190, 0.42 * worn]; return null; }),
+  spin: over(fPlank('#2b2346', 26, 120), (u, v) => line(Math.abs(u) - 196, 1.2) ? [...hx(u > 0 ? '#4dd0e1' : '#ff4fa3'), 0.75] : line(v - 158, 1.4) && Math.abs(u) < 196 ? [120, 80, 190, 0.5] : null),
+  locker: fTile('#8aa0ab', '#829aa6', 15, { dirt: 0.25, grout: '#5f747f' }),
+  pool: over(fTile('#cfd8dc', '#c6d1d6', 16, { dirt: 0.12, grout: '#9fb0b8' }), (u, v) => v < 15 ? (mod(Math.floor(u / 15), 2) ? [2, 119, 189] : [225, 245, 254]) : vn(u / 34 + 9, v / 22) > 0.74 ? [92, 148, 176, 0.3] : null),
+  diner: fTile('#ddd4c2', '#2a2630', 28, { dirt: 0.1 }),
+  kitchen: over(fTile('#8d3b2b', '#843626', 17, { grout: '#4b1e15', dirt: 0.3 }), (u, v) => Math.abs(u) < 34 && v > 92 && v < 103 ? (mod(u, 5) < 2.4 || v < 94 || v > 101 ? [92, 98, 104] : [20, 16, 18]) : null),
+  freezer: (u, v) => {                                   // steel tread plate, frost creeping in from the walls
+    const a = mod(u, 11), b = mod(v, 13), odd = (Math.floor(u / 11) + Math.floor(v / 13)) & 1, d = Math.abs((a - 5.5) * (odd ? 1 : -1) - (b - 6.5) * 0.85), bump = d < 1.6 && Math.abs(a - 5.5) < 4;
+    const f = Math.max(0, vn(u / 22, v / 16) * 0.9 + (40 - Math.min(v, 60)) / 60 + Math.max(0, (Math.abs(u) - 170) / 90) - 0.42);
+    return mixc(lit(hx('#7c93a6'), bump ? 1.16 : mod(u, 110) < 1.3 || mod(v, 66) < 1.6 ? 0.7 : 0.97), [226, 240, 248], Math.min(0.75, stepk(f)));
+  },
+  play: (u, v) => {                                      // foam mats, clicked together
+    const s = 44, tu = Math.sin(v * 0.62) * 2, tv = Math.sin(u * 0.62) * 2, i = Math.floor((u + tu) / s), j = Math.floor((v + tv) / s), c = hx(['#d98a7c', '#dfc27a', '#86b98a', '#7ea6c9'][mod(i + j * 2, 4)]);
+    if (mod(u + tu, s) < 1.3 || mod(v + tv, s) < 2) return lit(c, 0.76); return lit(c, 0.95 + h2(Math.floor(u / 2), Math.floor(v / 2)) * 0.06);
+  },
+  street: (u, v) => {
+    if (v > 122 && v < 129) return lit(hx('#8a8496'), v < 124 ? 1.15 : mod(u, 60) < 1.4 ? 0.7 : 0.92);
+    if (v >= 129) {                                      // tarmac: grit, patches, the line down the middle
+      if (Math.abs(v - 172) < 2.4 && mod(u, 62) < 34 && vn(u / 5, v) > 0.2) return [214, 184, 92];
+      const patch = u > 40 && u < 120 && v > 140 && v < 165; return lit(hx('#2a2733'), (patch ? 0.82 : 1) * (0.88 + h2(Math.floor(u), Math.floor(v * 1.3)) * 0.26) * (v < 134 ? 0.7 : 1));
+    }
+    const r = Math.hypot((u + 116) / 1.05, v - 92); if (r < 17) return lit(hx('#3a3743'), r > 14.6 ? 1.4 : (mod(u, 5) < 1.2 || mod(v, 6) < 1.6) ? 1.25 : 0.85);    // a manhole
+    const w = 34, i = Math.floor(u / w), j = Math.floor(v / 30); if (mod(u, w) < 1.1 || mod(v, 30) < 1.8) return lit(hx('#4a4656'), 0.7);
+    return lit(hx('#4f4a5b'), stepk(0.9 + h2(i, j) * 0.14 + (vn(u / 5, v / 5) - 0.5) * 0.08));
+  },
+  alley: (u, v) => {                                     // cobbles, a gutter down the middle
+    if (Math.abs(v - 106) < 5) return lit(hx('#14141c'), 1 + (vn(u / 9, v) > 0.6 ? 0.7 : 0));
+    const j = Math.floor(v / 12), o = j & 1 ? 9 : 0, i = Math.floor((u + o) / 18), a = mod(u + o, 18) / 18 - 0.5, b = mod(v, 12) / 12 - 0.5, e = Math.max(Math.abs(a) * 1.05, Math.abs(b) * 1.05);
+    if (e > 0.46) return [18, 18, 25]; return lit(hx('#34343f'), stepk(0.82 + h2(i, j) * 0.3 - (e > 0.36 ? 0.16 : 0) + (b < -0.2 ? 0.14 : 0)));
+  },
+  park: (u, v) => {
+    const w = (vn(u / 26, 3) - 0.5) * 12, in_ = v > 68 + w && v < 142 + w;
+    if (in_) { const e = Math.min(v - 68 - w, 142 + w - v), j = Math.floor(v / 13), o = h2(j, 5) * 22, i = Math.floor((u + o) / 22), g = mod(u + o, 22) < 1.6 || mod(v, 13) < 2; if (e < 3) return [58, 50, 42]; return g ? [66, 56, 46] : lit(hx('#7a6a57'), stepk(0.84 + h2(i, j) * 0.24)); }
+    const g = h2(Math.floor(u), Math.floor(v * 0.7)), t = vn(u / 30, v / 22); return lit(hx('#33472f'), stepk(0.72 + t * 0.4 + (g > 0.88 ? 0.34 : g < 0.12 ? -0.14 : 0)));
+  },
+  carpark: (u, v) => {
+    if (v < 74 && line(mod(u + 35, 76) - 38, 1.6) && vn(u, v / 4) > 0.22) return [206, 208, 204];
+    if (Math.abs(v - 132) < 4.5 && u > -46 && u < 6 || u >= 6 && u < 30 && Math.abs(v - 132) < (30 - u) * 0.62) if (vn(u / 4, v / 4) > 0.26) return [196, 170, 74];
+    if (mod(u, 152) < 1.2 || line(v - 100, 1)) return [52, 55, 59];
+    const oil = Math.max(0, vn(u / 24 + 4, v / 15 + 2) - 0.66) * 1.7; return lit(hx('#565a5f'), stepk(0.9 + (vn(u / 7, v / 7) - 0.5) * 0.14 + (h2(Math.floor(u), Math.floor(v)) - 0.5) * 0.06 - oil));
+  },
+  hall: over(fBoard('#8d5a3a'), (u, v) => rug(u, v, -226, 150, 66, 118, '#8e1c2b', '#d9a93c')),
+  living: over(fBoard('#8a583a'), (u, v) => {            // the big round one
+    const r = Math.hypot(u / 1.42, v - 92) / 58, a = Math.atan2(v - 92, u / 1.42); if (r > 1) return null;
+    if (r > 0.96) return [60, 18, 20]; if (r > 0.9 && r < 0.93 || r > 0.6 && r < 0.63) return [217, 169, 60];
+    if (r > 0.68 && r < 0.84 && Math.cos(a * 12) > 0.5) return [217, 169, 60]; if (r < 0.28 && Math.cos(a * 6) * 0.1 + 0.18 > r) return [217, 169, 60];
+    return lit(hx(r > 0.63 ? '#7b1f1f' : '#5e1720'), 0.94 + h2(Math.floor(u), Math.floor(v)) * 0.12); }),
+  homekit: fTile('#d4cfc3', '#aeb0ad', 22, { dirt: 0.1 }),
+  landing: over(fBoard('#85553a'), (u, v) => rug(u, v, -236, 236, 36, 78, '#4a2a6e', '#b99be0'))
+};
+function rug(u, v, x0, x1, y0, y1, c, trim) {            // a runner: fringe, two border lines, diamonds
+  if (u < x0 || u > x1 || v < y0 || v > y1) return null; const e = Math.min(v - y0, y1 - v), s = Math.min(u - x0, x1 - u);
+  if (s < 5) return mod(v, 4) < 2 ? hx(trim) : null; if (e < 2) return lit(hx(c), 0.6); if (e > 5 && e < 7.5 || s > 10 && s < 12) return hx(trim);
+  const d = Math.abs(mod(u, 36) - 18) / 18 + Math.abs(v - (y0 + y1) / 2) / ((y1 - y0) / 2 - 8); if (e > 9 && line(d - 0.8, 0.09)) return hx(trim); return lit(hx(c), 0.92 + h2(Math.floor(u), Math.floor(v)) * 0.14);
+}
+const wPlaster = c => (x, y) => lit(hx(c), stepk(0.95 + (vn(x / 34, y / 22) - 0.5) * 0.16 + (h2(x >> 1, y >> 1) - 0.5) * 0.05 - (vn(x / 5, 1) > 0.8 ? 0.05 * vn(x / 5, y / 60) : 0)));
+const wBrick = (c, m) => (x, y) => { const j = Math.floor(y / 7), o = j & 1 ? 9 : 0, i = Math.floor((x + o) / 18), a = mod(x + o, 18), b = mod(y, 7); if (a < 1 || b < 1) return lit(hx(m), 0.9 + h2(x, y) * 0.2); return lit(hx(c), stepk(0.8 + h2(i, j) * 0.36 + (b === 1 ? 0.14 : b === 6 ? -0.12 : 0) + (h2(x, y) - 0.5) * 0.08)); };
+const wTile = (c, sz, g) => (x, y) => { const i = Math.floor(x / sz), j = Math.floor(y / sz), a = mod(x, sz), b = mod(y, sz); if (!a || !b) return lit(hx(c), g || 0.82); return lit(hx(c), stepk(0.95 + h2(i, j) * 0.08 + (a === 1 || b === 1 ? 0.07 : 0) - (a === sz - 1 || b === sz - 1 ? 0.06 : 0))); };
+const wSteel = c => (x, y) => { const a = mod(x, 48); if (a < 1) return lit(hx(c), 0.68); if (a < 2) return lit(hx(c), 1.18); if ((a === 5 || a === 43) && mod(y, 22) < 2) return lit(hx(c), 0.76); return lit(hx(c), stepk(0.9 + 0.13 * Math.sin(a / 48 * Math.PI) + (h2(3, y) - 0.5) * 0.05)); };
+const wPaper = (c, c2) => (x, y) => { const a = mod(x, 24), b = mod(y + (Math.floor(x / 24) & 1) * 15, 30), m = Math.abs(a - 12) / 7 + Math.abs(b - 15) / 11, st = a < 1 || a === 23; return lit(hx(m < 0.55 || m > 0.86 && m < 1 || st ? c2 : c), stepk(0.95 + (vn(x / 30, y / 24) - 0.5) * 0.1)); };
+const wConcrete = c => (x, y) => { if (mod(x, 80) < 1 || mod(y, 52) < 1) return lit(hx(c), 0.76); if (Math.hypot(mod(x, 80) - 8, mod(y, 52) - 8) < 1.6) return lit(hx(c), 0.7); return lit(hx(c), stepk(0.92 + (vn(x / 16, y / 11) - 0.5) * 0.2 - (vn(x / 4, 2) > 0.76 ? 0.12 * (y / 158) : 0))); };
+
+const newCv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+/* The room is painted on a small canvas at game pixels (ROOMC, 480 x 270) and goes to the screen as one picture; RC is where
+   it's painting right now, RF fills there. Its signs (txt) are written afterwards, on the screen, so the letters stay sharp. */
+let RC = ctx; const RTXT = [], RF = (c, x, y, w, h) => { RC.fillStyle = c; RC.fillRect(x, y, w, h); };
+/* one picture per room and mood: the wall, the floor, the corners, then paint(R, g) for whatever's flat on the wall */
+function roomArt(key, o) {
+  const had = ROOMART.get(key); if (had) return had;
+  const c = newCv(LW, LH), g = c.getContext('2d'), im = g.createImageData(LW, LH), D = im.data, F = FLOORS[o.floor];
+  for (let y = 0; y < LH; y++) {
+    const fl = y >= FLOOR_TOP, s = dpS(y + 0.5), v = fl ? (DP_Z0 - 1 / s) / (DP_Z0 - 1) * 200 : 0;
+    for (let x = 0; x < LW; x++) {
+      const q = (y * LW + x) * 4, cx = Math.min(x, LW - 1 - x), side = o.open ? 0 : 20 - (y > FLOOR_TOP ? (y - FLOOR_TOP) * 0.887 : 0);      // the side walls, edge on
+      let r, k = 1;
+      if (cx < side) { r = lit(hx(o.side || '#2a2436'), y > FLOOR_TOP - 7 + (20 - cx) * 1.127 ? 0.5 : 0.62 + cx * 0.012); }
+      else if (fl) { r = F((x + 0.5 - LW / 2) / s, v, x, y); const d = y - FLOOR_TOP; k = d < 16 ? 0.58 + d * 0.026 : 1; if (!o.open && cx < side + 16) k *= 0.8 + (cx - side) * 0.0125; }      // dark where the floor meets the walls
+      else { r = o.wall(x, y); k = y < 44 ? 0.72 + y * 0.0064 : y > 136 ? 1 - (y - 136) * 0.012 : 1; if (!o.open) k *= cx < 52 ? 0.74 + (cx - 20) * 0.008 : 1; }
+      D[q] = r[0] * k; D[q + 1] = r[1] * k; D[q + 2] = r[2] * k; D[q + 3] = 255;
+    }
   }
-  FR('#455a64', 0, FLOOR_TOP - 6, LW, 6);
-  tiles('#90a4ae', '#839aa5', 12, FLOOR_TOP, LH);
-  FR('#546e7a', LW / 2 - 6, FLOOR_TOP + 46, 12, 4);
-  ctx.globalAlpha = 0.18; ctx.fillStyle = '#e1f5fe'; ctx.beginPath(); ctx.ellipse(330, FLOOR_TOP + 52, 50, 10, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-  dimRoom();
+  g.putImageData(im, 0, 0);
+  if (o.paint) o.paint((col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); }, g);
+  while (ROOMART.size > 7) ROOMART.delete(ROOMART.keys().next().value);
+  ROOMART.set(key, c); return c;
 }
-function drawKitchen() {
-  tiles('#eceff1', '#e0e4e6', 8, 20, FLOOR_TOP);
-  FR('#263238', 0, 0, LW, 20);
-  // the hood over the line
-  FR('#90a4ae', 120, 20, 240, 30); FR('#b0bec5', 120, 20, 240, 4); FR('#78909c', 110, 50, 260, 4);
-  for (let k = 0; k < 10; k++) FR('#607d8b', 132 + k * 22, 28, 14, 2);
-  // ticket rail
-  FR('#90a4ae', 30, 72, 110, 2);
-  for (let k = 0; k < 6; k++) { FR('#fffde7', 34 + k * 17, 74, 12, 14 + (k % 3) * 2); FR('#9e9e9e', 36 + k * 17, 78, 8, 1); FR('#9e9e9e', 36 + k * 17, 81, 6, 1); }
-  // shelves of cans
-  [[160, 96], [160, 122]].forEach(([x, y]) => { FR('#78909c', x, y, 150, 3); for (let k = 0; k < 12; k++) FR(['#c62828', '#ffd23f', '#43a047', '#1e88e5'][k % 4], x + 4 + k * 12, y - 10, 8, 10); });
-  // the pass window, through to the dining room
-  FR('#78909c', 376, 48, 80, 50); FR('#7a1f1f', 380, 52, 72, 42); FR('#ffd23f', 380, 86, 72, 4); FR('#eceff1', 376, 94, 80, 5);
-  ctx.globalAlpha = 0.2; FR('#cfe8ff', 380, 52, 72, 42); ctx.globalAlpha = 1;
-  FR('#455a64', 0, FLOOR_TOP - 6, LW, 6);
-  tiles('#8d3b2b', '#7a3224', 12, FLOOR_TOP, LH);
-  FR('#3e2723', LW / 2 - 5, FLOOR_TOP + 50, 10, 4);
-  // heat shimmer off the line
-  ctx.globalAlpha = 0.12; for (let k = 0; k < 6; k++) FR('#ffcc80', 130 + k * 40 + Math.sin(classTime * 0.1 + k) * 3, 56 + ((classTime + k * 13) % 40), 2, 8); ctx.globalAlpha = 1;
-  dimRoom();
+const ROOMART = new Map();
+const EYE = 96, eyeX = () => LW / 2 + DP.vx;
+/* a box standing out from the back wall by d (0.05 = a shelf, 0.15 = a pillar): paints the sides you can see, then
+   the front in col; gives back [x, y, w, h] of the front, to draw the detail on */
+function box3(x, y, w, h, d, col, side, top) {
+  const ex = eyeX(), k = 1 + d, x0 = Math.round(ex + (x - ex) * k), x1 = Math.round(ex + (x + w - ex) * k), y0 = Math.round(EYE + (y - EYE) * k), y1 = Math.round(EYE + (y + h - EYE) * k), xr = x + w, yb = y + h;
+  RC.fillStyle = side;
+  for (let i = x; i < x0; i++) { const q = (i - x) / (x0 - x); RC.fillRect(i, Math.round(y + (y0 - y) * q), 1, Math.round(yb + (y1 - yb) * q) - Math.round(y + (y0 - y) * q)); }
+  for (let i = x1; i < xr; i++) { const q = (xr - i) / (xr - x1); RC.fillRect(i, Math.round(y + (y0 - y) * q), 1, Math.round(yb + (y1 - yb) * q) - Math.round(y + (y0 - y) * q)); }
+  RC.fillStyle = top || side;
+  for (let j = y; j < y0; j++) { const q = (j - y) / (y0 - y), a = Math.round(x + (x0 - x) * q); RC.fillRect(a, j, Math.round(xr + (x1 - xr) * q) - a, 1); }
+  for (let j = y1; j < yb; j++) { const q = (yb - j) / (yb - y1), a = Math.round(x + (x0 - x) * q); RC.fillRect(a, j, Math.round(xr + (x1 - xr) * q) - a, 1); }
+  if (col) { RC.fillStyle = col; RC.fillRect(x0, y0, x1 - x0, y1 - y0); }
+  return [x0, y0, x1 - x0, y1 - y0];
 }
-function drawAlley() {
-  FR('#04060f', 0, 0, LW, 30); for (let i = 0; i < 24; i++) FR('#fff', (i * 71) % LW, (i * 13) % 26, 1, 1);
-  // brick walls
-  FR('#5d3a2e', 0, 30, LW, FLOOR_TOP - 30);
-  ctx.fillStyle = '#4a2c22';
-  for (let y = 30, j = 0; y < FLOOR_TOP; y += 6, j++) { ctx.fillRect(0, y, LW, 1); for (let x = (j % 2) * 8; x < LW; x += 16) ctx.fillRect(x, y, 1, 6); }
-  // a back door with a lamp
-  FR('#263238', 60, 92, 30, FLOOR_TOP - 92); FR('#37474f', 62, 94, 26, FLOOR_TOP - 94); FR('#ffd23f', 84, 120, 2, 3);
-  FR('#fff59d', 70, 84, 10, 4); ctx.globalAlpha = 0.12; ctx.fillStyle = '#fff59d'; ctx.beginPath(); ctx.moveTo(75, 88); ctx.lineTo(40, FLOOR_TOP + 40); ctx.lineTo(110, FLOOR_TOP + 40); ctx.fill(); ctx.globalAlpha = 1;
-  // windows
-  [[146, 52], [196, 52], [322, 46]].forEach(([x, y], i) => { FR('#3e2723', x - 2, y - 2, 34, 30); FR(i === 1 ? '#ffe082' : '#1a2350', x, y, 30, 26); FR('#3e2723', x + 14, y, 2, 26); });
-  // graffiti
-  ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#7e57c2'; ctx.fillText('LEG DAY', 120, 132); ctx.fillStyle = '#26a69a'; ctx.font = 'bold 9px monospace'; ctx.fillText('JAMAL WOZ ERE', 236, 120);
-  // the fire escape
-  ctx.strokeStyle = '#212121'; ctx.lineWidth = 2;
-  for (let k = 0; k < 3; k++) { const y = 46 + k * 36; ctx.beginPath(); ctx.moveTo(386, y); ctx.lineTo(466, y); ctx.stroke(); ctx.lineWidth = 1;
-    for (let s = 386; s <= 466; s += 6) { ctx.beginPath(); ctx.moveTo(s, y); ctx.lineTo(s, y - 8); ctx.stroke(); } ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(k % 2 ? 390 : 460, y); ctx.lineTo(k % 2 ? 460 : 390, y + 36); ctx.stroke(); }
-  FR('#455a64', 300, 30, 4, FLOOR_TOP - 30); FR('#455a64', 296, 120, 12, 3);
-  FR('#212121', 0, FLOOR_TOP - 4, LW, 4);
-  for (let y = FLOOR_TOP, k = 0; y < LH; y += 8, k++) FR(k % 2 ? '#2b2b33' : '#26262d', 0, y, LW, 8);
-  ctx.globalAlpha = 0.25; FR('#7986cb', 180, FLOOR_TOP + 60, 60, 3); FR('#ff4081', 262, FLOOR_TOP + 22, 30, 2); ctx.globalAlpha = 1;   // puddles catching the neon
-  dimRoom();
+/* a hole in the wall, d deep: the jambs you can see, then inside(x, y, w, h) painted in what's left, clipped to it */
+function recess3(x, y, w, h, d, jamb, inside) {
+  const ex = eyeX(), k = 1 - d; RF(jamb, x, y, w, h);
+  const a = Math.max(x, Math.round(ex + (x - ex) * k)), b = Math.min(x + w, Math.round(ex + (x + w - ex) * k)), t = Math.max(y, Math.round(EYE + (y - EYE) * k)), u = Math.min(y + h, Math.round(EYE + (y + h - EYE) * k));
+  if (inside && b > a && u > t) { RC.save(); RC.beginPath(); RC.rect(a, t, b - a, u - t); RC.clip(); inside(a, t, b - a, u - t); RC.restore(); }
 }
-function drawHall() {
-  FR('#d7ccc8', 0, 0, LW, FLOOR_TOP); for (let x = 0; x < LW; x += 14) FR('#cbbab4', x, 20, 6, 92);
-  FR('#3e2723', 0, 0, LW, 20); FR('#8d6e63', 0, 112, LW, FLOOR_TOP - 112); FR('#6d4c41', 0, 112, LW, 3);
-  for (let x = 10; x < LW; x += 40) FR('#795548', x, 120, 30, 28);
-  FR('#fff59d', 150, 20, 10, 5); FR('#fff59d', 330, 20, 10, 5);
-  // the front door, open to the night
-  FR('#3e2723', 30, 50, 46, FLOOR_TOP - 50); FR('#0b1030', 34, 54, 38, FLOOR_TOP - 54);
-  FR('#5d4037', 66, 54, 10, FLOOR_TOP - 54); FR('#cfe8ff', 40, 60, 26, 30);
-  // the radiator, the key hooks
-  FR('#eceff1', 206, 122, 44, 22); for (let k = 0; k < 7; k++) FR('#cfd8dc', 208 + k * 6, 124, 3, 18);
-  FR('#6d4c41', 150, 92, 30, 4); FR('#ffd23f', 154, 96, 2, 5); FR('#90a4ae', 164, 96, 2, 6);
-  // a mirror
-  FR('#ffd23f', 250, 48, 30, 40); FR('#cfe8ff', 252, 50, 26, 36);
-  // the stairs going up
-  for (let k = 0; k < 9; k++) { const x = 352 + k * 14, y = FLOOR_TOP - 8 - k * 13; FR('#a1887f', x, y, 14, 4); FR('#6d4c41', x, y + 4, 14, FLOOR_TOP - y - 4); }
-  ctx.strokeStyle = '#4e342e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(352, FLOOR_TOP - 30); ctx.lineTo(480, FLOOR_TOP - 147); ctx.stroke();
-  ctx.lineWidth = 1; for (let k = 0; k < 9; k++) { const x = 356 + k * 14; ctx.beginPath(); ctx.moveTo(x, FLOOR_TOP - 32 - k * 13); ctx.lineTo(x, FLOOR_TOP - 10 - k * 13); ctx.stroke(); }
-  FR('#2e2436', 0, FLOOR_TOP - 6, 352, 6);
-  boards('#8d5a3a', '#7f5034');
-  FR('#8e1c2b', 60, FLOOR_TOP + 30, 300, 26); FR('#ffd23f', 64, FLOOR_TOP + 33, 292, 1); FR('#ffd23f', 64, FLOOR_TOP + 52, 292, 1);
-  dimRoom();
+const farX = d => DP.vx * d;                             // how far something d (0..1) of the way to the horizon has slid
+
+/* ---- what's outside: three rows of night city, each further off, a train, rain ---- */
+const CITY = [];
+function cityLayers() {
+  if (CITY.length) return CITY;
+  [['#1c2148', '#5a5f96', 0.34, 20, 46], ['#12163a', '#ffd98a', 0.5, 26, 40], ['#090b20', '#ffc861', 0.62, 34, 30]].forEach(([c, w, dens, bw, base], L) => {
+    const cv2 = newCv(660, 110), g = cv2.getContext('2d'); let x = 0, i = 0;
+    while (x < 660) {
+      const W = bw * (0.6 + h2(i, L) * 0.9) | 0, H = base * (0.6 + h2(i, L + 9) * 1.1) | 0; g.fillStyle = c; g.fillRect(x, 110 - H, W, H);
+      const top = h2(i, L + 20); if (top > 0.7) g.fillRect(x + W / 2 | 0, 110 - H - 9, 1, 9); else if (top > 0.45) { g.fillRect(x + 3, 110 - H - 5, 7, 5); g.fillRect(x + 4, 110 - H - 6, 5, 1); }          // aerials, water tanks
+      for (let yy = 110 - H + 4; yy < 108; yy += 5) for (let xx = x + 3; xx < x + W - 3; xx += 4) if (h2(xx, yy + L * 50) < dens * 0.42) { g.fillStyle = h2(xx + 5, yy) > 0.86 ? '#7fd6ff' : w; g.globalAlpha = 0.45 + h2(yy, xx) * 0.55; g.fillRect(xx, yy, 2, 2); g.globalAlpha = 1; }
+      x += W + (h2(i, L + 40) > 0.7 ? 5 : 0); i++;
+    }
+    CITY.push(cv2);
+  });
+  return CITY;
+}
+const stormy = () => ['street', 'home'].includes(neon().name) && state !== 'title';           // it starts raining on the way home and doesn't stop
+function city(x, y, w, h, top, low, o = {}) {            // painted into a window (already clipped)
+  const n = 6; for (let i = 0; i < n; i++) { const a = mixc(hx(top), hx(low), i / (n - 1)); RF('rgb(' + a.map(v => v + DP.flash * 90 | 0).join(',') + ')', x, y + Math.floor(h * i / n), w, Math.ceil(h / n) + 1); }
+  const gy = y + h + (o.sink || 0);
+  if (!stormy()) { RC.fillStyle = '#fff'; for (let i = 0; i < 26; i++) if ((i * 7 + (classTime >> 5)) % 9) { const sx = mod(i * 67 + farX(0.98), LW), sy = y + (i * 19) % Math.max(8, h * 0.5 | 0); if (sx >= x && sx < x + w) RC.fillRect(sx | 0, sy, 1, 1); }
+    if (o.moon) { const mx = o.moon + farX(0.97); RC.fillStyle = '#fff3c4'; RC.beginPath(); RC.arc(mx, y + 15, 8, 0, 7); RC.fill(); RC.fillStyle = top; RC.beginPath(); RC.arc(mx - 4, y + 13, 7, 0, 7); RC.fill(); } }
+  const L = cityLayers(); RC.drawImage(L[0], Math.round(-90 + farX(0.92)), gy - 110); 
+  if (o.train !== false) { const tx = ((classTime * 1.7) % 1500) - 300 + farX(0.86); if (tx < LW + 20) { RF('#0d1030', x, gy - 25, w, 2); for (let k = 0; k < 6; k++) { const q = Math.round(tx + k * 27); RF('#232a55', q, gy - 33, 25, 8); RF('#ffe9a8', q + 3, gy - 31, 4, 3); RF('#ffe9a8', q + 10, gy - 31, 4, 3); RF('#ffe9a8', q + 17, gy - 31, 4, 3); } } else RF('#0d1030', x, gy - 25, w, 2); }
+  RC.drawImage(L[1], Math.round(-60 + farX(0.82)), gy - 110); RC.drawImage(L[2], Math.round(-110 + farX(0.68)), gy - 110);
+  if ((classTime >> 5) % 2) RF('#ff5252', Math.round(300 + farX(0.92)), gy - 78, 1, 1);
+  if (stormy()) { RC.fillStyle = 'rgba(170,200,240,.34)'; for (let i = 0; i < w / 5; i++) { const q = i * 37.7; RC.fillRect(Math.round(x + (q + classTime * 0.8) % w), Math.round(y + (q * 3.1 + classTime * (5 + i % 3)) % h), 1, 5); } }
+}
+function pane3(x, y, w, h) {                             // the pane itself: a sheen that slides the other way
+  RC.save(); RC.beginPath(); RC.rect(x, y, w, h); RC.clip(); RC.fillStyle = 'rgba(200,225,255,.07)';
+  for (const [o, q] of [[0.25, 12], [0.42, 4], [0.8, 7]]) { const a = x + w * o - DP.vx * 0.35; RC.beginPath(); RC.moveTo(a + h * 0.4, y); RC.lineTo(a + h * 0.4 + q, y); RC.lineTo(a + q, y + h); RC.lineTo(a, y + h); RC.fill(); } RC.restore();
+}
+function speaker3(x, y) {                                // a speaker on a bracket: the cone kicks with the music
+  const [a, b, w, h] = box3(x, y, 20, 30, 0.07, '#15111f', '#0b0912', '#241e33'), k = beatPulse();
+  RF('#2a2338', a + 1, b + 1, w - 2, h - 2); const cx = a + w / 2, r = 6 + (k > 0.55 ? 1 : 0);
+  RC.fillStyle = '#0d0a15'; RC.beginPath(); RC.arc(cx, b + h - 11, r + 1.5, 0, 7); RC.fill(); RC.fillStyle = '#4b4263'; RC.beginPath(); RC.arc(cx, b + h - 11, r, 0, 7); RC.fill(); RC.fillStyle = '#1a1528'; RC.beginPath(); RC.arc(cx, b + h - 11, 2.5 + k * 1.2, 0, 7); RC.fill();
+  RC.fillStyle = '#4b4263'; RC.beginPath(); RC.arc(cx, b + 8, 3, 0, 7); RC.fill(); RF(k > 0.5 ? '#ff4fa3' : '#5a2445', a + 3, b + 2, 2, 1);
+}
+const putArt = c => RC.drawImage(c, 0, 0);
+function dimRoom3() { const l = roomMood().light; if (l != null && l < 1) RF('rgba(10,4,16,' + (1 - l) * 0.6 + ')', 0, 0, LW, LH); }
+function txt(s, x, y, col, font, al) { if (RC !== ctx) { RTXT.push([s, x, y, col, font, al, RC.globalAlpha]); return; } ctx.font = font || 'bold 7px monospace'; ctx.textAlign = al || 'center'; ctx.fillStyle = col; ctx.fillText(s, x, y); ctx.textAlign = 'left'; }
+
+/* ---------- the four places everything started in ---------- */
+let ROOMC = null, ROOMG = null;
+function drawGym() {
+  if (!ROOMC) { ROOMC = newCv(LW, LH); ROOMG = ROOMC.getContext('2d'); ROOMG.imageSmoothingEnabled = false; }
+  const was = DC; RC = DC = ROOMG; RTXT.length = 0;
+  try { drawRoom3(); } finally { RC = ctx; DC = was; ROOMG.globalAlpha = 1; ROOMG.globalCompositeOperation = 'source-over'; }
+  ctx.drawImage(ROOMC, 0, 0); RTXT.forEach(t => { ctx.globalAlpha = t[6]; txt(...t); ctx.globalAlpha = 1; });
+}
+function drawRoom3() {
+  const title = state === 'title', R0 = ROOMS[curRoom()];
+  if (!title && R0 && R0.draw) { R0.draw(); return; }
+  if (!title && stageOf(round) === 2) { drawDiner(); return; }
+  if (!title && stageOf(round) === 3) { drawStreet(); return; }
+  if (!title && stageOf(round) === 4) { drawHome(); return; }
+  const mi = title ? 0 : ROUNDS[Math.min(round, ROUNDS.length - 1)].mood, md = MOODS[mi];
+  putArt(roomArt('gym' + mi, { floor: 'gym', wall: wPlaster(md.wall), side: md.wall, paint(R) {
+    R(md.top, 20, 0, LW - 40, 30); for (let x = 30; x < LW - 20; x += 28) R(shadeHex(md.top, 0.72), x, 0, 3, 30); R(shadeHex(md.top, 0.6), 20, 30, LW - 40, 3);            // the ceiling beams
+    R('#ff6b35', 20, 125, LW - 40, 2); R('#3a3158', 20, 127, LW - 40, 1);                          // the stripe round the room
+    R('#1d1830', 20, FLOOR_TOP - 10, LW - 40, 10); R('#3a3158', 20, FLOOR_TOP - 10, LW - 40, 1); } }));
+  recess3(24, 44, LW - 48, 78, 0.05, shadeHex(md.wall, 0.55), (x, y, w, h) => { city(x, y, w, h, md.win, mixHex(md.win, '#ff9a6b', 0.35), { moon: 396, sink: 4 }); });
+  if (md.glow) {                                         // class lighting: a strip of lamps, on the beat
+    const b = Math.floor(BEAT.n) % 2, pk = 0.55 + 0.45 * beatPulse();
+    for (let i = 0; i < 12; i++) { const on = (i + b) % 2 === 0; RC.fillStyle = md.glow[i % 2]; RC.globalAlpha = on ? pk : 0.25; RC.fillRect(18 + i * 39, 26, 14, 4); RC.globalAlpha = on ? 0.12 * pk : 0.03; RC.beginPath(); RC.moveTo(18 + i * 39, 30); RC.lineTo(32 + i * 39, 30); RC.lineTo(46 + i * 39, FLOOR_TOP); RC.lineTo(4 + i * 39, FLOOR_TOP); RC.fill(); }
+    RC.globalAlpha = 1;
+  }
+  for (let i = 0; i < 4; i++) pane3(26 + i * 108, 44, 104, 78);
+  for (let i = 0; i <= 4; i++) box3(22 + i * 108, 42, 4, 82, 0.03, '#3b3259', '#1d1830', '#4d4374');
+  box3(22, 120, LW - 44, 4, 0.04, '#4d4374', '#1d1830', '#6b5f99');
+  { const [x, y] = box3(LW - 92, 54, 54, 38, 0.02, '#ff6b35', '#a83f1b'); RF('#ffd23f', x + 4, y + 4, 46, 10); txt('NO', x + 27, y + 26, '#fff'); txt('EXCUSES', x + 27, y + 34, '#fff'); }
+  { const [x, y] = box3(286, 58, 28, 28, 0.03, null, '#2b2440'), cx = x + 14, cy = y + 14; RC.fillStyle = '#2b2440'; RC.beginPath(); RC.arc(cx, cy, 15.5, 0, 7); RC.fill(); RC.fillStyle = '#eee'; RC.beginPath(); RC.arc(cx, cy, 13.5, 0, 7); RC.fill();
+    RC.strokeStyle = '#2b2440'; RC.lineWidth = 2; const a1 = classTime * 0.01, a2 = classTime * 0.1; RC.beginPath(); RC.moveTo(cx, cy); RC.lineTo(cx + Math.cos(a1) * 7, cy + Math.sin(a1) * 7); RC.moveTo(cx, cy); RC.lineTo(cx + Math.cos(a2) * 11, cy + Math.sin(a2) * 11); RC.stroke(); }
+  for (const yy of [134, 147]) {                         // the dumbbell rack: two shelves that stand out from the wall
+    const [x, y, w] = box3(132, yy, 120, 3, 0.09, '#5b5080', '#2a2440', '#3b3356');
+    for (let i = 0; i < 7; i++) { const s = 3 + (i + (yy > 140 ? 2 : 0)) % 3, dx = x + 4 + i * (w - 12) / 6.4 | 0; RF('#6d6192', dx, y - 3 - s, 3, 3 + s); RF('#6d6192', dx + 8, y - 3 - s, 3, 3 + s); RF('#4a4268', dx + 1, y - 2 - s, 1, 2 + s); RF('#b9b0d8', dx + 3, y - 2 - (s >> 1), 5, 1); }
+  }
+  { const [x, y, w, h] = box3(300, 134, 64, 6, 0.1, '#453c66', '#241e3b', '#5a4f82'); RF('#2f2849', x, y + h - 2, w, 2); RF('#241e3b', x + 6, y + h, 4, 12); RF('#241e3b', x + w - 10, y + h, 4, 12); }
+  speaker3(44, 50); speaker3(LW - 122, 50);
+}
+const MIXH = {}; function mixHex(a, b, k) { const q = a + b + k; return MIXH[q] || (MIXH[q] = '#' + mixc(hx(a), hx(b), k).map(v => (v | 0).toString(16).padStart(2, '0')).join('')); }
+
+/* Stage 2: Big Belly Burgers. Night street through the window, menu boards over the counter,
+   a fryer that never stops steaming, chequered floor. */
+function drawDiner() {
+  const mi = ROUNDS[Math.min(round, ROUNDS.length - 1)].mood, md = MOODS[mi], t = classTime, L = md.light == null ? 1 : md.light;
+  putArt(roomArt('diner' + mi, { floor: 'diner', wall: wPlaster(md.wall || '#7a1f1f'), side: md.wall || '#7a1f1f', paint(R) {
+    R(md.top || '#5a1414', 20, 0, LW - 40, 32); R('#cfd8dc', 20, 32, LW - 40, 1); R('#90a4ae', 20, 34, LW - 40, 1);
+    for (let i = 0; i < 37; i++) for (let j = 0; j < 2; j++) { R((i + j) % 2 ? '#e6d8bb' : '#b22626', 20 + i * 12, 118 + j * 12, 12, 12); R('rgba(255,255,255,.12)', 20 + i * 12, 118 + j * 12, 12, 1); }
+    R('#cfd8dc', 20, 116, LW - 40, 2); R('#1d1830', 20, FLOOR_TOP - 12, LW - 40, 12); R('#c62828', 20, FLOOR_TOP - 12, LW - 40, 1);
+    if (L < 1) R('rgba(8,4,16,' + (1 - L) * 0.5 + ')', 0, 0, LW, LH); } }));
+  txt('BIG BELLY BURGERS', LW / 2 + 1, 24, '#000', 'bold 11px monospace'); txt('BIG BELLY BURGERS', LW / 2, 23, beatPulse() > 0.25 ? '#ffe36b' : '#ffd23f', 'bold 11px monospace');
+  recess3(24, 44, 136, 70, 0.06, '#2a0c12', (x, y, w, h) => {      // the street
+    city(x, y, w, h - 16, md.winTop || '#28466a', md.win || '#1e3550', { sink: 6 }); RF('#0b0f1c', x, y + h - 18, w, 18); RF('#2a3046', x, y + h - 18, w, 1);
+    for (let i = 0; i < 2; i++) { const cx = Math.round(((t * (1.6 + i) + i * 190) % 420) - 100 + farX(0.4 - i * 0.12)), cy = y + h - 15 + i * 6; if (cx > x - 30 && cx < x + w) { RF(i ? '#26a69a' : '#e4572e', cx, cy, 24, 5); RF(i ? '#26a69a' : '#e4572e', cx + 5, cy - 3, 12, 3); RF('#cfe8ff', cx + 7, cy - 2, 8, 2); RF('#fff7b0', cx + (i ? 0 : 22), cy + 1, 2, 2); RF('#000', cx + 4, cy + 4, 4, 2); RF('#000', cx + 16, cy + 4, 4, 2); } }
+    const px = Math.round(118 + farX(0.3)); RF('#3a3150', px, y + 12, 3, h - 20); RF('#fff3c4', px - 6, y + 10, 15, 3); });
+  pane3(24, 44, 136, 70); box3(88, 44, 3, 70, 0.02, '#5a1414', '#2a0a10'); box3(24, 82, 136, 2, 0.02, '#5a1414', '#2a0a10'); box3(22, 112, 140, 4, 0.05, '#cfd8dc', '#546e7a', '#eceff1');
+  const on = (t % 190) > 6 && (t % 190) < 180 || (t % 7) < 3;     // OPEN, flickering
+  if (on) { RC.globalAlpha = 0.2 + 0.14 * beatPulse(); RF(md.neon || '#ff4fa3', 34, 56, 46, 16); RC.globalAlpha = 1; } txt('OPEN', 57, 68, on ? md.neon || '#ff4fa3' : '#3a2a3a', 'bold 10px monospace');
+  [['BURGER', '4.99'], ['FRIES', '2.49'], ['SHAKE', '3.99']].forEach(([n, pr], i) => {              // the menu, hung out over the counter
+    const [x, y, w, h] = box3(188 + i * 92, 40, 84, 50, 0.05, '#1a1420', '#0c0910', '#2e2436'); RF('#2e2436', x, y, w, 3); RF('#ff4fa3', x + 3, y + h - 2, w - 6, 1);
+    const m = x + w / 2 | 0, ix = m - 6, iy = y + 20; txt(n, m, y + 14, '#ffd23f', 'bold 8px monospace'); txt(pr, m, y + h - 6, '#ff6b35', 'bold 8px monospace');
+    if (i === 0) { RF('#ff9800', ix, iy, 12, 4); RF('#ff9800', ix, iy + 9, 12, 3); RF('#8bc34a', ix - 1, iy + 4, 14, 1); RF('#5d4037', ix, iy + 5, 12, 4); }
+    if (i === 1) { for (let k = 0; k < 5; k++) RF('#ffd23f', ix + 1 + k * 2, iy - (k % 2), 1, 6); RF('#e53935', ix, iy + 5, 11, 7); }
+    if (i === 2) { RF('#f8bbd0', ix + 1, iy + 2, 9, 10); RF('#fff', ix, iy, 11, 3); RF('#e53935', ix + 7, iy - 4, 1, 5); } });
+  // the counter: it comes out into the room; everything on it stands on its top
+  const [cx, cy, cw, ch] = box3(178, 114, 282, 42, 0.09, '#8f1d22', '#4a0f14', '#dfe6ea'); RF('#eceff1', cx, cy, cw, 2); RF('#90a4ae', cx, cy + 2, cw, 2); for (let x = cx + 8; x < cx + cw - 20; x += 34) { RF('#a92a2e', x, cy + 9, 28, ch - 16); RF('#6e1418', x, cy + ch - 9, 28, 2); RF('#c94a4c', x, cy + 9, 28, 1); } RF('#cfd8dc', cx, cy + ch - 4, cw, 4);
+  const top = (x, w, h, col, side) => box3(x, 113 - h, w, h, 0.045, col, side);
+  { const [x, y] = top(196, 24, 16, '#37474f', '#1c262b'); RF('#8bc34a', x + 3, y + 3, 14, 4); RF('#263238', x + 3, y + 9, 18, 4); }
+  { const [x, y, w] = top(296, 42, 17, '#546e7a', '#2c3b42'); RF('#ffb300', x + 4, y + 2, w - 8, 4); for (let k = 0; k < 5; k++) RF('#ffe082', x + 6 + (k * 7 + (t >> 2)) % (w - 12), y + 3 + k % 2, 1, 1); }
+  for (let k = 0; k < 3; k++) { const sy = (t * 0.5 + k * 13) % 34; RC.globalAlpha = 0.35 * (1 - sy / 34); RF('#fff', 306 + k * 12 + Math.round(Math.sin((t + k * 30) * 0.05) * 2), 92 - sy, 4, 4); } RC.globalAlpha = 1;
+  { const [x, y, w] = top(400, 40, 22, '#b71c1c', '#6d0f0f'); RF('#fff', x + 4, y + 2, w - 8, 4); for (const q of [8, 18, 28]) RF('#1a1420', x + q, y + 10, 4, 7); }
+  speaker3(162, 40);
 }
 
-/* ---------- the rooms that only turn up on the crawl's floors ---------- */
+/* Between stages: he walks down the street to the burger place. */
+function drawStreet() {
+  const mi = ROUNDS[Math.min(round, ROUNDS.length - 1)].mood, md = MOODS[mi], t = classTime, L = md.light == null ? 1 : md.light;
+  RF(md.skyTop || '#05081a', 0, 0, LW, 74); RC.save(); RC.beginPath(); RC.rect(0, 0, LW, 74); RC.clip(); city(0, 0, LW, 74, md.skyTop || '#05081a', md.sky || '#111735', { moon: 404, sink: 6 }); RC.restore();
+  const art = roomArt('street' + mi, { floor: 'street', wall: wBrick('#4a3852', '#2c2134'), open: true, paint(R) {
+    R('#241b2e', 0, 70, LW, 4); R('#6a5876', 0, 74, LW, 1); R('#5a5566', 0, FLOOR_TOP - 8, LW, 8); R('#77718a', 0, FLOOR_TOP - 8, LW, 1); if (L < 1) R('rgba(4,4,16,' + (1 - L) * 0.5 + ')', 0, 0, LW, LH); } });
+  RC.drawImage(art, 0, 70, LW, LH - 70, 0, 70, LW, LH - 70);
+  box3(0, 68, LW, 5, 0.05, '#3a2d46', '#1c1526', '#57466a');                                            // the cornice
+  for (const [x, w] of [[14, 30], [64, 30], [116, 30], [438, 28]]) { recess3(x, 84, w, 26, 0.05, '#1a1422', (a, b, c, d) => { const li = (x * 7 + (t >> 9)) % 3; RF(li ? '#16182c' : '#ffcf7a', a, b, c, d); if (!li) { RF('#8a5a34', a, b + d - 7, c, 7); const q = Math.round(a + c / 2 + Math.sin(t * 0.01 + x) * 7); RF('#3a2430', q - 3, b + 8, 6, 6); RF('#3a2430', q - 5, b + 14, 10, 12); } }); box3(x - 2, 110, w + 4, 3, 0.06, '#6a5876', '#2c2134', '#8a7898'); }
+  const shop = (x, w, sign, col, li) => {                 // the shop fronts: lit shelves deep inside, an awning over the pavement
+    RF('#1c1626', x, 78, w, FLOOR_TOP - 86);
+    recess3(x + 6, 96, w - 12, 44, 0.12, li ? '#6b5a3a' : '#151022', (a, b, c, d) => { RF(li ? '#fff0c2' : '#1d1930', a, b, c, d); const s = farX(0.1);
+      for (let r = 0; r < 3; r++) { RF(li ? '#a98a52' : '#2a2440', a, b + 12 + r * 12, c, 2); for (let k = -1; k < c / 7 + 1; k++) { const kx = Math.round(x + 8 + k * 7 + s); RF(li ? ['#e4572e', '#2a9d8f', '#ffd23f', '#6a4c93', '#eceff1'][mod(k + r * 2, 5)] : ['#2f2848', '#262040'][mod(k, 2)], kx, b + 5 + r * 12, 5, 7); } }
+      if (li) { const q = Math.round(x + w * 0.62 + s * 0.6 + Math.sin(t * 0.008) * 6); RF('#3e2723', q, b + 12, 7, 6); RF('#2e7d32', q - 2, b + 18, 11, 26); } });
+    pane3(x + 6, 96, w - 12, 44); const [ax, ay, aw] = box3(x - 2, 90, w + 4, 6, 0.13, null, li ? '#13596b' : '#5a2a18', '#0d3947'); for (let k = 0; k < aw; k += 8) RF((k / 8) & 1 ? '#eceff1' : li ? '#1f7f97' : '#8a4426', ax + k, ay, Math.min(8, aw - k), 8);
+    const on = !li || (t % 160) > 5; if (on && li) { RC.globalAlpha = 0.12 + 0.12 * beatPulse(); RF(col, x + 8, 78, w - 16, 12); RC.globalAlpha = 1; } txt(sign, x + w / 2, 87, on ? col : '#3a2a3a', 'bold 8px monospace'); };
+  shop(170, 110, '24/7  OPEN', '#3ad6ff', true); shop(300, 124, 'GAINZ SUPPLEMENTS', '#ff6b35', false); txt('CLOSED', 362, 122, '#b0bec5', '6px monospace');
+  if (md.siren) { RC.globalAlpha = 0.16; RF((t >> 4) % 2 ? '#ff2a2a' : '#2a6bff', 0, 0, LW, LH); RC.globalAlpha = 1; }
+  drawPuddleLight([[196, 206, 60, '#3ad6ff'], [330, 196, 44, '#ff6b35'], [90, 240, 50, '#ffd98a']]);
+}
+function drawPuddleLight(list) {                         // standing water: the signs lie in it, broken up by the rain
+  RC.save(); RC.globalCompositeOperation = 'lighter';
+  list.forEach(([x, y, w, c]) => { RC.fillStyle = c; for (let r = 0; r < 5; r++) { const k = 1 - Math.abs(r - 2) / 3, o = Math.sin(t2() * 0.07 + r * 1.9 + x) * 3; RC.globalAlpha = 0.075 + 0.05 * k + 0.05 * beatPulse() * k; RC.fillRect(Math.round(x + o - w * k / 2 + farX(0.12)), y + r * 2, Math.round(w * k), 1); } }); RC.restore();
+}
+const t2 = () => classTime;
+
+function drawHome() {
+  const mi = ROUNDS[Math.min(round, ROUNDS.length - 1)].mood, md = MOODS[mi], t = classTime, L = md.light == null ? 1 : md.light;
+  putArt(roomArt('home' + mi, { floor: 'living', wall: wPaper('#4a3b52', '#58466a'), side: '#4a3b52', paint(R) {
+    R('#2e2436', 20, 0, LW - 40, 20); R('#6d5a7a', 20, 20, LW - 40, 2); R('#3e2f2a', 20, 126, LW - 40, 32); for (let x = 26; x < LW - 40; x += 44) { R('#553f36', x, 131, 38, 20); R('#6b5146', x, 131, 38, 1); R('#2c201d', x, 150, 38, 1); } R('#7a5c4c', 20, 124, LW - 40, 2);
+    if (L < 1) R('rgba(10,4,16,' + (1 - L) * 0.4 + ')', 0, 0, LW, LH); } }));
+  recess3(34, 44, 92, 62, 0.07, '#2b1f1c', (x, y, w, h) => { city(x, y, w, h, '#070b22', '#1a2150', { sink: 12, train: false }); if (DP.flash > 0.1) RF('rgba(210,220,255,' + DP.flash * 0.5 + ')', x, y, w, h); });
+  pane3(34, 44, 92, 62); box3(78, 44, 4, 62, 0.02, '#6d4c41', '#3e2723'); box3(34, 74, 92, 3, 0.02, '#6d4c41', '#3e2723'); box3(30, 106, 100, 4, 0.06, '#8d6e63', '#3e2723', '#a1887f');
+  for (const x of [22, 122]) for (let k = 0; k < 5; k++) { const s = Math.round(Math.sin(t * 0.02 + k + x) * (stormy() ? 1.4 : 0.6)); RF(k % 2 ? '#8f1717' : '#b71c1c', x + k * 3 + s, 40, 3, 74); } box3(18, 37, 124, 4, 0.07, '#c9a24a', '#6b531f');
+  { const [x, y, w, h] = box3(268, 92, 68, 66, 0.07, '#7a5648', '#4a332b', '#a1887f'); const fx = x + 13, fw = w - 26, fy = y + 16;      // the fireplace, out into the room
+    RF('#8d6e63', x, y, w, 4); for (let j = 0; j < 9; j++) for (let i = 0; i < 6; i++) RF((i + j) % 3 ? '#6b4a3e' : '#87604f', x + 1 + i * 12 + (j & 1) * 5, y + 7 + j * 7, 10, 5); RF('#1c100e', fx, fy, fw, h - 16);
+    for (let k = 0; k < 4; k++) { RF('#ffd23f', x + 8 + k * 17, y - 7, 5, 5); RF('#ffe98a', x + 8 + k * 17, y - 7, 2, 2); RF('#a1762a', x + 9 + k * 17, y - 2, 3, 2); }                          // his trophies, on YOUR mantel
+    const by = y + h - 4; RF('#5d4037', fx + 3, by - 4, fw - 6, 4); RF('#3e2723', fx + 7, by - 7, fw - 14, 3);
+    if (!(WRK && WRK.collapsed)) for (let k = 0; k < 11; k++) { const n = vn(k * 0.7, t * 0.09), fh = 6 + n * 17 * (1 - Math.abs(k - 5) / 8); RF('#ff5722', fx + 4 + k * 3, by - 7 - fh, 3, fh); RF('#ffab40', fx + 4 + k * 3, by - 7 - fh * 0.62, 3, fh * 0.62); if (k > 2 && k < 8) RF('#fff3c4', fx + 4 + k * 3, by - 7 - fh * 0.26, 3, fh * 0.26); } }
+  recess3(354, 46, 48, FLOOR_TOP - 46, 0.09, '#2b1a18', (x, y, w, h) => { RF((t >> 5) % 6 ? '#ff80ab' : '#f48fb1', x, y, w, h); RF('#c2507e', x, y + h - 26, w, 26); RF('#e76a9a', x + 4, y + h - 34, w - 10, 14); RF('#ffd6e6', x + 6, y + h - 38, 12, 6); RF('#8e2f58', x + farX(0.1) + 30, y + 18, 12, 16); });      // the bedroom, ajar: pink light
+  { const ex = eyeX(), k = clamp((402 - ex) / 400, 0.2, 0.7); for (let i = 0; i < 24; i++) { const q = i / 24, sh = Math.round(q * 9 * k); RF(i % 9 < 1 ? '#553a30' : '#6d4c41', 402 - i, 46 + sh, 1, FLOOR_TOP - 46 - sh * 0 + Math.round(q * 6 * k)); } RF('#ffd23f', 381, 98, 3, 3); }          // the door, standing half open
+  RC.globalAlpha = 0.1; RC.fillStyle = '#ff80ab'; RC.beginPath(); RC.moveTo(356, FLOOR_TOP); RC.lineTo(378, FLOOR_TOP); RC.lineTo(420, LH); RC.lineTo(330, LH); RC.fill(); RC.globalAlpha = 1;
+  if (md.candles) [[286, 86], [212, FLOOR_TOP - 8], [30, FLOOR_TOP + 40]].forEach(([x, y]) => {       // candles and incense: he made himself at home
+    RF('#fff8e1', x, y - 6, 3, 6); RF((t >> 2) % 2 ? '#ffd23f' : '#ff9800', x, y - 9, 3, 3); const sy = (t * 0.4 + x) % 30; RC.globalAlpha = 0.25 * (1 - sy / 30); RF('#cfd8dc', x + Math.round(Math.sin((t + x) * 0.05) * 3), y - 12 - sy, 2, 2); RC.globalAlpha = 1; });
+  if (wifeOn && !scene) drawCharFrame('wife', wifePose() + ((t >> 5) % 2), 340, FLOOR_TOP + 6, 1, null, 0, null);      // the wife, keeping out of it by the bedroom door
+  if (hotYoga) {                                          // hot yoga: the room turns orange and the air wobbles
+    RF('rgba(255,90,0,' + (0.17 + Math.sin(t * 0.05) * 0.04) + ')', 0, 0, LW, LH); RC.fillStyle = 'rgba(255,200,120,.12)';
+    for (let k = 0; k < 8; k++) RC.fillRect((k * 61 + t * 0.7) % LW, LH - ((t * 0.9 + k * 37) % LH), 1, 10); }
+}
+
+/* ---------- the other rooms ---------- */
+function drawLocker() {
+  putArt(roomArt('locker', { floor: 'locker', wall: wTile('#a3ccc6', 10), side: '#7fa9a4', paint(R) {
+    R('#37474f', 20, 0, LW - 40, 20); R('#26a69a', 20, 118, LW - 40, 4); R('#1f867c', 20, 122, LW - 40, 1); R('#455a64', 20, FLOOR_TOP - 6, LW - 40, 6); } }));
+  for (let k = 0; k < 4; k++) { const on = (classTime >> 3) % 37 !== k; box3(44 + k * 106, 20, 40, 3, 0.05, on ? '#f4fbff' : '#8d9aa0', '#5f7178'); if (on) { RC.globalAlpha = 0.06; RC.fillStyle = '#fff'; RC.beginPath(); RC.moveTo(44 + k * 106, 23); RC.lineTo(84 + k * 106, 23); RC.lineTo(104 + k * 106, 80); RC.lineTo(24 + k * 106, 80); RC.fill(); RC.globalAlpha = 1; } }
+  [32, 92].forEach(x => { RF('#78909c', x, 46, 54, 46); RF('#5b7d8c', x + 2, 48, 50, 42); });                 // the mirrors (drawMirrors puts you in them)
+  { const [x, y, w, h] = box3(26, 100, 130, 8, 0.12, '#eceff1', '#90a4ae', '#fafcfd'); RF('#b0bec5', x, y + h - 2, w, 2); for (const q of [0.24, 0.72]) { const sx = x + w * q | 0; RF('#90a4ae', sx - 1, y - 7, 2, 6); RF('#90a4ae', sx - 1, y - 7, 6, 2); RF('#7b929c', sx - 9, y - 1, 20, 2); RF('#607d8b', sx - 2, y + h, 4, 16); } }
+  for (let k = 0; k < 3; k++) {                          // shower stalls: deep, tiled, one of them never turns off
+    const x = 298 + k * 54;
+    recess3(x, 40, 48, FLOOR_TOP - 46, 0.16, '#5f9d96', (a, b, c, d) => { RF('#6fb3ab', a, b, c, d); for (let q = 0; q < d; q += 9) RF('#64a69e', a, b + q, c, 1); RF('#cfd8dc', a + c / 2 - 5, b + 6, 11, 3); RF('#b0bec5', a + c / 2, b, 2, 7);
+      if (k === 1) { RC.fillStyle = 'rgba(210,240,255,.6)'; for (let i = 0; i < 12; i++) RC.fillRect(Math.round(a + c / 2 - 7 + i * 1.3), b + 9 + (i * 23 + classTime * 4) % (d - 10), 1, 6); RC.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 4; i++) RC.fillRect(a + 4 + i * 9 + Math.sin(classTime * 0.03 + i) * 4, b + d - 20 - (classTime * 0.3 + i * 17) % 50, 9, 9); } });
+    for (let s = 0; s < 5; s++) RF(s % 2 ? '#e1f5fe' : '#4fc3f7', x + s * 4, 42 , 4, 74 + (s % 2) * 3 + Math.round(Math.sin(classTime * 0.03 + s + k) * 1.5));      // the curtain, half pulled
+    box3(x + 48, 38, 6, FLOOR_TOP - 40, 0.1, '#8fd0c8', '#4d8f88', '#b9e6e0'); }
+  box3(296, 38, 164, 3, 0.1, '#cfd8dc', '#78909c'); dimRoom3();
+}
+function drawKitchen() {
+  const t = classTime;
+  putArt(roomArt('kitchen', { floor: 'kitchen', wall: wTile('#d5dbdc', 9), side: '#aab3b5', paint(R) { R('#263238', 20, 0, LW - 40, 20); R('#455a64', 20, FLOOR_TOP - 6, LW - 40, 6);
+    for (let i = 0; i < 26; i++) R('rgba(150,110,50,.10)', 140 + h2(i, 1) * 210, 60 + h2(i, 2) * 90, 3 + h2(i, 3) * 6, 2 + h2(i, 4) * 5); } }));
+  recess3(376, 48, 80, 46, 0.14, '#5c6b73', (x, y, w, h) => {                              // the pass: the dining room, and people waiting for their food
+    RF('#6d1a1c', x, y, w, h); RF('#ffd23f', x, y + 6, w, 2); for (let k = 0; k < 4; k++) { const q = Math.round(384 + k * 20 + farX(0.12)), duck = DP.jolt > 0.4 ? 16 : 0, b = Math.round(Math.abs(Math.sin(BEAT.n * Math.PI / 2 + k)) * 1.6) + duck; RF(['#3e2723', '#c98a4b', '#212121', '#8d3b2b'][k], q, y + 17 + b, 8, 5); RF('#e0ac86', q + 1, y + 21 + b, 6, 6); RF(['#1e88e5', '#8e24aa', '#43a047', '#eceff1'][k], q - 2, y + 27 + b, 12, 20); } RF('rgba(255,210,120,.12)', x, y, w, h); });
+  box3(372, 93, 88, 4, 0.09, '#eceff1', '#90a4ae', '#fff'); { const [x, y] = box3(396, 88, 16, 5, 0.06, '#ff9800', '#b26a00'); RF('#8bc34a', x, y + 2, 16, 1); }
+  { const [x, y, w, h] = box3(120, 20, 240, 28, 0.13, '#90a4ae', '#5f727b', '#3c4a51'); RF('#c3d0d6', x, y, w, 2); RF('#6d818a', x, y + h - 4, w, 4); for (let k = 0; k < 11; k++) RF('#607d8b', x + 10 + k * (w - 20) / 10.4 | 0, y + 9, 14, 2); for (const q of [0.25, 0.6]) RF('#ffe0a0', x + w * q | 0, y + h, 22, 2); }          // the hood
+  RF('#90a4ae', 30, 72, 110, 2); for (let k = 0; k < 6; k++) { const s = Math.round(Math.sin(t * 0.04 + k * 2) * (1 + DP.jolt * 3)); RF('#fffde7', 34 + k * 17 + s, 74, 12, 14 + (k % 3) * 2); RF('#9e9e9e', 36 + k * 17 + s, 78, 8, 1); RF('#9e9e9e', 36 + k * 17 + s, 81, 6, 1); }      // the tickets
+  [96, 122].forEach((yy, r) => { const [x, y, w] = box3(158, yy, 154, 3, 0.07, '#a9b8bf', '#5f727b', '#cfd8dc'); for (let k = 0; k < 12; k++) { const h = 9 + (k * 5 + r) % 3, q = x + 3 + k * (w - 14) / 11.2 | 0, c = ['#c62828', '#e0b030', '#43a047', '#1e88e5'][(k + r) % 4]; RF(c, q, y - h, 9, h); RF('rgba(255,255,255,.35)', q + 1, y - h, 2, h); RF('#eceff1', q, y - h + 3, 9, 3); } });
+  RC.globalAlpha = 0.12; for (let k = 0; k < 6; k++) RF('#ffcc80', 130 + k * 40 + Math.sin(t * 0.1 + k) * 3, 56 + ((t + k * 13) % 40), 2, 8); RC.globalAlpha = 1; dimRoom3();
+}
+function drawAlley() {
+  const t = classTime;
+  RC.save(); RC.beginPath(); RC.rect(0, 0, LW, 32); RC.clip(); city(0, 0, LW, 32, '#04060f', '#10163a', { sink: 30 }); RC.restore();
+  RC.drawImage(roomArt('alley', { floor: 'alley', wall: wBrick('#5d3a2e', '#2f1c16'), open: true, paint(R) { R('#3a231b', 0, 30, LW, 3); R('#1a1a22', 0, FLOOR_TOP - 5, LW, 5); for (let i = 0; i < 9; i++) { const x = h2(i, 2) * 460 | 0; R('rgba(0,0,0,.14)', x, 36, 3 + h2(i, 5) * 8, 60 + h2(i, 3) * 60); } } }), 0, 30, LW, LH - 30, 0, 30, LW, LH - 30);
+  recess3(60, 92, 30, FLOOR_TOP - 97, 0.05, '#1c1210', (x, y, w, h) => { RF('#37474f', x, y, w, h); RF('#455a64', x + 3, y + 4, w - 6, 18); RF('#263238', x + 3, y + 26, w - 6, 22); RF('#ffd23f', x + w - 5, y + 28, 2, 3); });
+  { const [x, y, w] = box3(66, 82, 18, 4, 0.12, '#455a64', '#20292d'); RF('#fff59d', x + 3, y + 4, w - 6, 2); RC.globalAlpha = 0.12; RC.fillStyle = '#fff59d'; RC.beginPath(); RC.moveTo(x + 9, y + 6); RC.lineTo(40, FLOOR_TOP + 40); RC.lineTo(112, FLOOR_TOP + 40); RC.fill(); RC.globalAlpha = 1; }
+  [[146, 52], [196, 52], [322, 46]].forEach(([x, y], i) => { recess3(x, y, 30, 26, 0.09, '#2a1814', (a, b, c, d) => { const on = i === 1; RF(on ? '#ffe082' : '#141a3a', a, b, c, d); if (on) { const q = Math.round(210 + farX(0.09) + Math.sin(t * 0.013) * 8); RF('#4a2c22', q - 3, b + 6, 7, 7); RF('#4a2c22', q - 5, b + 13, 11, 14); RF('#c98a4b', a, b, 3, d); RF('#c98a4b', a + c - 3, b, 3, d); } else if (DP.flash > 0.2) RF('#5a68a8', a, b, c, d); }); RF('#3e2723', x + 14, y, 2, 26); box3(x - 3, y + 26, 36, 3, 0.07, '#7a5a4c', '#3a231b', '#96756a'); });
+  txt('LEG DAY', 120, 132, '#7e57c2', 'bold 13px monospace', 'left'); txt('JAMAL WOZ ERE', 236, 120, '#26a69a', 'bold 9px monospace', 'left');
+  box3(300, 30, 5, FLOOR_TOP - 34, 0.05, '#546e7a', '#2c3a41'); for (const y of [60, 110]) box3(298, y, 9, 4, 0.06, '#607d8b', '#2c3a41');                       // the downpipe
+  for (let k = 0; k < 3; k++) {                          // the fire escape: landings you can see the underside of
+    const [x, y, w] = box3(386, 44 + k * 36, 80, 3, 0.16, '#2b2b33', '#121217', '#1c1c24'); for (let s = 0; s <= w; s += 7) RF('#2b2b33', x + s, y - 9, 1, 9); RF('#3b3b46', x, y - 10, w + 1, 1);
+    RC.strokeStyle = '#24242c'; RC.lineWidth = 2; RC.beginPath(); RC.moveTo(k % 2 ? x + 4 : x + w - 6, y); RC.lineTo(k % 2 ? x + w - 6 : x + 4, y + 40); RC.moveTo((k % 2 ? x + 4 : x + w - 6) + 6, y); RC.lineTo((k % 2 ? x + w - 6 : x + 4) + 6, y + 40); RC.stroke(); }
+  drawPuddleLight([[210, 214, 62, '#7986cb'], [286, 184, 40, '#ff4081'], [76, 200, 40, '#fff59d'], [390, 238, 54, '#ff4081']]); dimRoom3();
+}
+function drawHall() {
+  putArt(roomArt('hall', { floor: 'hall', wall: wPaper('#b9a89f', '#a99387'), side: '#8d7a70', paint(R) {
+    R('#3e2723', 20, 0, LW - 40, 20); R('#6d4c41', 20, 20, LW - 40, 2); R('#7d5f53', 20, 114, LW - 40, 44); R('#a1887f', 20, 111, LW - 40, 3); for (let x = 26; x < LW - 40; x += 40) { R('#6d5044', x, 120, 32, 26); R('#54392f', x, 120, 32, 1); R('#97786a', x, 145, 32, 1); } R('#2e2436', 20, FLOOR_TOP - 6, LW - 40, 6); } }));
+  for (const x of [150, 330]) box3(x - 4, 20, 18, 5, 0.1, '#fff1b8', '#a1887f');
+  recess3(32, 52, 42, FLOOR_TOP - 52, 0.11, '#4a3028', (x, y, w, h) => { city(x, y, w, h - 22, '#070b22', '#1a2150', { sink: 8, train: false }); RF('#3a3646', x, y + h - 22, w, 22); RF('#2b2834', x + 8, y + h - 22, w - 20, 22); RF('#1a1822', x, y + h - 24, w, 2); if (DP.flash > 0.1) RF('rgba(210,220,255,' + DP.flash * 0.4 + ')', x, y, w, h); });      // the front door, open to the night
+  { const sw = 14; for (let i = 0; i < sw; i++) { const q = i / sw; RF(i % 6 < 1 ? '#4a332b' : '#5d4037', 74 + i, 52 - Math.round(q * 3), 1, FLOOR_TOP - 52 + Math.round(q * 9)); } RF('#ffd23f', 84, 108, 2, 3); }
+  { const [x, y, w, h] = box3(206, 124, 44, 24, 0.06, '#eceff1', '#90a4ae', '#fff'); for (let k = 0; k < 8; k++) { RF('#cfd8dc', x + 2 + k * (w - 4) / 8 | 0, y + 2, 1, h - 4); RF('#fff', x + 4 + k * (w - 4) / 8 | 0, y + 2, 1, h - 4); } }
+  { const [x, y] = box3(150, 90, 30, 4, 0.04, '#6d4c41', '#3e2723'); RF('#ffd23f', x + 4, y + 4, 2, 5); RF('#90a4ae', x + 14, y + 4, 2, 6); RF('#e4572e', x + 22, y + 4, 2, 8); }
+  RF('#c9a24a', 250, 48, 30, 40); RF('#e6c878', 250, 48, 30, 1); RF('#33404c', 252, 50, 26, 36);              // the mirror
+  for (let k = 8; k >= 0; k--) { const x = 348 + k * 13, y = FLOOR_TOP - 8 - k * 13; const [a, b, w, h] = box3(x, y, 13, FLOOR_TOP - y - 1, 0.1, '#6d4c41', '#4a332b', '#b5988b'); RF('#c4a899', a, b, w, 3); RF('#8e1c2b', a + 2, b, Math.max(1, w - 5), 2); RF('#5a3d33', a + w - 1, b + 3, 1, h - 3); }          // the stairs
+  RC.lineWidth = 1; RC.strokeStyle = '#4e342e'; { const ex = eyeX(), X = a => ex + (a - ex) * 1.16, Y = b => EYE + (b - EYE) * 1.16; for (let k = 0; k < 9; k++) { const x = Math.round(X(354 + k * 13)) + 0.5; RC.beginPath(); RC.moveTo(x, Y(FLOOR_TOP - 36 - k * 13)); RC.lineTo(x, Y(FLOOR_TOP - 8 - k * 13)); RC.stroke(); } RC.lineWidth = 3; RC.strokeStyle = '#5d4037'; RC.beginPath(); RC.moveTo(X(350), Y(FLOOR_TOP - 32)); RC.lineTo(X(470), Y(FLOOR_TOP - 152)); RC.stroke(); const px = Math.round(X(346)); RF('#6d4c41', px, Math.round(Y(FLOOR_TOP - 40)), 5, 46); RF('#8d6e63', px - 1, Math.round(Y(FLOOR_TOP - 43)), 7, 4); }
+  dimRoom3();
+}
 function drawSpin() {                                    // THE SPIN STUDIO: dark, neon, a mirror wall, the instructor's podium
-  FR('#1b1430', 0, 0, LW, FLOOR_TOP); FR('#0e0a1e', 0, 0, LW, 20);
-  FR('#2a2148', 20, 40, LW - 40, 80); FR('#3a2f63', 22, 42, LW - 44, 76);                 // the mirror wall
-  ctx.globalAlpha = 0.25; for (let k = 0; k < 6; k++) FR('#fff', 40 + k * 80, 46, 3, 66); ctx.globalAlpha = 1;
-  const pulse = (classTime >> 4) % 2;
-  FR(pulse ? '#ff4fa3' : '#c2185b', 0, 30, LW, 2); FR(pulse ? '#4dd0e1' : '#00838f', 0, 126, LW, 2);      // neon strips
-  ctx.globalAlpha = 0.07; FR(pulse ? '#ff4fa3' : '#4dd0e1', 0, 0, LW, FLOOR_TOP); ctx.globalAlpha = 1;
-  FR('#263238', 214, 120, 52, 30); FR('#37474f', 210, 118, 60, 4);                        // the podium
-  FR('#ff4fa3', 226, 128, 28, 4); ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('RPM', 240, 141); ctx.textAlign = 'left';
-  FR('#120d22', 0, FLOOR_TOP - 6, LW, 6);
-  boards('#2b2346', '#272040');
-  ctx.globalAlpha = 0.12; ctx.fillStyle = pulse ? '#ff4fa3' : '#4dd0e1'; ctx.beginPath(); ctx.ellipse(240, FLOOR_TOP + 40, 160, 22, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-  dimRoom();
+  const k = beatPulse(), odd = Math.floor(BEAT.n) & 1, A1 = '#ff4fa3', B1 = '#4dd0e1';
+  putArt(roomArt('spin', { floor: 'spin', wall: wPlaster('#1f1738'), side: '#1b1430', paint(R) { R('#0e0a1e', 20, 0, LW - 40, 20); R('#120d22', 20, FLOOR_TOP - 6, LW - 40, 6); R('#3a2f63', 20, 40, LW - 40, 80); R('#1a1431', 22, 42, LW - 44, 76); } }));
+  for (let x = 20; x <= LW - 20; x += 88) RF('#3a2f63', x, 40, 1, 80);
+  RC.globalAlpha = 0.45 + 0.55 * k; RF(odd ? A1 : B1, 20, 31, LW - 40, 2); RF(odd ? B1 : A1, 20, 125, LW - 40, 2); RC.globalAlpha = 1;      // the strips swap on the beat
+  for (let i = 0; i < 22; i++) { const h = 2 + Math.floor((vn(i * 0.9, classTime * 0.12) * 0.6 + k * 0.6) * 9); for (let j = 0; j < h; j++) RF(j > 6 ? '#ff4fa3' : j > 3 ? '#b36bff' : '#4dd0e1', 176 + i * 6, 115 - j * 3, 4, 2); }                   // the graph on the mirror
+  const [x, y, w, h] = box3(312, 124, 60, 30, 0.14, '#263238', '#12191c', '#43555e'); RF('#37474f', x, y, w, 3); RC.globalAlpha = 0.5 + 0.5 * k; RF(A1, x + 8, y + 9, w - 16, 3); RC.globalAlpha = 1; txt('RPM ' + (96 + (classTime >> 6) % 9), x + w / 2, y + h - 7, '#fff', 'bold 6px monospace'); speaker3(40, 44); speaker3(LW - 60, 44); dimRoom3();
 }
 function drawPool() {                                    // THE POOL: tiles, the water along the back, lane ropes, the smell of chlorine
-  tiles('#b3e5fc', '#a7dcf5', 10, 20, FLOOR_TOP - 30);
-  FR('#01579b', 0, 0, LW, 20); for (let k = 0; k < 5; k++) FR('#e1f5fe', 30 + k * 100, 20, 50, 3);
-  FR('#0277bd', 60, 34, 120, 22); ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText('NO DIVING', 78, 49);
-  // the water
-  const wy = FLOOR_TOP - 30;
-  FR('#0288d1', 0, wy, LW, 30); FR('#4fc3f7', 0, wy, LW, 2);
-  for (let k = 0; k < 4; k++) for (let x = (classTime * 0.3 + k * 17) % 24 - 24; x < LW; x += 24) FR('#81d4fa', x, wy + 6 + k * 6, 10, 1);
-  [wy + 10, wy + 20].forEach(y => { for (let x = 0; x < LW; x += 8) FR(((x / 8) | 0) % 2 ? '#ffd23f' : '#e53935', x, y, 6, 2); });
-  FR('#eceff1', 0, FLOOR_TOP - 4, LW, 4); FR('#b0bec5', 0, FLOOR_TOP, LW, 1);              // the pool edge
-  tiles('#cfd8dc', '#c3cdd1', 12, FLOOR_TOP + 1, LH);
-  ctx.globalAlpha = 0.1; ctx.fillStyle = '#4fc3f7'; ctx.beginPath(); ctx.ellipse(170, FLOOR_TOP + 50, 60, 10, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-  dimRoom();
+  const t = classTime, wy = FLOOR_TOP - 34;
+  putArt(roomArt('pool', { floor: 'pool', wall: wTile('#a5d8ee', 10), side: '#7fb4cc', paint(R) { R('#01579b', 20, 0, LW - 40, 20); R('#0277bd', 20, 92, LW - 40, 5); R('#e1f5fe', 20, 97, LW - 40, 1); } }));
+  for (let k = 0; k < 4; k++) box3(40 + k * 110, 20, 50, 3, 0.05, '#f4fbff', '#5f95ad');
+  recess3(216, 34, 220, 48, 0.08, '#4d8aa5', (x, y, w, h) => city(x, y, w, h, '#0a1030', '#2a3a72', { sink: 8, moon: 380 })); pane3(216, 34, 220, 48); for (let x = 216; x <= 436; x += 44) box3(x - 1, 34, 3, 48, 0.02, '#e1f5fe', '#78a9be');
+  { const [x, y] = box3(60, 34, 120, 22, 0.02, '#0277bd', '#014a77'); txt('NO DIVING', x + 60, y + 15, '#fff', 'bold 9px monospace'); }
+  // the water: it runs away under the far wall, the lanes with it; a hit in the room sends a wave across
+  const j = DP.jolt, S = r => 0.8 + r * 0.006; RF('#0277bd', 20, wy, LW - 40, 31);
+  for (let r = 0; r < 30; r += 2) { const s = dpS(wy + r), a = (Math.sin(t * 0.03 + r * 0.5) + Math.sin(t * 0.017 - r * 0.31)) * (1.5 + j * 6); RF(r % 4 ? '#0288d1' : '#0396dd', 20, wy + r, LW - 40, 2); RC.fillStyle = r < 8 ? '#5cc4f0' : '#7fd8fa'; for (let q = -5; q < 6; q++) { const px = 240 + (q * 46 + a * 4 + (r * 29) % 40) * s * 1.05; if (px > 22 && px < LW - 34) RC.fillRect(Math.round(px), wy + r, 7 + (r % 3) * 3, 1); } }
+  [9, 20].forEach((r, i) => { for (let q = -34; q < 35; q++) { const px = 240 + q * 9 * dpS(wy + r), b = Math.sin(t * 0.06 + q * 0.6 + i) * (0.9 + j * 4); if (px > 20 && px < LW - 27) RF(q & 1 ? '#ffd23f' : '#e53935', Math.round(px), Math.round(wy + r + b), 6, 2); } });
+  { const dx = Math.round(330 + Math.sin(t * 0.004) * 90), dy = Math.round(wy + 13 + Math.sin(t * 0.06) * (1.2 + j * 5)); RF('#ffd23f', dx, dy, 9, 5); RF('#ffd23f', dx + 6, dy - 4, 5, 5); RF('#ff7043', dx + 11, dy - 2, 3, 1); RF('#212121', dx + 8, dy - 3, 1, 1); }      // somebody left their duck
+  RF('#eceff1', 0, FLOOR_TOP - 4, LW, 4); RF('#9fb0b8', 0, FLOOR_TOP - 1, LW, 1); for (const q of [100, 200, 300, 410]) if (q !== 240) { const [x, y, w] = box3(q - 11, FLOOR_TOP - 16, 22, 13, 0.1, '#eceff1', '#90a4ae', '#fff'); RF('#0277bd', x + 2, y + 5, w - 4, 5); txt(String((q / 100 | 0)), x + w / 2, y + 10, '#fff', 'bold 5px monospace'); }
+  dimRoom3();
 }
 function drawFreezer() {                                 // THE FREEZER: steel, frost, the strip curtain, your breath in the air
-  FR('#9fb3c8', 0, 0, LW, FLOOR_TOP); for (let x = 0; x < LW; x += 24) FR('#8ea3b9', x, 20, 2, FLOOR_TOP - 20);
-  FR('#37474f', 0, 0, LW, 20);
-  ctx.fillStyle = '#e1f5fe'; for (let x = 0; x < LW; x += 9) { const h = 3 + ((x * 7) % 5); ctx.fillRect(x, 20, 3, h); }     // frost hanging off the ceiling
-  [[40, 64], [40, 104], [300, 64], [300, 104]].forEach(([x, y]) => { FR('#78909c', x, y, 140, 3); for (let k = 0; k < 8; k++) FR(k % 3 ? '#a1887f' : '#cfd8dc', x + 4 + k * 17, y - 14, 13, 14); });
-  // the strip curtain in the doorway
-  FR('#455a64', 200, 30, 80, 4); for (let k = 0; k < 8; k++) { ctx.globalAlpha = 0.45; FR('#e1f5fe', 202 + k * 10, 34, 7, FLOOR_TOP - 40 + Math.sin(classTime * 0.05 + k) * 2); } ctx.globalAlpha = 1;
-  FR('#546e7a', 0, FLOOR_TOP - 6, LW, 6);
-  tiles('#90a4ae', '#86999f', 8, FLOOR_TOP, LH);
-  ctx.globalAlpha = 0.16; for (let k = 0; k < 14; k++) FR('#fff', (k * 53 + classTime * 0.4) % LW, 30 + ((k * 37 + classTime * 0.2) % (FLOOR_TOP + 40)), 2, 2); ctx.globalAlpha = 1;
-  FR('rgba(120,180,255,.10)', 0, 0, LW, LH);
-  dimRoom();
+  putArt(roomArt('freezer', { floor: 'freezer', wall: wSteel('#8fa6bb'), side: '#6f869b', paint(R) { R('#37474f', 20, 0, LW - 40, 20); R('#546e7a', 20, FLOOR_TOP - 6, LW - 40, 6);
+    for (let x = 20; x < LW - 20; x += 3) { const h = 2 + vn(x / 9, 4) * 9 + (h2(x, 1) > 0.8 ? 7 : 0); R('#e8f6fd', x, 20, 2, h | 0); }                                    // frost and icicles off the ceiling
+    for (let x = 20; x < LW - 20; x += 2) { const h = vn(x / 14, 8) * 9; R('rgba(232,246,253,.7)', x, FLOOR_TOP - 6 - h | 0, 2, h + 6 | 0); } } }));
+  for (const X of [36, 304]) for (const yy of [66, 106]) { const [x, y, w] = box3(X, yy, 138, 3, 0.1, '#90a4ae', '#55676f', '#b0bec5'); for (let k = 0; k < 8; k++) { const q = x + 3 + k * (w - 18) / 7.2 | 0, h = 13 + (k * 7 + yy) % 4; RF(k % 3 ? '#a1887f' : '#cfd8dc', q, y - h, 14, h); RF(k % 3 ? '#c2a89d' : '#eceff1', q, y - h, 14, 1); RF('rgba(0,0,0,.18)', q + 12, y - h, 2, h); RF('#e8f6fd', q + 2, y - h - 1, 9, 1); if (k % 3) RF('#1e88e5', q + 3, y - h + 5, 6, 3); } }
+  recess3(200, 34, 80, FLOOR_TOP - 38, 0.1, '#5c7384', (x, y, w, h) => { RF('#16222c', x, y, w, h); RF('#7a3224', x, y + h - 14, w, 14); RF('#ffcf7a', x + 12, y + 14, 14, 3); });
+  for (let k = 0; k < 8; k++) { const s = Math.round(Math.sin(classTime * 0.05 + k) * (1 + DP.jolt * 5)); RC.globalAlpha = 0.42; RF(k % 2 ? '#e1f5fe' : '#b3d9ec', 201 + k * 10 + s, 34, 9, FLOOR_TOP - 40); RC.globalAlpha = 0.5; RF('#fff', 202 + k * 10 + s, 34, 1, FLOOR_TOP - 40); } RC.globalAlpha = 1; box3(196, 30, 88, 5, 0.07, '#607d8b', '#2f4049');
+  RF('rgba(120,180,255,.10)', 0, 0, LW, LH); dimRoom3();
 }
 function drawPlay() {                                    // THE PLAY CORNER: a mural, the ball pit, the slide nobody fits down
-  FR('#fff3c4', 0, 0, LW, FLOOR_TOP); FR('#e53935', 0, 0, LW, 20);
-  [['#ff7043', 30], ['#42a5f5', 130], ['#66bb6a', 230], ['#ab47bc', 330]].forEach(([c, x]) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 40, 70, 28, 0, 7); ctx.fill(); });   // the mural
-  ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#e53935'; ctx.textAlign = 'center'; ctx.fillText('FUN ZONE', 240, 44); ctx.textAlign = 'left';
-  // the ball pit along the back
-  FR('#1e88e5', 300, 104, 170, 50); FR('#1565c0', 300, 104, 170, 4);
-  const bc = ['#e53935', '#ffd23f', '#43a047', '#1e88e5', '#ff4fa3'];
-  for (let i = 0; i < 60; i++) { ctx.fillStyle = bc[i % 5]; ctx.beginPath(); ctx.arc(306 + (i * 37) % 160, 112 + ((i * 13) % 36), 3, 0, 7); ctx.fill(); }
-  // the slide
-  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(40, 60); ctx.lineTo(56, 60); ctx.lineTo(150, FLOOR_TOP - 4); ctx.lineTo(126, FLOOR_TOP - 4); ctx.fill();
-  FR('#43a047', 30, 56, 32, 6); FR('#2e7d32', 34, 62, 4, FLOOR_TOP - 62); FR('#2e7d32', 54, 62, 4, FLOOR_TOP - 62);
-  FR('#c62828', 0, FLOOR_TOP - 6, LW, 6);
-  tiles('#fafafa', '#e53935', 16, FLOOR_TOP, LH);
-  dimRoom();
+  putArt(roomArt('play', { floor: 'play', wall: wPlaster('#e2cf9a'), side: '#b8a470', paint(R, g) { R('#b83230', 20, 0, LW - 40, 20); for (let x = 20; x < LW - 20; x += 16) { g.fillStyle = (x / 16) & 1 ? '#d8b23a' : '#b83230'; g.beginPath(); g.moveTo(x, 20); g.lineTo(x + 16, 20); g.lineTo(x + 8, 30); g.fill(); }
+    [['#c9623f', 96, 74, 26], ['#4a86b8', 176, 66, 22], ['#5fa065', 256, 78, 24], ['#8f58a0', 336, 64, 20]].forEach(([c, x, y, r], i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.arc(x - 6, y - 7, r * 0.45, 0, 7); g.fill(); R('#2a2036', x - 7, y - 4, 3, 4); R('#2a2036', x + 5, y - 4, 3, 4); R('#2a2036', x - 5, y + 6, 10, 2); });
+    R('#5fa065', 20, 132, LW - 40, 20); for (let x = 20; x < LW - 20; x += 7) R('#74b87a', x, 129 + (x % 3), 3, 5); R('#9a2a28', 20, FLOOR_TOP - 6, LW - 40, 6); } }));
+  txt('FUN ZONE', 241, 47, '#7a1f1e', 'bold 12px monospace'); txt('FUN ZONE', 240, 46, '#e53935', 'bold 12px monospace');
+  { const [x, y, w, h] = box3(28, 60, 34, FLOOR_TOP - 62, 0.1, null, '#256b2a', '#5fc065'); RF('#2e7d32', x, y, 4, h); RF('#2e7d32', x + w - 4, y, 4, h); RF('#43a047', x, y, w, 6); for (let k = 0; k < 6; k++) RF('#ffd23f', x + 4, y + 16 + k * 14, w - 8, 3); RF('#e53935', x - 3, y - 16, w + 6, 4); RF('#c62828', x + 3, y - 20, w - 6, 4); }      // the tower and its ladder
+  { const ex = eyeX(), P = (a, b, k) => [ex + (a - ex) * k, EYE + (b - EYE) * k], a = P(60, 68, 1.1), b = P(140, FLOOR_TOP - 6, 1.2); for (const [o, c, w] of [[0, '#b8902a', 20], [3, '#ffd23f', 14], [6, '#e8b830', 8]]) { RC.fillStyle = c; RC.beginPath(); RC.moveTo(a[0] + o, a[1]); RC.lineTo(a[0] + o + w * 0.8, a[1]); RC.lineTo(b[0] + o + w * 1.3, b[1]); RC.lineTo(b[0] + o, b[1]); RC.fill(); } }      // the slide
+  const bc = ['#e53935', '#ffd23f', '#43a047', '#42a5f5', '#ff4fa3'], [x, y, w, h] = box3(300, 116, 158, 40, 0.1, null, '#0d3f73', '#1565c0');      // the ball pit: the balls jump when the room does
+  RF('#0d47a1', x, y - 6, w, h); if (!DP.balls) DP.balls = Array.from({ length: 74 }, (_, i) => ({ u: h2(i, 1), d: h2(i, 2), z: 0, v: 0, c: bc[i % 5] })).sort((a, b) => b.d - a.d);
+  DP.balls.forEach(q => { const px = Math.round(x + 4 + q.u * (w - 8)), py = Math.round(y + 3 - q.d * 9 - q.z); RC.fillStyle = q.c; RC.beginPath(); RC.arc(px, py, 3.4, 0, 7); RC.fill(); RF('rgba(255,255,255,.55)', px - 2, py - 2, 1, 1); });
+  RF('#1e88e5', x, y + 6, w, h - 6); RF('#64b5f6', x, y + 6, w, 2); for (let k = 0; k < 5; k++) { RC.fillStyle = bc[k]; RC.beginPath(); RC.arc(x + 18 + k * (w - 36) / 4, y + 24, 7, 0, 7); RC.fill(); } dimRoom3();
+}
+const TREES = [];
+function trees(L) {                                      // three rows of park, each closer
+  if (TREES[L]) return TREES[L]; const c = newCv(700, 130), g = c.getContext('2d'), col = [['#0f1a24', '#142330'], ['#122018', '#1a2e22'], ['#17271a', '#223a26']][L], n = [15, 11, 8][L];
+  for (let i = 0; i < n; i++) { const x = (i + 0.5 + (h2(i, L) - 0.5) * 0.6) * 700 / n, r = 22 + L * 5 + h2(i, L + 3) * 12, y = 130 - (46 + L * 4 + h2(i, L + 6) * 18); g.fillStyle = L < 2 ? '#0a0f12' : '#120d0b'; g.fillRect(x - 2 - L, y, 4 + L * 2, 130 - y);
+    for (let q = 0; q < 26; q++) { const a = h2(i * 31 + q, L) * 6.28, d = Math.sqrt(h2(q, i + L * 9)) * r, k = -Math.sin(a) * d; g.fillStyle = k > r * 0.2 ? col[1] : col[0]; const s = 7 + h2(q, i) * 7 | 0; g.fillRect(x + Math.cos(a) * d - s / 2 | 0, y + Math.sin(a) * d * 0.8 - s / 2 | 0, s, s); } }
+  return (TREES[L] = c);
 }
 function drawPark() {                                    // THE PARK: trees against the night, the path, the fountain
-  FR('#0b0820', 0, 0, LW, FLOOR_TOP); FR('#120e2c', 0, 60, LW, 60);
-  ctx.fillStyle = '#fff'; for (let i = 0; i < 30; i++) if ((i * 7 + (classTime >> 5)) % 9) ctx.fillRect((i * 67) % LW, (i * 19) % 70 + 4, 1, 1);
-  ctx.fillStyle = '#fff6c8'; ctx.beginPath(); ctx.arc(420, 34, 9, 0, 7); ctx.fill();
-  ctx.fillStyle = '#1b2a1e'; for (let i = 0; i < 9; i++) { const x = i * 58 + 10; ctx.beginPath(); ctx.arc(x, 96, 26 + (i % 3) * 4, 0, 7); ctx.fill(); ctx.fillRect(x - 3, 96, 6, 60); }
-  FR('#1f3324', 0, 120, LW, FLOOR_TOP - 120);
-  // the fountain
-  FR('#546e7a', 196, 118, 88, 30); FR('#78909c', 192, 114, 96, 5); FR('#90a4ae', 236, 92, 8, 24);
-  ctx.globalAlpha = 0.5; for (let k = 0; k < 6; k++) FR('#81d4fa', 238 + Math.sin(classTime * 0.2 + k) * 3, 80 + ((classTime + k * 9) % 34), 2, 4); ctx.globalAlpha = 1;
-  FR('#263238', 0, FLOOR_TOP - 6, LW, 6);
-  FR('#2e3d2f', 0, FLOOR_TOP, LW, LH - FLOOR_TOP);
-  FR('#6d5d4b', 0, FLOOR_TOP + 30, LW, 40); for (let x = 0; x < LW; x += 20) FR('#5d4f40', x, FLOOR_TOP + 30, 1, 40);   // the path
-  dimRoom();
+  const t = classTime, w = i => Math.round(Math.sin(t * 0.018 + i) * (0.8 + i * 0.5));
+  RC.save(); RC.beginPath(); RC.rect(0, 0, LW, 132); RC.clip(); city(0, 0, LW, 112, '#070620', '#1c2450', { sink: 4, moon: 420, train: false });
+  for (let L = 0; L < 3; L++) RC.drawImage(trees(L), Math.round(-110 + farX([0.6, 0.38, 0.16][L]) + w(L)), 2 + L * 3); RC.restore();
+  RC.drawImage(roomArt('park', { floor: 'park', wall: (x, y) => lit(hx('#24391f'), stepk(0.7 + vn(x / 20, y / 5) * 0.4 + (h2(x, y) > 0.85 ? 0.25 : 0) + (y - 126) * 0.006)), open: true, paint(R) { for (let x = 0; x < LW; x += 3) R('#2c4527', x, 124 + (h2(x, 1) * 4 | 0), 2, 4); } }), 0, 128, LW, LH - 128, 0, 128, LW, LH - 128);
+  for (let x = 8; x < LW; x += 26) if (Math.abs(x - 354) > 58) { box3(x, 122, 3, 34, 0.03, '#1b2226', '#0c1012'); RF('#1b2226', x, 119, 3, 3); } RF('#1b2226', 0, 128, 300, 2); RF('#1b2226', 408, 128, 72, 2);                        // the railings
+  { const [x, y, ww, h] = box3(306, 126, 96, 30, 0.12, '#546e7a', '#34464f', '#0f4a6b'); RF('#78909c', x, y, ww, 4); RF('#90a4ae', x, y, ww, 1); for (let k = 0; k < 6; k++) RF('#4a626d', x + 4 + k * 17, y + 9, 12, h - 14);      // the fountain
+    const cx = x + ww / 2 | 0; RF('#78909c', cx - 5, y - 24, 10, 24); RF('#90a4ae', cx - 14, y - 26, 28, 4); RC.fillStyle = 'rgba(150,215,250,.75)'; for (let k = 0; k < 26; k++) { const q = ((t * 1.1 + k * 7) % 44) / 44, d = (k % 2 ? 1 : -1) * (6 + (k % 5) * 4), yy = y - 30 - Math.sin(q * Math.PI * 0.62 + 0.5) * 16 + q * q * 44; if (yy < y + 2) RC.fillRect(Math.round(cx + d * q * 1.5), Math.round(yy), 1, 3); } }
+  dimRoom3();
 }
 function drawCarPark() {                                 // THE CAR PARK: concrete, pillars, the strip lights, level 2
-  FR('#5f6368', 0, 0, LW, FLOOR_TOP); FR('#3c4043', 0, 0, LW, 24);
-  for (let k = 0; k < 5; k++) { const on = (classTime + k * 71) % 300 > 6; FR(on ? '#fffde7' : '#555', 30 + k * 100, 26, 44, 3); if (on) { ctx.globalAlpha = 0.06; FR('#fffde7', 10 + k * 100, 29, 84, 90); ctx.globalAlpha = 1; } }
-  [70, 240, 410].forEach(x => { FR('#80868b', x - 14, 24, 28, FLOOR_TOP - 24); FR('#ffd23f', x - 14, FLOOR_TOP - 28, 28, 6); FR('#212121', x - 14, FLOOR_TOP - 22, 28, 2); });
-  ctx.font = 'bold 16px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('P2', 228, 70);
-  FR('#3c4043', 0, FLOOR_TOP - 6, LW, 6);
-  FR('#4a4e52', 0, FLOOR_TOP, LW, LH - FLOOR_TOP);
-  for (let x = 20; x < LW; x += 70) FR('#e0e0e0', x, FLOOR_TOP + 8, 2, 30);                  // bay lines
-  ctx.globalAlpha = 0.2; FR('#000', 120, FLOOR_TOP + 60, 80, 6); ctx.globalAlpha = 1;
-  dimRoom();
+  const t = classTime;
+  putArt(roomArt('carpark', { floor: 'carpark', wall: wConcrete('#63686d'), side: '#4a4e52', paint(R) { R('#33373a', 20, 0, LW - 40, 26); for (let x = 40; x < LW - 20; x += 50) R('#26292b', x, 0, 10, 26); R('#ffd23f', 20, 128, LW - 40, 3); R('#3c4043', 20, FLOOR_TOP - 6, LW - 40, 6); } }));
+  recess3(20, 58, LW - 40, 42, 0.12, '#3a3e42', (x, y, w, h) => { city(x, y, w, h, '#060a1e', '#232c5c', { sink: 14 }); }); box3(20, 98, LW - 40, 5, 0.07, '#7d8389', '#3f4448', '#9aa0a6');                              // open to the city
+  { const q = (t % 760) / 760; if (q < 0.34) { const x = Math.round(-60 + q / 0.34 * 600), g = RC.createLinearGradient(x - 70, 0, x + 70, 0); g.addColorStop(0, 'rgba(255,240,190,0)'); g.addColorStop(0.5, 'rgba(255,240,190,.16)'); g.addColorStop(1, 'rgba(255,240,190,0)'); RC.fillStyle = g; RC.fillRect(x - 70, 100, 140, FLOOR_TOP - 100 + 30); } }                    // somebody driving up the ramp: their lights slide along the wall
+  for (let k = 0; k < 5; k++) { const on = (t + k * 71) % 300 > 6; box3(34 + k * 92, 25, 44, 3, 0.06, on ? '#fffde7' : '#555', '#2b2e31'); if (on) { RC.globalAlpha = 0.05; RC.fillStyle = '#fffde7'; RC.beginPath(); RC.moveTo(34 + k * 92, 29); RC.lineTo(78 + k * 92, 29); RC.lineTo(98 + k * 92, 130); RC.lineTo(14 + k * 92, 130); RC.fill(); RC.globalAlpha = 1; } }
+  [70, 180, 300, 410].forEach((c, i) => { const [x, y, w, h] = box3(c - 13, 24, 26, FLOOR_TOP - 24, 0.17, '#84898f', '#4b5054', '#9aa0a6'); RF('#999fa5', x, y, 2, h); for (let k = 0; k < 4; k++) RF(k % 2 ? '#212121' : '#ffd23f', x, y + h - 26 + k * 5, w, 5); txt('P2', x + w / 2, y + 62, '#ffd23f', 'bold 11px monospace'); }); dimRoom3();
 }
 function drawHomeKitchen() {                             // THE KITCHEN (theirs): cupboards, the window over the sink, the fridge magnets
-  FR('#f5e6c8', 0, 0, LW, FLOOR_TOP); FR('#3e2723', 0, 0, LW, 20);
-  for (let k = 0; k < 6; k++) { FR('#8d6e63', 20 + k * 52, 30, 48, 34); FR('#a1887f', 22 + k * 52, 32, 44, 30); FR('#5d4037', 42 + k * 52, 44, 4, 6); }   // wall cupboards
-  FR('#5d4037', 0, 112, LW, 4); FR('#efebe9', 0, 116, LW, 4);                                // the worktop edge
-  for (let k = 0; k < 7; k++) { FR('#8d6e63', 10 + k * 66, 120, 62, FLOOR_TOP - 126); FR('#5d4037', 38 + k * 66, 128, 6, 2); }
-  FR('#0b1030', 360, 34, 60, 40); FR('#efebe9', 358, 32, 64, 3); FR('#efebe9', 388, 34, 3, 40);   // the window, night outside
-  FR('#ffd23f', 100, 98, 8, 14); FR('#ef5350', 116, 102, 10, 10); FR('#81c784', 132, 100, 6, 12);   // jars on the worktop
-  FR('#3e2723', 0, FLOOR_TOP - 6, LW, 6);
-  tiles('#eceff1', '#cfd8dc', 12, FLOOR_TOP, LH);
-  dimRoom();
+  putArt(roomArt('homekit', { floor: 'homekit', wall: (x, y) => y > 76 && y < 114 ? wTile('#cdd8cf', 8)(x, y) : wPlaster('#cdb991')(x, y), side: '#9c8a66', paint(R) { R('#3e2723', 20, 0, LW - 40, 20); R('#6d4c41', 20, 20, LW - 40, 2); R('#3e2723', 20, FLOOR_TOP - 6, LW - 40, 6); } }));
+  recess3(358, 32, 64, 44, 0.1, '#7a6a4a', (x, y, w, h) => city(x, y, w, h, '#070b22', '#1a2150', { sink: 10, train: false })); pane3(358, 32, 64, 44); box3(388, 32, 3, 44, 0.02, '#efebe9', '#a1978c'); box3(354, 75, 72, 4, 0.08, '#efebe9', '#a1978c', '#fff');
+  for (let k = 0; k < 6; k++) { const [x, y, w, h] = box3(24 + k * 53, 28, 48, 36, 0.1, '#8d6e63', '#543d34', '#6d4c41'); RF('#a5877b', x + 3, y + 3, w - 6, h - 6); RF('#96786c', x + 6, y + 6, w - 12, h - 12); RF('#4e362d', x + (k % 2 ? 5 : w - 8), y + h - 13, 3, 6); }
+  { const [x, y, w, h] = box3(20, 116, LW - 40, 38, 0.1, '#7a5a4c', '#4a332b', '#f3eee6'); RF('#fffaf0', x, y, w, 2); RF('#c9bfae', x, y + 2, w, 2); for (let k = 0; k < 9; k++) { const q = x + 4 + k * (w - 8) / 9 | 0, qw = (w - 8) / 9 - 4 | 0; RF('#8d6e63', q, y + 7, qw, h - 14); RF('#a5877b', q + 3, y + 10, qw - 6, h - 20); RF('#4e362d', q + qw / 2 - 3, y + 9, 7, 2); } }
+  [[100, 8, 15, '#d9a92c'], [116, 11, 11, '#c94a48'], [134, 7, 13, '#6fa873'], [214, 12, 20, '#5f7f8f'], [232, 9, 10, '#e4d9c4']].forEach(([x, w, h, c]) => { const [a, b, ww] = box3(x, 115 - h, w, h, 0.05, c, shadeHex(c, 0.55)); RF(shadeHex(c, 1.3), a + 1, b + 1, 1, h - 2); RF('#5d4037', a, b - 2, ww, 2); }); dimRoom3();
 }
 function drawLanding() {                                 // THE LANDING: upstairs, the banister, the bedroom doors - one of them is shut
-  FR('#c5b3d6', 0, 0, LW, FLOOR_TOP); for (let x = 0; x < LW; x += 16) FR('#b8a5cb', x, 20, 8, 100);
-  FR('#3e2723', 0, 0, LW, 20); FR('#8d6e63', 0, 120, LW, FLOOR_TOP - 120); FR('#6d4c41', 0, 120, LW, 3);
-  [[60, false], [190, false], [330, true]].forEach(([x, shut]) => {
-    FR('#5d4037', x - 2, 46, 48, FLOOR_TOP - 46); FR(shut ? '#6d4c41' : '#1a1328', x, 48, 44, FLOOR_TOP - 48);
-    if (shut) { FR('#8d6e63', x + 4, 54, 36, 30); FR('#8d6e63', x + 4, 90, 36, 50); FR('#ffd23f', x + 38, 96, 3, 3);
-      if ((classTime >> 5) % 3 === 0) { ctx.globalAlpha = 0.5; FR('#ffb74d', x, FLOOR_TOP - 3, 44, 2); ctx.globalAlpha = 1; } }      // light under the door
-    else { ctx.globalAlpha = 0.3; FR('#4a3a78', x + 2, 50, 40, 30); ctx.globalAlpha = 1; }
-  });
-  FR('#3e2723', 0, FLOOR_TOP - 6, LW, 6);
-  boards('#8d5a3a', '#7f5034');
-  FR('#4a148c', 40, FLOOR_TOP + 24, 400, 4);                                                  // the runner down the landing
-  dimRoom();
+  const t = classTime;
+  putArt(roomArt('landing', { floor: 'landing', wall: wPaper('#9c8ab0', '#8b78a2'), side: '#72618a', paint(R) { R('#3e2723', 20, 0, LW - 40, 20); R('#6d5a7a', 20, 20, LW - 40, 2); R('#7d5f53', 20, 122, LW - 40, 36); R('#a1887f', 20, 119, LW - 40, 3); for (let x = 26; x < LW - 40; x += 40) { R('#6d5044', x, 127, 32, 20); R('#97786a', x, 146, 32, 1); } R('#3e2723', 20, FLOOR_TOP - 6, LW - 40, 6); } }));
+  [[60, 0], [190, 1], [330, 2]].forEach(([x, i]) => { box3(x - 5, 43, 54, 4, 0.03, '#6d4c41', '#3e2723'); box3(x - 5, 46, 5, FLOOR_TOP - 46, 0.03, '#5d4037', '#3e2723'); box3(x + 44, 46, 5, FLOOR_TOP - 46, 0.03, '#5d4037', '#3e2723');
+    if (i === 2) { RF('#6d4c41', x, 46, 44, FLOOR_TOP - 46); RF('#7d5a4d', x + 5, 54, 34, 34); RF('#543a31', x + 5, 54, 34, 1); RF('#7d5a4d', x + 5, 96, 34, 48); RF('#543a31', x + 5, 96, 34, 1); RF('#ffd23f', x + 37, 100, 4, 4);          // the shut one: light under it, and somebody walking about in there
+      const f = Math.round(x + 22 + Math.sin(t * 0.017) * 18); RF('#ffb74d', x, FLOOR_TOP - 3, 44, 3); RF('#3e2723', clamp(f, x, x + 38), FLOOR_TOP - 3, 6, 3); RC.globalAlpha = 0.12; RC.fillStyle = '#ffb74d'; RC.beginPath(); RC.moveTo(x, FLOOR_TOP); RC.lineTo(x + 44, FLOOR_TOP); RC.lineTo(x + 62, FLOOR_TOP + 26); RC.lineTo(x - 14, FLOOR_TOP + 26); RC.fill(); RC.globalAlpha = 1; }
+    else recess3(x, 46, 44, FLOOR_TOP - 46, 0.15, '#2a1f3a', (a, b, w, h) => { RF('#1a1328', a, b, w, h); const s = farX(0.12); RF('#241b38', a, b + h - 24, w, 24);
+      if (i) { RF('#0b1030', x + 14 + s, 58, 22, 26); RF(DP.flash > 0.15 ? '#cfd8ff' : '#26306a', x + 16 + s, 60, 18, 22); RF('#1a1328', x + 24 + s, 58, 2, 26); RF('#3b2c58', x + 4 + s, 116, 46, 26); RF('#544078', x + 4 + s, 112, 18, 7); } else { RF('#33264e', x + 6 + s, 74, 24, 62); RF('#443466', x + 8 + s, 78, 9, 54); RF('#443466', x + 19 + s, 78, 9, 54); } }); });
+  { const [x, y] = box3(384, 104, 74, 5, 0.17, '#6d4c41', '#3e2723', '#8d6e63'); for (let k = 0; k < 9; k++) RF('#7d5a4d', x + 3 + k * 9.6 | 0, y + 5, 3, 52); RF('#8d6e63', x, y, 84, 2); RF('#5d4037', x - 5, y - 6, 7, 62); RF('#8d6e63', x - 6, y - 9, 9, 4); }          // the banister at the top of the stairs
+  dimRoom3();
 }
+
+/* ---- the moving half of DEPTH: lamps that swing, real shadows, mirrors, rain, a cat ----
+   LAMPS hang from the ceiling on a cord and are pendulums: hits, breakages and explosions kick them (jolt), their light
+   pool slides over the floor and everyone's shadow swings with it. castShadows draws the fighters' own silhouettes, laid
+   down on the floor away from the light. drawMirrors draws them again inside the mirrors, as far behind the glass as
+   they stand in front of it. All of it is off on BALANCED or FAST where it costs. */
+const LAMPS = { gym: [[120, 88, 'ind'], [360, 88, 'ind']], diner: [[150, 84, 'pend'], [250, 80, 'pend'], [350, 84, 'pend']], kitchen: [[190, 82, 'ind'], [300, 82, 'ind']], freezer: [[80, 70, 'meat'], [286, 74, 'meat'], [404, 70, 'meat'], [186, 84, 'bulb']],
+  play: [[210, 74, 'star'], [290, 64, 'star'], [380, 78, 'star']], alley: [[250, 82, 'bulb']], hall: [[250, 84, 'pend2']], living: [[196, 76, 'chand']], homekit: [[200, 84, 'pend2']], landing: [[270, 84, 'bulb']], locker: [[270, 86, 'bulb']], spin: [[240, 62, 'disco']] };
+const LAMPK = { ind: { r: 86, c: [255, 226, 170] }, pend: { r: 62, c: [255, 150, 110] }, bulb: { r: 66, c: [255, 236, 190] }, pend2: { r: 72, c: [255, 206, 130] }, chand: { r: 90, c: [255, 196, 110] } };
+/* THE BEAT: where the music is, from the track's own clock (bpm + first beat, measured by tools/beatgrid.py). BEAT.n
+   counts beats, beatPulse() is 1 on the beat and falls away. With the synth playing it follows that; with no music a
+   lazy 100 bpm, so signs still breathe. */
+const BEAT = { n: 0, ph: 0, on: false };
+function stepBeat() {
+  const T = FM.cur && MUSIC[FM.cur]; BEAT.on = false; let b;
+  if (frozen) b = classTime / 36;                         // (tests: a frozen frame always draws the same)
+  else if (T && fileMusicOn() && T.bpm) { b = (FM.els[T.f].a.currentTime - (T.off || 0)) * T.bpm / 60; BEAT.on = true; }
+  else if (!FM.cur && M.tr && M.on && A.ctx && A.ctx.state === 'running' && SET.music > 0) { b = (M.step || 0) / 4 - (M.next - A.ctx.currentTime) * M.tr.bpm / 60; BEAT.on = true; }
+  else b = classTime / 36;
+  BEAT.n = b; BEAT.ph = mod(b, 1);
+}
+const beatPulse = () => SET.flash === false ? 0.4 : Math.pow(1 - BEAT.ph, 2.2) * (BEAT.on ? 1 : 0.5);
+
+function jolt(x, k) {                                    // the room felt that
+  DP.jolt = Math.min(1, DP.jolt + k); DP.jx = x;
+  DP.lamps.forEach(l => { const d = l.x - x; l.w += (Math.sign(d) || 1) * k * 0.055 * Math.max(0.15, 1 - Math.abs(d) / 260) * (0.8 + h2(l.x, classTime) * 0.4); });
+  if (DP.balls && curRoom() === 'play') DP.balls.forEach((q, i) => { if (h2(i, classTime) < k * 1.4) q.v = Math.max(q.v, 1 + h2(classTime, i) * 3.4 * k); });
+  if (k > 0.3) { if (DP.cat && !DP.cat.run) DP.cat.run = DP.cat.x < x ? -1 : 1; DP.birds.forEach(b => { if (!b.fly) { b.fly = 1 + h2(b.x, 3) * 12 | 0; } }); }
+}
+function stepDepth() {                                   // every running tick
+  const k = curRoom();
+  if (DP.room !== k + ':' + (dungeon ? dungeon.cur : round)) {
+    DP.room = k + ':' + (dungeon ? dungeon.cur : round); DP.lamps = (LAMPS[k] || []).map(([x, len, kind], i) => ({ x, len, kind, a: 0.02 * (i % 2 ? 1 : -1), w: 0 })); DP.jolt = 0;
+    DP.cat = (k === 'alley' || k === 'street') && h2(DP.room.length, (dungeon ? dungeon.cur : round) + 3) > 0.35 ? { x: k === 'alley' ? 214 : 268, y: k === 'alley' ? 51 : 67, t: 0, run: 0 } : null;
+    DP.birds = k === 'street' || k === 'park' ? Array.from({ length: 6 }, (_, i) => ({ x: (k === 'park' ? 30 : 70) + i * 11 + h2(i, 9) * 14, y: k === 'park' ? 126 : 66, fly: 0, vx: 0, vy: 0, s: h2(i, 4) })) : [];
+  }
+  DP.jolt *= 0.93; if (DP.jolt < 0.005) DP.jolt = 0;
+  DP.lamps.forEach(l => { const g = 0.0042 * (l.kind === 'meat' ? 0.6 : 1); l.w += -Math.sin(l.a) * g * (90 / l.len); l.w *= l.kind === 'meat' ? 0.992 : 0.987; if (stormy() && ROOMS[k] && ROOMS[k].indoor === false) l.w += Math.sin(classTime * 0.021) * 0.00012; l.w = clamp(l.w, -0.07, 0.07); l.a = clamp(l.a + l.w, -1.05, 1.05); });
+  if (DP.balls && k === 'play') DP.balls.forEach(q => { if (q.z > 0 || q.v > 0) { q.z += q.v; q.v -= 0.22; if (q.z <= 0) { q.z = 0; q.v = q.v < -1.2 ? -q.v * 0.42 : 0; } } });
+  if (DP.cat) { const c = DP.cat; c.t++; if (c.run) { c.x += c.run * 2.6; if (c.x < -20 || c.x > LW + 20) DP.cat = null; } }
+  DP.birds.forEach(b => { if (!b.fly) return; if (b.fly > 1) { b.fly--; if (b.fly === 1) { b.vx = (b.x < DP.jx ? -1 : 1) * (1.4 + b.s * 1.4); b.vy = -1.4 - b.s; if (h2(classTime, b.x) < 0.5) A.flutter(b.x); } return; } b.x += b.vx; b.y += b.vy; b.vy -= 0.012; });
+  if (stormy()) {                                        // a storm that comes and goes
+    if (--DP.flashT <= 0) { DP.flashT = 1100 + Math.random() * 1500 | 0; DP.flash = 1; DP.thunder = 24 + Math.random() * 90 | 0; }
+    if (DP.thunder > 0 && --DP.thunder === 0) A.thunder(1 - DP.flash);
+  }
+  DP.flash = DP.flash > 0.02 ? (classTime % 9 === 4 && DP.flash > 0.3 ? Math.min(1, DP.flash * 1.35) : DP.flash * 0.9) * (SET.flash === false ? 0.5 : 1) : 0;
+}
+function stepEye() {                                     // every drawn frame, before the room is drawn
+  const p = player, want = state === 'title' ? Math.sin(performance.now() / 5200) * 34 : p && !['scene', 'eve', 'wake', 'credits'].includes(state) ? clamp((CAM.x - LW / 2) * 0.55 + (p.x - LW / 2) * 0.16, -70, 70) : (CAM.x - LW / 2) * 0.5;
+  DP.vx += (want - DP.vx) * (frozen ? 1 : 0.14); if (Math.abs(want - DP.vx) < 0.05) DP.vx = want; stepBeat();
+}
+
+/* one body, nothing else: no bars, no marks, no outline. For the mirrors and the shadows */
+function drawBody(a, isP, x, y, mode) {
+  if (a.dead) return; const fr = isP ? playerFrame(a) : enemyFrame(a);
+  if (isP) drawPlayerFrame(a, x, y, mode);
+  else if (!FS[a.sprName]) return;
+  else if (a.lrag && a.lrag.sk && LRAG_ST.has(a.st) && !a.finLock) { DC.save(); DC.translate(x - a.x, y - a.y + (a.airY || 0) + (a.baseZ || 0)); drawSkeleton(a, mode, a.lrag); DC.restore(); }
+  else if (a.mo) drawLive(a, fr, x, y, mode); else drawCharFrame(a.sprName, fr, x, y, a.face, mode, 0, a.missing);
+}
+const SHD = { c: null, g: null };
+function shadowLights() {                                // [x, strength] of whatever throws shadows here
+  const L = DP.lamps.filter(l => LAMPK[l.kind]).map(l => [l.x + Math.sin(l.a) * l.len * 1.5, 1]);
+  props.forEach(o => { if (!o.gone && !o.down && (o.type === 'lamppost' || o.type === 'lamp')) L.push([o.x, 1.4]); });
+  return L.length ? L : [[LW / 2, 1]];
+}
+function castShadows(actors) {
+  if (DEPTH_OFF || ATM_OFF || ATQ.mid || impactFrame > 0 || !['play', 'dgdoor', 'intro'].includes(state)) return;
+  const H = LH - FLOOR_TOP, W2 = LW / 2, H2 = H / 2; let x0 = LW, x1 = 0, y0 = H; if (!SHD.c) { SHD.c = newCv(W2, H2); SHD.g = SHD.c.getContext('2d'); SHD.g.imageSmoothingEnabled = false; }
+  const g = SHD.g, L = shadowLights(), was = DC, ink = INKME; let n = 0;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W2, H2); DC = g; INKME = false;
+  try { for (const a of actors) {
+    if (a.dead || a.st === 'down' || a.baseZ > 3 || a.fadeT || a.exited || a.y < FLOOR_TOP || a.st === 'finish' || a.finLock || a.held) continue;
+    let sx = 0, w = 0; for (const [lx, s] of L) { const d = a.x - lx, q = s / (900 + d * d); sx += clamp(d / 120, -0.8, 0.8) * q; w += q; }
+    const air = (a.airY || 0) + (a.baseZ || 0), kv = 0.3 + (a.y - DEPTH_TOP) * 0.0014, sh = sx / w;
+    g.setTransform(0.5, 0, -sh * 0.4, -kv * 0.5, (a.x + sh * air * 0.5) / 2, (a.y - FLOOR_TOP + air * 0.12) / 2); x0 = Math.min(x0, a.x - 110); x1 = Math.max(x1, a.x + 110); y0 = Math.min(y0, a.y - FLOOR_TOP - 6); drawBody(a, a === player, 0, 0, 'white'); n++;
+  } } finally { DC = was; INKME = ink; }
+  if (!n) return;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#07040f'; g.fillRect(0, 0, W2, H2);
+  ctx.globalAlpha = 0.36 * (1 - DP.flash * 0.5); x0 = Math.max(0, x0 >> 1); x1 = Math.min(W2, Math.ceil(x1 / 2)); y0 = Math.max(0, y0 >> 1); ctx.drawImage(SHD.c, x0, y0, x1 - x0, H2 - y0, x0 * 2, FLOOR_TOP + y0 * 2, (x1 - x0) * 2, (H2 - y0) * 2);      // (at the sprites' own pixel size)
+   ctx.globalAlpha = 1;
+}
+const MIRRORS = { spin: [[22, 42, LW - 44, 76]], locker: [[34, 48, 50, 42], [94, 48, 50, 42]], hall: [[252, 50, 26, 36]] };
+function drawMirrors() {
+  const R = MIRRORS[curRoom()]; if (!R || DEPTH_OFF || ATM_OFF || ATQ.low || !player || !['play', 'dgdoor', 'intro', 'scene'].includes(state)) return;
+  const ps = scenePanes().filter(p => p.dmg >= 3); ctx.save(); ctx.beginPath(); R.forEach(([x, y, w, h]) => { if (!ps.some(p => p.x === x && p.y === y)) ctx.rect(x, y, w, h); }); ctx.clip();
+  const ink = INKME, ex = eyeX(), who = [player, ...enemies].filter(a => !a.dead && a.y >= FLOOR_TOP).sort((a, b) => b.y - a.y);      // whoever is furthest from the glass is deepest in it
+  INKME = false;
+  try { who.forEach(a => {
+    const z = 1 / dpS(a.y), zi = 2 * DP_Z0 - z, s = 1 / zi, k = s / dpS(a.y), fy = VPY + s * VH, fx = ex + (a.x - ex) / dpS(a.y) * s;
+    ctx.save(); ctx.translate(Math.round(fx), Math.round(fy)); ctx.scale(k, k); ctx.globalAlpha = 0.72; drawBody(a, a === player, 0, -((a.airY || 0) + (a.baseZ || 0)), null); ctx.restore();
+  }); } finally { INKME = ink; }
+  ctx.fillStyle = 'rgba(150,200,240,.10)'; R.forEach(([x, y, w, h]) => ctx.fillRect(x, y, w, h)); ctx.restore(); R.forEach(([x, y, w, h]) => { for (let q = x; q < x + w; q += 110) pane3(q, y, Math.min(110, x + w - q), h); });
+}
+function drawLamps() {                                   // hung over the back of the lane, behind whoever fights
+  if (!DP.lamps.length) return; const bp = beatPulse(), cheap = ATM_OFF || ATQ.low;
+  DP.lamps.forEach(l => {
+    const top = l.kind === 'meat' ? 18 : 0, X = l.x + Math.sin(l.a) * l.len, Y = top + Math.cos(l.a) * l.len, K = LAMPK[l.kind], out = K && WRK && WRK.lvl >= 50 && (classTime + l.x | 0) % 53 < 5;
+    if (K && !cheap && !out) {                           // the cone of light and the pool it throws, both on the swing
+      const fx = l.x + Math.sin(l.a) * l.len * 2.1, fy = 206, img = glowOf(K.c), a = 0.94 + 0.06 * bp;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.2 * a; ctx.drawImage(img, fx - K.r, fy - K.r * 0.34, K.r * 2, K.r * 0.68);
+      if (atmosParts() & 1) { ctx.globalAlpha = 0.055 * a; ctx.fillStyle = 'rgb(' + K.c + ')'; ctx.beginPath(); ctx.moveTo(X - 7, Y + 4); ctx.lineTo(X + 7, Y + 4); ctx.lineTo(fx + K.r * 0.72, fy); ctx.lineTo(fx - K.r * 0.72, fy); ctx.fill(); }
+      ctx.globalAlpha = 0.55 * a; ctx.drawImage(img, X - 13, Y - 9, 26, 26); ctx.restore();
+    }
+    ctx.strokeStyle = '#0d0a15'; ctx.lineWidth = l.kind === 'meat' ? 2 : 1; ctx.beginPath(); ctx.moveTo(l.x, top); ctx.lineTo(X, Y); ctx.stroke();
+    ctx.save(); ctx.translate(Math.round(X), Math.round(Y)); ctx.rotate(-l.a); const on = out ? '#4a4238' : '#fff6d0';
+    if (l.kind === 'ind') { FR('#1b2a2a', -3, -5, 6, 4); for (let i = 0; i < 6; i++) FR(i > 4 ? '#50807a' : i > 2 ? '#3a625e' : '#2c4a48', -4 - i * 2, -1 + i, 8 + i * 4, 1); FR('#6fa89f', -13, 4, 3, 1); FR(on, -7, 5, 14, 2); }
+    else if (l.kind === 'pend') { for (let i = 0; i < 7; i++) FR(i % 2 ? '#c62828' : '#a81f22', -3 - i, -3 + i, 6 + i * 2, 1); FR('#ff8a80', -6, 1, 2, 2); FR('#ffd23f', -10, 4, 20, 1); FR(on, -5, 5, 10, 2); }
+    else if (l.kind === 'pend2') { FR('#c9a24a', -2, -6, 4, 3); FR('#e8d9b0', -8, -3, 16, 8); FR('#c9b684', -8, -3, 16, 1); FR('#fff3c4', -6, 0, 12, 4); FR(on, -4, 5, 8, 1); }
+    else if (l.kind === 'chand') { FR('#c9a24a', -1, -8, 2, 10); FR('#c9a24a', -16, 1, 32, 2); FR('#8a6b2a', -12, 3, 24, 1); for (const q of [-15, -8, -1, 6, 13]) { FR('#fff8e1', q, -3, 2, 4); FR((classTime + q >> 2) % 3 ? '#ffd23f' : '#ff9800', q, -6, 2, 3); } }
+    else if (l.kind === 'bulb') { FR('#263238', -2, -5, 4, 4); FR(on, -3, -1, 6, 6); FR('#fff', -2, 0, 2, 2); FR('rgba(20,20,26,.8)', -4, 1, 8, 1); FR('rgba(20,20,26,.8)', -1, -1, 1, 7); }
+    else if (l.kind === 'meat') { FR('#90a4ae', -1, -3, 2, 6); FR('#9c3b3b', -6, 3, 12, 34); FR('#b85450', -8, 12, 16, 18); FR('#e8c9b8', -8, 14, 2, 14); FR('#e8c9b8', -1, 9, 2, 24); FR('#f3ded2', -5, 4, 3, 7); FR('#7a2a2c', 4, 12, 4, 18); FR('#e8c9b8', -3, 37, 6, 5); }
+    else if (l.kind === 'star') { const c = ['#ffd23f', '#ff7aa8', '#7fd6ff'][l.x % 3]; FR(c, -2, -5, 4, 12); FR(c, -6, -2, 12, 4); FR(c, -4, 3, 3, 5); FR(c, 1, 3, 3, 5); FR('#fff', -1, -3, 1, 3); }
+    else if (l.kind === 'disco') { ctx.fillStyle = '#4a4668'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill(); for (let i = 0; i < 26; i++) { const u = mod(i * 5 + classTime * 0.12, 18) - 9, v = (i % 6) * 3 - 8; if (u * u + v * v < 70) FR((i + (classTime >> 3)) % 4 ? '#8f8ab8' : '#fff', u, v, 2, 2); } }
+    ctx.restore();
+    if (l.kind === 'disco' && !cheap) {                  // spots of light crawling over the room, and lasers on the beat
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; const N = NIGHT.N || NEON.gym;
+      for (let i = 0; i < 26; i++) { const a = i * 0.83 + classTime * 0.006, r = 60 + (i * 37) % 200, x = X + Math.cos(a) * r, y = 150 + Math.sin(a) * r * 0.36; if (x > 20 && x < LW - 20 && y > 24) { ctx.globalAlpha = 0.16 + 0.12 * ((i + Math.floor(BEAT.n)) % 3 === 0 ? bp : 0); ctx.fillStyle = i % 2 ? N.a : N.b; ctx.fillRect(x | 0, y | 0, y > FLOOR_TOP ? 6 : 3, y > FLOOR_TOP ? 2 : 3); } }
+      ctx.lineWidth = 1; for (let i = 0; i < 4; i++) { const a = Math.sin(BEAT.n * Math.PI / 8 + i * 1.3) * 1.1, x0 = i < 2 ? 50 : LW - 50; ctx.globalAlpha = 0.16 + 0.3 * bp; ctx.strokeStyle = i % 2 ? N.a : N.b; ctx.beginPath(); ctx.moveTo(x0, 40); ctx.lineTo(x0 + Math.sin(a) * 260, 40 + Math.cos(a) * 240); ctx.stroke(); } ctx.restore();
+    }
+  });
+}
+function drawCritters() {                                // who else is about: a cat on a sill, birds that don't like noise
+  if (DP.cat) { const c = DP.cat, x = Math.round(c.x), y = c.y, f = c.run || (player && player.x < x ? -1 : 1), up = c.run ? (c.t >> 2) % 2 : 0; ctx.save(); ctx.translate(x, y - up * 2); ctx.scale(f, 1); FR('#0b0a12', -5, -5, 9, 5); FR('#0b0a12', 3, -9, 5, 5); FR('#0b0a12', 3, -11, 1, 2); FR('#0b0a12', 7, -11, 1, 2); if (c.run) { FR('#0b0a12', -7, 0 - up, 3, 2); FR('#0b0a12', 3, 0, 3, 2 + up); FR('#0b0a12', -10, -8, 6, 2); } else { FR('#0b0a12', -5 + Math.round(Math.sin(c.t * 0.05)), 0, 2, 7); if (c.t % 170 > 6) FR('#d4ff6a', 5, -7, 1, 1); if (c.t % 170 > 6) FR('#d4ff6a', 7, -7, 1, 1); } ctx.restore(); }
+  DP.birds.forEach(b => { const x = Math.round(b.x), y = Math.round(b.y); if (y < -6) return; if (b.fly === 1) { const w = (classTime + b.s * 9 >> 1) % 3 - 1; FR('#141420', x - 2, y - 2, 5, 2); FR('#141420', x - 4, y - 3 + w * 2, 3, 1); FR('#141420', x + 2, y - 3 + w * 2, 3, 1); } else { const peck = (classTime + b.s * 400 | 0) % 160 < 12 ? 1 : 0; FR('#141420', x - 2, y - 4, 5, 3); FR('#141420', x + 2, y - 6 + peck * 2, 2, 2); FR('#5a4a3a', x, y - 1, 1, 1); } });
+}
+function drawRain(front) {                               // drops you look through; splashes where the floor is
+  const R = ROOMS[curRoom()]; if (!R || !stormy() || curRoom() === 'carpark' || (R.indoor !== false && curRoom() !== 'street') || ATM_OFF) return;
+  const t = classTime, n = ATQ.low ? 18 : front ? 34 : 60; ctx.fillStyle = front ? 'rgba(200,220,255,.30)' : 'rgba(160,190,235,.22)';
+  for (let i = 0; i < n; i++) { const q = i * 61.7, sp = front ? 9.5 : 7, y = (q * 2.3 + t * sp) % (LH + 40) - 20, x = mod(q * 3.7 - t * sp * 0.13 - DP.vx * (front ? 0.9 : 0.2), LW + 40) - 20; ctx.fillRect(Math.round(x), Math.round(y), 1, front ? 11 : 7); }
+  if (front) return; ctx.fillStyle = 'rgba(190,215,250,.5)';
+  for (let i = 0; i < 26; i++) { const c = (t + i * 5) % 22; if (c > 8) continue; const s = ((t + i * 5) / 22 | 0) * 7 + i, x = h2(s, 1) * LW | 0, y = FLOOR_TOP + 4 + h2(s, 2) * 108 | 0, w = 1 + (c >> 1); if (c < 3) ctx.fillRect(x, y - 2 - c, 1, 2); ctx.fillRect(x - w, y, 2, 1); ctx.fillRect(x + w, y, 2, 1); }
+}
+function drawDoorway(open) {                             // the way through the back wall: a passage, with the next room's light at the end
+  recess3(LW / 2 - 13, FLOOR_TOP - 42, 26, 42, 0.16, open ? '#3a2a33' : '#1d1622', (x, y, w, h) => { FR('#0d0916', x, y, w, h); if (!open) return;
+    const s = farX(0.3), N = NIGHT.N || NEON.gym; FR(shadeHex(N.a, 0.5), x + 3 + s * 0.2, y + 5, w - 6, h - 5); FR(shadeHex(N.a, 0.9), x + 6 + s * 0.3, y + 9, w - 12, h - 14); FR('#fff0d0', x + 8 + s * 0.4, y + 12, w - 16, h - 22); FR('rgba(20,10,30,.55)', x, y + h - 6, w, 6); });
+}
+
+
+/* ---------- the rooms that only turn up on the crawl's floors ---------- */
 
 /* ============================== LEARNING TO FIGHT ==============================
    A new game starts with fists, a block and a jump. Fighting earns REPS; every level you pick
@@ -13533,6 +14014,7 @@ function playerSquash(a) {
     else if (t < mv.wind + 3) { const k = 1 - (t - mv.wind) / 3; sx += (big ? 0.16 : 0.09) * k; sy -= 0.04 * k; lx = a.face * (big ? 3 : 2) * k; }
     else { const r = (t - mv.wind - 3) / Math.max(1, mv.rec + mv.act - 3), o = Math.sin(r * Math.PI) * Math.exp(-r * 2.5); sx -= 0.05 * o; sy += 0.04 * o; }
   }
+  if (a.st === 'idle' && BEAT.on && calmT > 90 && a.landT <= 0) { const k = beatPulse(); sx += 0.014 * k; sy -= 0.022 * k; }      // nobody left to hit: a nod to the music
   return [sx, sy, Math.round(lx)];
 }
 function stepMotion() {
@@ -13541,6 +14023,10 @@ function stepMotion() {
   if (p.landT > 0) p.landT--;
   if ((p._mAir || 0) > 8 && air <= 0.5) p.landT = 7;
   p._mAir = air;
+  // running leans in, stopping rocks back past upright, a turn swings through: a spring that follows the speed
+  const vx = Math.abs(p.x - (p._lnx === undefined ? p.x : p._lnx)) < 12 ? p.x - (p._lnx === undefined ? p.x : p._lnx) : 0; p._lnx = p.x;
+  const want = p.st === 'run' ? clamp(vx * 0.05, -0.15, 0.15) : p.st === 'walk' ? clamp(vx * 0.03, -0.05, 0.05) : air > 2 ? clamp(vx * 0.03, -0.09, 0.09) : 0;
+  p.lnv = ((p.lnv || 0) + (want - (p.ln || 0)) * 0.16) * 0.74; p.ln = (p.ln || 0) + p.lnv;
 }
 // the arc each move draws: centre (dx, dy from the feet, facing right), radius (x reach), from-angle, to-angle, width
 const SMEAR = {
@@ -13820,51 +14306,6 @@ function drawRaidFX() {
   ctx.globalAlpha = 0.14; ctx.beginPath(); ctx.ellipse(sx, sy, 30, 9, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
 }
 let hotYoga = false;
-function drawHome() {
-  const md = MOODS[ROUNDS[Math.min(round, ROUNDS.length - 1)].mood];
-  const t = classTime;
-  // wallpaper, ceiling, skirting
-  ctx.fillStyle = '#4a3b52'; ctx.fillRect(0, 0, LW, FLOOR_TOP);
-  ctx.fillStyle = '#55445e'; for (let x = 0; x < LW; x += 12) ctx.fillRect(x, 20, 5, FLOOR_TOP - 20);
-  ctx.fillStyle = '#2e2436'; ctx.fillRect(0, 0, LW, 20);
-  ctx.fillStyle = '#ffe082'; ctx.fillRect(LW / 2 - 6, 20, 12, 5);                                       // ceiling light
-  // the window: night outside, curtains
-  ctx.fillStyle = '#0b1030'; ctx.fillRect(34, 44, 92, 62);
-  ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(104, 60, 7, 0, 7); ctx.fill();
-  ctx.fillStyle = '#0b1030'; ctx.beginPath(); ctx.arc(101, 58, 6, 0, 7); ctx.fill();
-  ctx.fillStyle = '#5d4037'; ctx.fillRect(78, 44, 4, 62); ctx.fillRect(34, 74, 92, 3);
-  ctx.fillStyle = '#b71c1c'; ctx.fillRect(24, 40, 12, 72); ctx.fillRect(124, 40, 12, 72); ctx.fillRect(22, 38, 116, 4);
-  // the fireplace
-  FR('#6d4c41', 190, 92, 64, FLOOR_TOP - 92); FR('#8d6e63', 186, 90, 72, 5); FR('#3e2723', 202, 106, 40, FLOOR_TOP - 106);
-  for (let k = 0; k < 4; k++) FR('#ffd23f', 196 + k * 16, 84, 6, 6);                                   // his trophies, on YOUR mantel
-  if (!(WRK && WRK.collapsed)) for (let k = 0; k < 5; k++) { const fh = 8 + ((classTime >> 2) + k * 3) % 7; FR(k % 2 ? '#ff7043' : '#ffab40', 208 + k * 6, FLOOR_TOP - 8 - fh, 5, fh); }
-  FR('#5d4037', 206, FLOOR_TOP - 8, 32, 4);
-  // the bedroom door: ajar, pink light spilling out
-  ctx.fillStyle = '#3e2723'; ctx.fillRect(352, 44, 52, FLOOR_TOP - 44);
-  ctx.fillStyle = (t >> 5) % 6 ? '#ff80ab' : '#f48fb1'; ctx.fillRect(356, 48, 18, FLOOR_TOP - 48);
-  ctx.fillStyle = '#6d4c41'; ctx.fillRect(374, 48, 26, FLOOR_TOP - 48); ctx.fillStyle = '#ffd23f'; ctx.fillRect(378, 90, 3, 3);
-  ctx.globalAlpha = 0.1; ctx.fillStyle = '#ff80ab'; ctx.beginPath(); ctx.moveTo(356, FLOOR_TOP); ctx.lineTo(374, FLOOR_TOP); ctx.lineTo(420, LH); ctx.lineTo(330, LH); ctx.fill(); ctx.globalAlpha = 1;
-  ctx.fillStyle = '#2e2436'; ctx.fillRect(0, FLOOR_TOP - 6, LW, 6);
-  // the floor: warm boards and a rug
-  for (let y = FLOOR_TOP, k = 0; y < LH; y += 9, k++) { ctx.fillStyle = k % 2 ? '#8d5a3a' : '#7f5034'; ctx.fillRect(0, y, LW, 9);
-    ctx.fillStyle = 'rgba(0,0,0,.12)'; for (let x = (k * 37) % 60; x < LW; x += 60) ctx.fillRect(x, y, 1, 9); }
-  ctx.fillStyle = '#7b1f1f'; ctx.beginPath(); ctx.ellipse(LW / 2, FLOOR_TOP + 44, 120, 22, 0, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(LW / 2, FLOOR_TOP + 44, 110, 18, 0, 0, 7); ctx.stroke();
-  // candles and incense: he made himself at home
-  if (md.candles) [[200, FLOOR_TOP - 8], [300, FLOOR_TOP - 8], [24, FLOOR_TOP + 40]].forEach(([x, y]) => {
-    ctx.fillStyle = '#fff8e1'; ctx.fillRect(x, y - 6, 3, 6); ctx.fillStyle = (t >> 2) % 2 ? '#ffd23f' : '#ff9800'; ctx.fillRect(x, y - 9, 3, 3);
-    const sy = (t * 0.4 + x) % 30; ctx.globalAlpha = 0.25 * (1 - sy / 30); ctx.fillStyle = '#cfd8dc'; ctx.fillRect(x + Math.round(Math.sin((t + x) * 0.05) * 3), y - 12 - sy, 2, 2); ctx.globalAlpha = 1;
-  });
-  if (md.light < 1) { ctx.fillStyle = 'rgba(10,4,16,' + (1 - md.light) * 0.6 + ')'; ctx.fillRect(0, 0, LW, LH); }
-  // the wife, keeping out of it by the bedroom door
-  if (wifeOn && !scene) drawCharFrame('wife', wifePose() + ((t >> 5) % 2), 340, FLOOR_TOP + 6, 1, null, 0, null);
-  // hot yoga: the room turns orange and the air wobbles
-  if (hotYoga) {
-    ctx.fillStyle = 'rgba(255,90,0,' + (0.17 + Math.sin(t * 0.05) * 0.04) + ')'; ctx.fillRect(0, 0, LW, LH);
-    ctx.fillStyle = 'rgba(255,200,120,.12)';
-    for (let k = 0; k < 8; k++) { const x = (k * 61 + t * 0.7) % LW, y = LH - ((t * 0.9 + k * 37) % LH); ctx.fillRect(x, y, 1, 10); }
-  }
-}
 let wifeOn = false, wifeShock = 0, scene = null, credits = null;
 /* ============================== THE STORY ==============================
    Real cut-scenes: a script of beats - people walk, pull faces, throw things, talk over him,
@@ -14814,7 +15255,7 @@ const CREDITS = [
   ['code and sound', 2], ['Claude', 3], ['', 0],
   ['music', 2], ['Happy Childrens Tunes - slimeyfox (Gameotoon)', 3], ['Electronic Arcade Game - atlasaudio', 3], ['Arcade Drift - kissan4', 3],
   ['Synthwave Arcade Rush - kissan4', 3], ['Arcade Darkterror - slimeyfox', 3], ['Spaceship Arcade Shooter - Serhii Kliets', 3],
-  ['Gaming Stream Arcade Session - Alex Morgan', 3], ['Chiptune Hard Boss Mode - nickpanek', 3], ['via Pixabay', 3],
+  ['Gaming Stream Arcade Session - Alex Morgan', 3], ['Chiptune Hard Boss Mode - nickpanek', 3], ['via Pixabay', 3], ['Wrong House, Members Only - written for Last Class', 3],
   ['the rest of the tunes', 2], ['Claude', 3], ['', 0],
   ['fonts', 2], ['Tiny5 by the Tiny5 Project Authors', 3], ['Silkscreen by Jason Kottke', 3], ['Jersey 10 by Sarah Cadigan-Fried', 3], ['SIL Open Font License', 3], ['', 0],
   ['thank you for coming to class', 1], ['', 0],
@@ -14844,132 +15285,6 @@ function drawCredits() {
   ctx.textAlign = 'left';
 }
 const wifePose = () => wifeShock > 0 ? 'shock' : 'cross';
-function drawStreet() {
-  const md = MOODS[ROUNDS[Math.min(round, ROUNDS.length - 1)].mood];
-  const t = classTime;
-  // sky, stars, moon
-  const g = ctx.createLinearGradient(0, 0, 0, FLOOR_TOP);
-  g.addColorStop(0, md.skyTop); g.addColorStop(1, md.sky);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, LW, FLOOR_TOP);
-  for (let i = 0; i < 40; i++) { if ((i * 13 + (t >> 5)) % 9 === 0) continue; ctx.fillStyle = '#fff'; ctx.fillRect((i * 97) % LW, (i * 37) % 60, 1, 1); }
-  ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(404, 26, 11, 0, 7); ctx.fill();
-  ctx.fillStyle = md.skyTop; ctx.beginPath(); ctx.arc(399, 23, 10, 0, 7); ctx.fill();
-  // the skyline far off
-  ctx.fillStyle = '#0d1126';
-  [[0, 46, 40], [40, 30, 34], [74, 52, 44], [118, 24, 28], [146, 40, 50], [196, 34, 36], [232, 56, 40], [272, 28, 44], [316, 44, 30], [346, 38, 52], [398, 50, 40], [438, 32, 42]]
-    .forEach(([x, y, w]) => ctx.fillRect(x, y, w, FLOOR_TOP - y));
-  ctx.fillStyle = '#ffd23f';
-  for (let i = 0; i < 60; i++) if ((i * 7 + (t / 90 | 0)) % 6) ctx.fillRect((i * 41) % 470 + 4, 40 + (i * 29) % 50, 2, 2);
-  // the near row: a 24/7 shop, a closed supplement store, a brick wall
-  ctx.fillStyle = '#3e2f45'; ctx.fillRect(0, 70, LW, FLOOR_TOP - 70);
-  ctx.fillStyle = '#4a3852'; for (let y = 72; y < FLOOR_TOP - 4; y += 6) for (let x = (y / 6 % 2) * 6; x < LW; x += 12) ctx.fillRect(x, y, 11, 5);
-  const shop = (x, w, sign, col, lit) => {
-    ctx.fillStyle = '#1c1626'; ctx.fillRect(x, 78, w, FLOOR_TOP - 82);
-    ctx.fillStyle = lit ? '#fff3c4' : '#26213a'; ctx.fillRect(x + 6, 96, w - 12, 30);
-    if (lit) { ctx.globalAlpha = 0.18; ctx.fillStyle = '#fff3c4'; ctx.fillRect(x - 6, 96, w + 12, FLOOR_TOP - 96); ctx.globalAlpha = 1; }
-    ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
-    const on = !lit || (t % 160) > 5;
-    ctx.fillStyle = on ? col : '#3a2a3a'; ctx.fillText(sign, x + w / 2, 89);
-  };
-  shop(170, 110, '24/7  OPEN', '#3ad6ff', true);
-  shop(300, 120, 'GAINZ SUPPLEMENTS', '#ff6b35', false);
-  ctx.fillStyle = '#26213a'; ctx.fillRect(330, 100, 60, 3); ctx.fillStyle = '#b0bec5'; ctx.font = '6px monospace'; ctx.fillText('CLOSED', 360, 116);
-  // police lights for the boss
-  if (md.siren) { ctx.globalAlpha = 0.16; ctx.fillStyle = (t >> 4) % 2 ? '#ff2a2a' : '#2a6bff'; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
-  // the dark
-  if (md.light < 1) { ctx.fillStyle = 'rgba(4,4,16,' + (1 - md.light) * 0.6 + ')'; ctx.fillRect(0, 0, LW, FLOOR_TOP); }
-  // pavement, then the road
-  ctx.fillStyle = '#5a5566'; ctx.fillRect(0, FLOOR_TOP - 10, LW, 10);
-  ctx.fillStyle = '#4a4656'; ctx.fillRect(0, FLOOR_TOP, LW, 58);
-  ctx.fillStyle = 'rgba(0,0,0,.18)';
-  for (let x = 0; x < LW; x += 24) ctx.fillRect(x, FLOOR_TOP, 1, 58);
-  for (let y = FLOOR_TOP; y < FLOOR_TOP + 58; y += 19) ctx.fillRect(0, y, LW, 1);
-  ctx.fillStyle = '#8a8496'; ctx.fillRect(0, FLOOR_TOP + 58, LW, 3);                     // the kerb
-  ctx.fillStyle = '#26232e'; ctx.fillRect(0, FLOOR_TOP + 61, LW, LH - FLOOR_TOP - 61);   // tarmac
-  ctx.fillStyle = '#e0c25a'; for (let x = 8; x < LW; x += 40) ctx.fillRect(x, LH - 16, 20, 2);
-  // pools of streetlight
-  [40, 250, 440].forEach(x => {
-    const gr = ctx.createRadialGradient(x + 8, FLOOR_TOP + 30, 4, x + 8, FLOOR_TOP + 30, 70);
-    gr.addColorStop(0, 'rgba(255,243,196,' + 0.22 * md.light + ')'); gr.addColorStop(1, 'rgba(255,243,196,0)');
-    ctx.fillStyle = gr; ctx.fillRect(x - 70, FLOOR_TOP - 10, 156, LH - FLOOR_TOP + 10);
-  });
-  if (md.light < 1) { ctx.fillStyle = 'rgba(4,4,16,' + (1 - md.light) * 0.4 + ')'; ctx.fillRect(0, FLOOR_TOP, LW, LH - FLOOR_TOP); }
-  ctx.textAlign = 'left';
-}
-function drawDiner() {
-  const md = MOODS[ROUNDS[Math.min(round, ROUNDS.length - 1)].mood];
-  const t = classTime;
-  ctx.fillStyle = md.wall; ctx.fillRect(0, 0, LW, FLOOR_TOP);
-  ctx.fillStyle = md.top; ctx.fillRect(0, 0, LW, 34);
-  // sign across the top
-  ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
-  ctx.fillStyle = '#000'; ctx.fillText('BIG BELLY BURGERS', LW / 2 + 1, 24);
-  ctx.fillStyle = '#ffd23f'; ctx.fillText('BIG BELLY BURGERS', LW / 2, 23);
-  // window onto the street
-  ctx.fillStyle = md.win; ctx.fillRect(20, 44, 140, 70);
-  ctx.fillStyle = md.winTop; ctx.fillRect(20, 44, 140, 8);
-  ctx.fillStyle = '#0b0f1c'; ctx.fillRect(20, 96, 140, 18);                   // the road
-  for (let i = 0; i < 2; i++) {                                                // cars going past
-    const cx = ((t * (1.6 + i) + i * 190) % 360) - 100;
-    if (cx > 0 && cx < 140) {
-      ctx.fillStyle = i ? '#26a69a' : '#e4572e'; ctx.fillRect(20 + cx, 99 + i * 6, 22, 5);
-      ctx.fillStyle = '#fff7b0'; ctx.fillRect(20 + cx + (i ? 0 : 20), 100 + i * 6, 2, 2);
-    }
-  }
-  ctx.fillStyle = '#3a3150'; ctx.fillRect(118, 56, 3, 40); ctx.fillStyle = '#fff3c4'; ctx.fillRect(112, 54, 12, 3);  // lamp post
-  ctx.fillStyle = md.top; ctx.fillRect(88, 44, 3, 70); ctx.fillRect(20, 82, 140, 2);
-  // neon OPEN sign, flickering
-  const on = (t % 190) > 6 && (t % 190) < 180 || (t % 7) < 3;
-  ctx.font = 'bold 10px monospace';
-  if (on) { ctx.globalAlpha = 0.25; ctx.fillStyle = md.neon; ctx.fillRect(34, 56, 46, 16); ctx.globalAlpha = 1; }
-  ctx.fillStyle = on ? md.neon : '#3a2a3a'; ctx.fillText('OPEN', 57, 68);
-  // menu boards
-  const items = [['BURGER', '4.99'], ['FRIES', '2.49'], ['SHAKE', '3.99']];
-  items.forEach(([n, pr], i) => {
-    const x = 188 + i * 92;
-    ctx.fillStyle = '#1a1420'; ctx.fillRect(x, 40, 84, 50);
-    ctx.fillStyle = '#2e2436'; ctx.fillRect(x, 40, 84, 3);
-    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 8px monospace'; ctx.fillText(n, x + 42, 54);
-    ctx.fillStyle = '#ff6b35'; ctx.fillText(pr, x + 42, 84);
-    // little pictures
-    const ix = x + 36, iy = 60;
-    if (i === 0) { ctx.fillStyle = '#ff9800'; ctx.fillRect(ix, iy, 12, 4); ctx.fillRect(ix, iy + 9, 12, 3);
-                   ctx.fillStyle = '#8bc34a'; ctx.fillRect(ix - 1, iy + 4, 14, 1); ctx.fillStyle = '#5d4037'; ctx.fillRect(ix, iy + 5, 12, 4); }
-    if (i === 1) { ctx.fillStyle = '#ffd23f'; for (let k = 0; k < 5; k++) ctx.fillRect(ix + 1 + k * 2, iy - (k % 2), 1, 6);
-                   ctx.fillStyle = '#e53935'; ctx.fillRect(ix, iy + 5, 11, 7); }
-    if (i === 2) { ctx.fillStyle = '#f8bbd0'; ctx.fillRect(ix + 1, iy + 2, 9, 10); ctx.fillStyle = '#fff'; ctx.fillRect(ix, iy, 11, 3);
-                   ctx.fillStyle = '#e53935'; ctx.fillRect(ix + 7, iy - 4, 1, 5); }
-  });
-  // chequered wainscot
-  for (let i = 0; i < 40; i++) for (let j = 0; j < 2; j++) {
-    ctx.fillStyle = (i + j) % 2 ? '#f3e5c8' : '#c62828';
-    ctx.fillRect(i * 12, 118 + j * 12, 12, 12);
-  }
-  // the counter: steel top, register, fryer, drinks machine
-  ctx.fillStyle = '#90a4ae'; ctx.fillRect(176, 112, 300, 6);
-  ctx.fillStyle = '#cfd8dc'; ctx.fillRect(176, 112, 300, 2);
-  ctx.fillStyle = '#37474f'; ctx.fillRect(196, 98, 24, 14); ctx.fillStyle = '#8bc34a'; ctx.fillRect(199, 101, 14, 4);   // register
-  ctx.fillStyle = '#455a64'; ctx.fillRect(300, 96, 40, 16); ctx.fillStyle = '#ffb300'; ctx.fillRect(304, 98, 32, 4);    // fryer
-  for (let k = 0; k < 3; k++) {                                                                                     // fryer steam
-    const sy = ((t * 0.5 + k * 13) % 34), sx = 306 + k * 12 + Math.round(Math.sin((t + k * 30) * 0.05) * 2);
-    ctx.globalAlpha = 0.35 * (1 - sy / 34); ctx.fillStyle = '#fff'; ctx.fillRect(sx, 94 - sy, 4, 4); ctx.globalAlpha = 1;
-  }
-  ctx.fillStyle = '#b71c1c'; ctx.fillRect(400, 93, 40, 19); ctx.fillStyle = '#fff'; ctx.fillRect(404, 95, 32, 4);       // drinks
-  ctx.fillStyle = '#1a1420'; ctx.fillRect(408, 102, 4, 7); ctx.fillRect(418, 102, 4, 7); ctx.fillRect(428, 102, 4, 7);
-  // dim the room at night
-  if (md.light < 1) { ctx.fillStyle = 'rgba(8,4,16,' + (1 - md.light) * 0.7 + ')'; ctx.fillRect(0, 0, LW, FLOOR_TOP); }
-  // floor: black and white tiles
-  ctx.fillStyle = '#1d1830'; ctx.fillRect(0, FLOOR_TOP - 12, LW, 12);
-  for (let i = 0; i < 21; i++) for (let j = 0; j < 5; j++) {
-    ctx.fillStyle = (i + j) % 2 ? '#e8e0d0' : '#2a2630';
-    ctx.fillRect(i * 24, FLOOR_TOP + j * 22, 24, 22);
-  }
-  if (md.light < 1) { ctx.fillStyle = 'rgba(8,4,16,' + (1 - md.light) * 0.45 + ')'; ctx.fillRect(0, FLOOR_TOP, LW, LH - FLOOR_TOP); }
-  ctx.fillStyle = 'rgba(0,0,0,.12)';
-  for (let i = 0; i < 5; i++) ctx.fillRect(0, FLOOR_TOP + i * 22, LW, 1);
-  ctx.fillStyle = '#1d1830'; ctx.fillRect(0, LH - 4, LW, 4);
-  ctx.textAlign = 'left';
-}
 
 /* Between stages: he walks down the street to the burger place. */
 // what each class shows off on its card
@@ -15258,7 +15573,7 @@ function drawDanger(a, k, red) {
    canvas first, so the outline is just its silhouette stamped four times behind it. ---- */
 const INK = { s: null, k: null, r: null, sz: 0 };
 const RIM_COL = { gym: '#fff1c9', locker: '#e0f2f1', diner: '#ff8fc0', kitchen: '#ffe0b2', street: '#9ecbff', alley: '#9fa8da', home: '#ffcc80', hall: '#ffcc80', living: '#ffcc80' };
-const GLOSSY = { diner: 1, kitchen: 1, locker: 1 };
+const GLOSSY = { diner: 1, kitchen: 1, locker: 1, pool: 1, spin: 1, street: 1, alley: 1 };      // (wet, tiled or polished)
 function inkBufs(sz) {
   if (INK.sz === sz) return;
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; return [c, g]; };
@@ -15345,8 +15660,9 @@ function drawActorBody(a, isP) {
   if (isP && PF) {
     playerFrame(a); const gx = a.x + lean + (a.gaitOff || 0);
     if (impactFrame > 0 && (a.st === 'finish' || impE)) mode = 'white';
-    const [psx, psy, plx] = a.st === 'finish' ? [1, 1, 0] : playerSquash(a), sqd = psx !== 1 || psy !== 1, fy0 = gy + yoff;   // squash and stretch, from the feet
-    if (sqd) { ctx.save(); ctx.translate(gx + plx, fy0); ctx.scale(psx, psy); ctx.translate(-(gx + plx), -fy0); }
+    const [psx, psy, plx] = a.st === 'finish' ? [1, 1, 0] : playerSquash(a), fy0 = gy + yoff;   // squash and stretch, from the feet
+    const ln = a.st === 'finish' ? 0 : a.ln || 0, sqd = psx !== 1 || psy !== 1 || Math.abs(ln) > 0.008;
+    if (sqd) { ctx.save(); ctx.translate(gx + plx, fy0); ctx.transform(psx, 0, -ln, psy, 0, 0); ctx.translate(-(gx + plx), -fy0); }
     inked(a, () => drawPlayerFrame(a, gx + plx, gy + yoff - (a.st === 'finish' ? (a.finDy || 0) : 0) + (a.dipT > 0 ? 2 : 0), mode));
     if (a.weapon && !['down', 'mantle', 'roll', 'cutter', 'finish'].includes(a.st)) drawHeldWeapon(a, gx + plx, gy + yoff);
     if (sqd) ctx.restore();
@@ -15491,14 +15807,14 @@ function render() {
     ctx.translate(LW / 2, LH / 2); ctx.scale(crisp ? 2 : Z, crisp ? 2 : Z); ctx.translate(-fx, -fy);
     CAM.z = crisp ? 2 : Z; CAM.x = fx; CAM.y = fy;
   }
-  RIMB.n = 0;
+  RIMB.n = 0; stepEye();
   if (nightOn() && NIGHT.key !== nightKey()) bakeNight();
   if (state === 'scene' && scene) sceneCamera();
-  drawGym();
+  drawGym(); drawMirrors();
 
   drawWallDamage();
   drawRuin(); drawDecor(); drawRaidFX();
-  drawNight();
+  drawNight(); drawCritters();
   drawBB(debrisLayer);
   props.forEach(o => { if (o.flat && !o.gone) drawProp(o); });   // yoga mats, under everything
   wrecks.forEach(drawWreck);                                      // what's left of the furniture
@@ -15511,7 +15827,8 @@ function render() {
   if (state !== 'title') drawChunkShadows();
   drawAtmosBack();
   drawLightPools();
-  drawLaneMarks(); drawMomentsBack();
+  if (state !== 'title') drawLamps();
+  drawRain(false); drawLaneMarks(); drawMomentsBack();
 
   if (state === 'title') { ctx.restore(); drawTitle(); if (menu) drawMenu(); if (SPLASH.t > 0) drawSplash(); return; }
 
@@ -15548,6 +15865,7 @@ function render() {
   });
 
   const actors = [player, ...enemies];
+  castShadows(actors);
   actors.forEach(a => {
     if (a.baseZ > 0 && !a.dead) return;                            // drawn on top of what they're standing on, below
     ctx.fillStyle = 'rgba(0,0,0,.22)';
@@ -15582,7 +15900,7 @@ function render() {
 
   drawNeonWash();
   drawHints();                                     // what you could climb or cutter right now
-  drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawChamps(); drawSmears(); drawBossHZ();
+  drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawChamps(); drawSmears(); drawBossHZ(); drawRain(true);
   if (state === 'scene' && scene) drawSceneWorld();
   shots.forEach(s => {
     if (s.kind === 'grease') {                     // a blob of fryer oil
@@ -16477,7 +16795,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612222347', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612231429', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -16797,6 +17115,9 @@ function boot() {
                    best, music: M.cur, musicOn: M.on, gore }),
     pause: () => togglePause(),
     freeze: v => { frozen = v; },
+    lean: () => player.ln || 0, ambAll: () => { let n = 0; for (const k in AMBEV) { AMBEV[k](AMB.pan[n++ % 2]); } A.thunder(0.5); A.flutter(100); ['wood', 'tile', 'wet', 'metal', 'grass', 'soft', 'stone'].forEach(s => A.step(s, 1, false)); return n; },
+    depth: () => ({ vx: DP.vx, jolt: DP.jolt, lamps: DP.lamps.map(l => l.a), cat: !!DP.cat, birds: DP.birds.length, flash: DP.flash }), depthOff: v => { DEPTH_OFF = !!v; }, jolt: (x, k) => jolt(x, k), beatClock: () => { stepBeat(); return { n: BEAT.n, on: BEAT.on }; },
+    air: () => ({ key: AMB.key, vol: AMB.bus ? AMB.bus.gain.value : 0, beds: AMB.set ? AMB.set.src.length : 0, verb: AMB.send ? AMB.send.gain.value : 0 }), snd: () => A, storm: k => { DP.flash = k; },
     fury: v => { player.fury = v; if (v >= 100) enterFury(player); },
     stagger: () => { const e = enemies.find(z => !z.dead); if (e) { e.setState('stagger', 200); } },
     limbs: () => enemies.filter(z => !z.dead).map(z => ({ t: z.type, hp: Math.round(z.hp), max: z.maxhp, ld: z.limbDmg, miss: [...z.missing], st: z.st })),
@@ -16984,7 +17305,7 @@ function boot() {
       }));
       return out; },
     dgBlocked: () => props.filter(o => dgBlocks(o, DG_CLEAR)).map(o => o.type + '@' + Math.round(o.x) + ',' + Math.round(o.y)),
-    dgRoomAs: k => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; ROUNDS[dungeon.cur].room = k; roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null); },
+    dgRoomAs: (k, stage, mood) => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; ROUNDS[dungeon.cur].room = k; if (stage) { ROUNDS[dungeon.cur].stage = stage; ROUNDS[dungeon.cur].mood = DG_FLOORS[stage - 1].moods[mood || 0]; } roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null); },
     unlocks: on => { if (on === true) CLASS_KEYS.forEach(k => { UNLOCKS[k] = true; }); else if (on === false) UNLOCKS = {}; saveJSON('lastclass.unlocks', UNLOCKS); return Object.assign({}, UNLOCKS); },
     setCls: k => { CLS = k; },
     pl: () => ({ groove: player.groove || 0, pace: Math.round(player.pace || 0), cls: CLS, sheet: playerSheet(), maxhp: player.maxhp, st: player.st, fin: player.finMove || null }),
