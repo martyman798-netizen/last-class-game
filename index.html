@@ -849,7 +849,7 @@ function setupTouch() {
         A.init(); A.resume(); floatTo(stick, t, 'left');
         id = t.identifier; cx = t.clientX; cy = t.clientY; mv(t); mine = true;
       } else {
-        if (ap.busy()) continue;
+        if (ap.busy() && !ap.steal()) continue;
         floatTo(padEl, t, 'right'); ap.startT(t); mine = true;
       }
     }
@@ -899,7 +899,9 @@ const FLICK_PX = 20, FLICK_MS = 230, HOLD_MS = 150, REARM_PX = 13;
 function setupActionPad() {
   const pad = document.getElementById('apad'), knob = document.getElementById('aknob');
   if (!pad) return;
-  let id = null, cx = 0, cy = 0, t0 = 0, armed = true, fired = false, holdTimer = null;
+  padLabels();
+  let id = null, cx = 0, cy = 0, t0 = 0, armed = true, fired = false, holdTimer = null, spent = false, gap = false;
+  const tapping = () => tapOn() && state === 'play' && !paused && !menu;
   const show = (dx, dy) => {
     const R = 50 * TL.k, d = Math.hypot(dx, dy) || 1, cl = Math.min(d, R);
     knob.style.transform = `translate(calc(-50% + ${dx / d * cl}px), calc(-50% + ${dy / d * cl}px))`;
@@ -909,8 +911,9 @@ function setupActionPad() {
   const flick = (dx, dy) => {
     stopCharge();
     if (Math.abs(dx) >= Math.abs(dy)) {                    // sideways: punch that way
-      T.flickFace = sgn(dx); T.flickFaceT = BUF;
-      buf.j = BUF; flash(dx < 0 ? 'fl' : 'fr');
+      if (tapping()) tapPush('j', { face: sgn(dx), gap });
+      else { T.flickFace = sgn(dx); T.flickFaceT = BUF; buf.j = BUF; }
+      flash(dx < 0 ? 'fl' : 'fr');
     } else if (dy < 0) { buf.space = BUF; flash('fu'); }   // up: jump
     else { buf.l = BUF; flash('fd'); }                     // down: grab - in the air: a cutter if someone's below, else a slam
     fired = true; armed = false;
@@ -918,29 +921,38 @@ function setupActionPad() {
   const start = e => { e.preventDefault(); startT(e.changedTouches[0]); };
   const startT = t => {
     A.init(); A.resume(); goLandscape();
+    if (id !== null && tapping() && !T.charging) endT(null);    // a second finger while the first is still down: the first was a tap
+    clearTimeout(holdTimer);
     id = t.identifier;
     const r = pad.getBoundingClientRect();
     cx = t.clientX; cy = t.clientY;                        // the gesture starts where the thumb lands
     pad.dataset.cx = r.left + r.width / 2;
-    t0 = performance.now(); armed = true; fired = false;
-    holdTimer = setTimeout(() => { if (!fired) { T.charging = true; pad.classList.add('charging'); } }, HOLD_MS);
+    t0 = performance.now(); armed = true; fired = false; spent = false; gap = tapping() && tapGap(); TAP.finger = tapping();
+    const held = late => {
+      if (fired) return;
+      if (tapping() && !late && performance.now() - t0 > TAP_HOLD_MS + 45) { holdTimer = setTimeout(() => held(true), 25); return; }   // the phone stuttered: the thumb may be up already, let that news in first
+      if (tapping() && (tapOpen() || !has('charge'))) { tapPush('k', { gap }); fired = spent = true; flash('fh'); haptic(12); return; }      // tap tap HOLD: it comes out while you hold
+      T.charging = true; pad.classList.add('charging');
+    };
+    holdTimer = setTimeout(held, tapping() ? TAP_HOLD_MS : HOLD_MS);
   };
   const move = e => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === id) moveT(t); };
   const moveT = t => {
     {
       const dx = t.clientX - cx, dy = t.clientY - cy, d = Math.hypot(dx, dy);
-      show(dx, dy);
+      show(dx, dy); if (spent) return;
       if (!armed && d < REARM_PX) { armed = true; t0 = performance.now(); }   // back to centre: ready again
-      if (armed && d > FLICK_PX && (performance.now() - t0 < FLICK_MS || T.charging)) flick(dx, dy);
+      if (armed && d > (tapping() ? FLICK_PX + 6 : FLICK_PX) && (performance.now() - t0 < FLICK_MS || T.charging)) flick(dx, dy);
     }
   };
   const end = e => { for (const t of e.changedTouches) if (t.identifier === id) endT(t); };
   const endT = t => {
     {
-      id = null;
+      id = null; TAP.finger = false; TAP.upAt = performance.now();
       knob.style.transform = 'translate(-50%,-50%)';
       pad.classList.remove('charging');
       if (T.charging) { T.chargeRelease = true; buf.k = BUF; flash('fh'); }       // let go: swing the charged heavy
+      else if (!fired && tapping()) { tapPush('j', { gap }); flash('fh'); }      // TAP pad: tap = punch
       else if (!fired && performance.now() - t0 < HOLD_MS + 40) { buf.k = BUF; flash('fh'); }   // tap: heavy
       stopCharge();
     }
@@ -948,7 +960,8 @@ function setupActionPad() {
   pad.addEventListener('touchstart', start, { passive: false });
   pad.addEventListener('touchmove', move, { passive: false });
   pad.addEventListener('touchend', end); pad.addEventListener('touchcancel', end);
-  return { startT, moveT, endT, busy: () => id !== null, owns: t => t.identifier === id };
+  return { startT, moveT, endT, steal: () => { if (!tapping() || T.charging) return false; endT(null); return true; }, busy: () => id !== null,   // (steal: tapping with two fingers, the second lands before the first is up)
+           owns: t => t.identifier === id };
 }
 function portraitTouch(t) {                             // a tap on your portrait (top left) is the taunt
   if (!(state === 'play' && !paused && player)) return false;
@@ -961,6 +974,10 @@ function badgeTouch(t) {                               // a thumb on the SKILL P
   const r = cv.getBoundingClientRect(), x = (t.clientX - r.left) / r.width * LW, y = (t.clientY - r.top) / r.height * LH;
   if (x > LVL_BADGE.x - 10 && x < LVL_BADGE.x + LVL_BADGE.w + 10 && y > LVL_BADGE.y - 10 && y < LVL_BADGE.y + LVL_BADGE.h + 10) { treeReq = true; return true; }
   return false;
+}
+function padLabels() {                                  // what the pad says it does
+  const q = c => document.querySelector('#apad .lab.' + c), tp = SET.pad === 'tap'; if (!q('l')) return;
+  q('l').textContent = tp ? '\u00ab' : 'HIT'; q('r').textContent = tp ? '\u00bb' : 'HIT'; q('c').textContent = tp ? 'TAP' : 'HOLD';
 }
 function floatTo(el, t, side) {                       // centre a pad under the thumb
   const P = el.offsetWidth || 120;
@@ -5095,7 +5112,7 @@ function styleChain() {
   if (st === 'box')  return ['jab', 'cross'].concat(has('box2') ? ['body'] : [], ['hook'], has('box3') ? ['upper'] : []);
   if (st === 'kick') return ['teep', 'lowk', 'round'].concat(has('kick3') ? ['spin'] : []);
   if (st === 'mix')  return ['mjab', 'mlowk', 'mcross'].concat(has('mix3') ? ['superman'] : []);
-  return ['jab'];
+  return tapOn() ? ['jab', 'cross'] : ['jab'];
 }
 function styleMove(p) {
   const ch = styleChain();
@@ -5355,16 +5372,70 @@ const ARTS = {
           { id: 'spelbow',  n: 'SPINNING ELBOW',  seq: 'LLLH', step: 'elbow', dmgK: 2.6, knockdown: true, guardBreak: true, push: 6, slow: 44, last: true },
           { id: 'superman2', n: 'SUPERMAN SMASH', seq: 'LLHH', step: 'superman', dmgK: 2.3, juggle: true, knockdown: true, push: 13, slow: 52, last: true } ]
 };
+/* TAP COMBOS (SETTINGS > ATTACK PAD: TAP; touch only): the right thumb only taps and holds, the pattern picks the attack.
+   T tap = 'L', hold = 'H', a short wait = '-'. On top of ARTS (tap tap hold, tap tap tap hold, tap tap hold hold) each style has
+   two simple attacks everyone can do from the start (`simple`: no node, no slow motion) and two more combos (`node` = which of
+   the style's tree nodes teaches it). `whole` = only as a pattern of its own, not as the tail of a longer one; `ground` = hits
+   someone lying down. TAP.q = presses waiting their turn (a fast thumb is faster than his fists), TAP.idle = how long since. */
+const TAP_ARTS = {
+  box:  [ { id: 'tbody',  n: 'BODY BLOW',    seq: 'LH',   step: 'body',  dmgK: 1.6, push: 3, slow: 0, simple: true },
+          { id: 'tpound', n: 'GROUND POUND', seq: 'HL',   step: 'body',  dmgK: 1.5, slow: 0, simple: true, whole: true, ground: true, last: true },
+          { id: 'tdemp',  n: 'BOB AND WEAVE', seq: 'LHL', step: 'hook',  dmgK: 1.7, knockdown: true, push: 9, slow: 30, whole: true, last: true, node: 0 },
+          { id: 'tback',  n: 'SPINNING BACKFIST', seq: 'LL-L', step: 'hook', dmgK: 1.6, knockdown: true, wide: true, push: 11, slow: 36, last: true, node: 2 } ],
+  kick: [ { id: 'tshin',  n: 'SHIN CHOP',    seq: 'LH',   step: 'lowk',  dmgK: 1.4, push: 2, slow: 0, simple: true },
+          { id: 'tstomp', n: 'STOMP',        seq: 'HL',   step: 'lowk',  dmgK: 1.3, slow: 0, simple: true, whole: true, ground: true, last: true },
+          { id: 'tswitch', n: 'SWITCH KICK', seq: 'LHL',  step: 'round', dmgK: 1.5, knockdown: true, push: 10, slow: 30, whole: true, last: true, node: 0 },
+          { id: 'twind',  n: 'WINDMILL',     seq: 'LL-L', step: 'spin',  dmgK: 1.2, knockdown: true, wide: true, push: 12, slow: 36, last: true, node: 2 } ],
+  mix:  [ { id: 'tknee',  n: 'SHORT KNEE',   seq: 'LH',   step: 'knee',  dmgK: 1.2, push: 3, slow: 0, simple: true },
+          { id: 'tdrop',  n: 'KNEE DROP',    seq: 'HL',   step: 'knee',  dmgK: 1.1, slow: 0, simple: true, whole: true, ground: true, last: true },
+          { id: 'tcut',   n: 'ELBOW CUT',    seq: 'LHL',  step: 'elbow', dmgK: 1.7, knockdown: true, push: 8, slow: 30, whole: true, last: true, node: 0 },
+          { id: 'tcycl',  n: 'CYCLONE',      seq: 'LL-L', step: 'spin',  dmgK: 1.2, knockdown: true, wide: true, push: 12, slow: 36, last: true, node: 2 } ]
+};
+const TAP = { q: [], gap: false, far: false, idle: 0, upAt: 0, waited: false, cue: 0, finger: false, show: 0, lastSeq: '' };
+const TAP_HOLD_MS = 190, TAP_GAP = 15, TAP_GAP_MS = 440;
+const tapOn = () => SET.pad === 'tap' && isTouch() && !GP.active;
+const tapStyle = () => styleOf() || leanStyle();
+const tapKnows = q => q.simple || has(STYLES[tapStyle()].nodes[q.node]) || !!passives[STYLES[tapStyle()].nodes[q.node]];
+const tapOpen = () => { const p = player; return !!p && (TAP.q.length > 0 || (p.seqT > 0 && !!p.seq) || !!p.seqPend && (p.seqT > 0 || p.st === 'attack') || p.airY > 0 || !!p.carry); };   // in the middle of a pattern: a hold hits at once, it doesn't charge
+function tapPush(k, o) { if (TAP.q.length < 3) TAP.q.push(Object.assign({ k, age: 0 }, o)); }
+const tapGap = () => { const p = player; return !!p && !TAP.q.length && (TAP.idle >= TAP_GAP || performance.now() - TAP.upAt > TAP_GAP_MS) && p.seqT > 0 && !!p.seq && (!p.seqPend || p.st !== 'attack'); };   // waited: a moment after the move, or (slow kicks) a moment after the thumb came up
+function tapClear() { const h = TAP.q[0]; if (h && h.live) buf[h.k] = 0; TAP.q.length = 0; TAP.gap = TAP.far = false; }
+function stepTaps(p) {                                       // once a tick, before the buttons are read: hand him the next press
+  if (!tapOn()) { tapClear(); return; }
+  if (['hurt', 'down', 'held', 'grabbed'].includes(p.st) || p.dead) { tapClear(); TAP.idle = 0; return; }
+  let h = TAP.q[0];
+  if (h && h.live && !(buf[h.k] > 0)) { TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }          // used
+  else if (h && ++h.age > 45) { if (h.live) buf[h.k] = 0; TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }
+  if (h) { h.live = true; buf[h.k] = 60; TAP.gap = !!h.gap; TAP.far = !!h.face; if (h.face) { T.flickFace = h.face; T.flickFaceT = 3; } }
+  if (h || TAP.finger || p.st === 'attack') TAP.idle = 0;
+  else TAP.idle++;
+  const was = TAP.waited; TAP.waited = !TAP.finger && tapGap();
+  if (TAP.waited && !was && artsOn().some(q => q.seq.includes('-') && p.seq.endsWith(q.seq.split('-')[0]))) {
+    TAP.cue = 16; A.tone(880, 1320, 0.07, 'triangle', 0.12); ring(p.x, p.y - 24, '#fff', 4, 26);                // "now": the wait has been long enough
+  }
+  if (TAP.cue > 0) TAP.cue--;
+}
+const tapText = t => !tapOn() || !t ? t : t.replace('hold HEAVY, then let go', 'hold, and keep holding, then let go').replace('LIGHT, LIGHT, HEAVY', 'TAP, TAP, HOLD').replace(/\bLIGHT\b/g, 'TAP').replace(/\bHEAVY\b/g, 'HOLD');
+function groundHit(p, e, mv) {                               // on someone lying down: hurts, bounces, once per fall
+  if (e.otgT > classTime) return; e.otgT = classTime + 90;
+  const d = Math.max(4, Math.round(mv.dmg * C().dmg * (e.t.boss ? 0.6 : 0.8)));
+  e.hp -= d; e.flash = 8; say(e.x, e.y - 34, String(d), '#fff'); A.heavy(0.7); hitStop = Math.max(hitStop, 5); shake = Math.max(shake, 5);
+  dust(e.x, e.y, 8, p.face); ring(e.x, e.y - 4, '#ffd23f', 4, 30); if (e.sk) { e.sk.cz += 4; } PCAM.kick = Math.max(PCAM.kick, 0.12);
+  if (e.hp <= 0) killEnemy(e);
+}
 const ART_NODE = [0, 1, 3];                                   // which of the style's four tree nodes unlocks each
 const ART = { slow: 0, slowMax: 0, show: null, done: {}, known: null, force: false, drawT: 0 };
-const artWords = s => s.split('').map(c => c === 'L' ? 'LIGHT' : 'HEAVY').join('  ');
+const artWords = s => s.split('').map(c => tapOn() ? { L: 'TAP', H: 'HOLD', '-': 'WAIT' }[c] : c === 'L' ? 'LIGHT' : 'HEAVY').join('  ');
 function artsOn() {
   const st = styleOf();
-  if (!st || (cardsOff && !ART.force)) return [];            // test mode: off unless a test asks (old tests expect plain moves)
+  if (cardsOff && !ART.force) return [];                     // test mode: off unless a test asks (old tests expect plain moves)
+  if (tapOn()) return TAP_ARTS[tapStyle()].filter(tapKnows).concat(st ? ARTS[st].filter((a, i) => has(STYLES[st].nodes[ART_NODE[i]])) : []);
+  if (!st) return [];
   return ARTS[st].filter((a, i) => has(STYLES[st].nodes[ART_NODE[i]]));
 }
 function artOfNode(skill) {                                  // the skill tree card: which art this node gives
   const st = STYLE_OF[skill]; if (!st) return null;
+  if (tapOn() && STYLES[st].nodes.indexOf(skill) === 2) return TAP_ARTS[st].find(q => q.node === 2);
   const i = ART_NODE.indexOf(STYLES[st].nodes.indexOf(skill));
   return i < 0 ? null : ARTS[st][i];
 }
@@ -5374,33 +5445,41 @@ function artMove(a) {
   delete m.end;
   m.dmg = Math.round(m.dmg * a.dmgK); m.poise = Math.round((m.poise || 2) * 2.5); m.wind += 2;   // a beat more wind-up: you see it coming
   m.stam = Math.round(m.stam * 0.6); m.art = a;
-  ['launch', 'knockdown', 'guardBreak', 'juggle', 'wide'].forEach(k => { if (a[k]) m[k] = true; });
+  ['launch', 'knockdown', 'guardBreak', 'juggle', 'wide', 'ground'].forEach(k => { if (a[k]) m[k] = true; });
   if (a.push) m.push = a.push;
   return m;
 }
 function artCheck(p, kind, air, mv) {                        // from startChain: does this press finish an art?
-  if (p.seqPend) p.seq = '';                                  // the last swing missed: start over
+  if (p.seqPend) p.seq = tapOn() ? ((p.seq || '') + p.seqPend).slice(-6) : '';   // the last swing missed: start over (TAP pad: what you tapped is what counts, as long as one of them lands)
+  if (!p.seq) p.seqHits = 0; if (tapOn()) p.seqT = Math.max(p.seqT || 0, 80);
   p.seqPend = null;
   if (air || p.weapon || mv.name === 'dash' || mv.name === 'counter') { p.seq = ''; return mv; }
   const on = artsOn(); if (!on.length) return mv;
-  const tok = kind === 'heavy' ? 'H' : 'L', s = (p.seq || '') + tok;
+  const tok = kind === 'heavy' ? 'H' : 'L', chain0 = p.chain;
   p.seqPend = tok;
-  const a = on.slice().sort((x, y) => y.seq.length - x.seq.length).find(q => s.endsWith(q.seq));
+  const a = artFor(on, p.seq || '', tok);
+  if (tapOn() && !a && tok === 'L' && chain0 <= 1) { p.seq = ''; p.seqHits = 0; }                     // his combo starts again: so does the pattern
+  const s = (p.seq || '') + tok;
   if (a) { logEv('art:' + a.id); return artMove(a); }
   // the hit right before an art's last press keeps them standing (the combo's usual ender would knock them away)
   if (tok === 'L' && on.some(q => q.seq.length === s.length + 1 && q.seq.startsWith(s)) && (mv.knockdown || mv.launch))
     return Object.assign({}, mv, { knockdown: false, launch: false, push: Math.min(mv.push, 2) });
   return mv;
 }
+function artFor(on, seq, tok) {                              // the longest pattern this press finishes
+  const L = on.filter(q => q.simple || !tapOn() || player.seqHits > 0).sort((x, y) => y.seq.length - x.seq.length), hit = s => L.find(q => q.whole ? s === q.seq : s.endsWith(q.seq));
+  const g = tapOn() && TAP.gap && L.find(q => q.seq.includes('-') && (seq + '-' + tok).endsWith(q.seq));
+  return g || hit(seq + tok);
+}
 function artNext(p, kind) {                                   // would this press finish an art? (it beats a finisher)
   if (p.seqPend || !p.seqT) return null;
-  const on = artsOn(), s = (p.seq || '') + (kind === 'heavy' ? 'H' : 'L');
-  return on.find(q => s.endsWith(q.seq)) || null;
+  return artFor(artsOn(), p.seq || '', kind === 'heavy' ? 'H' : 'L') || null;
 }
 function artHitLanded(p, e, mv) {                           // from the hit loop, once per swing
-  if (p.seqPend) { p.seq = ((p.seq || '') + p.seqPend).slice(-6); p.seqPend = null; p.seqT = 55; }
+  if (p.seqPend) { p.seqHits = (p.seqHits || 0) + 1; p.seq = ((p.seq || '') + p.seqPend).slice(-6); p.seqPend = null; p.seqT = tapOn() ? 80 : 55; }
   if (!mv.art) return;
   const a = mv.art, col = STYLES[styleOf()] ? STYLES[styleOf()].col : '#ffd23f';
+  if (a.simple) { ART.done[a.id] = (ART.done[a.id] || 0) + 1; if (ART.done[a.id] <= 5) say(e.x, e.y - (e.h || 60) - 6, a.n, col); ring(e.x, e.y - 24, col, 4, 26); if (a.last) p.seq = ''; return; }
   ART.show = { a, col, t: 0, x: e.x, y: e.y - (e.h || 60) * 0.6 };
   ART.slow = ART.slowMax = a.slow;
   ART.done[a.id] = (ART.done[a.id] || 0) + 1;
@@ -5420,11 +5499,11 @@ function stepArts() {                                        // every running fr
   if (p.seqT > 0 && --p.seqT === 0) { p.seq = ''; p.seqPend = null; }
   if (p.st === 'hurt' || p.st === 'down' || p.dead) { p.seq = ''; p.seqPend = null; }
   if (progression() && state === 'play' && classTime % 20 === 0) {   // a new art from the tree: say so once
-    const ids = artsOn().map(a => a.id);
+    const ids = artsOn().filter(a => !a.simple).map(a => a.id);
     if (!ART.known) ART.known = new Set(ids);
     else ids.forEach(id => { if (ART.known.has(id)) return; ART.known.add(id);
       const a = artsOn().find(q => q.id === id);
-      banner = { a: 'NEW COMBO: ' + a.n, b: artWords(a.seq) + '  -  every hit has to land', t: 240 }; });
+      banner = { a: 'NEW COMBO: ' + a.n, b: artWords(a.seq) + (tapOn() ? '' : '  -  every hit has to land'), t: 240 }; });
   }
 }
 function artSlowFrame() {                                    // update(): true = skip this frame (half speed), inputs wait
@@ -5433,6 +5512,47 @@ function artSlowFrame() {                                    // update(): true =
   if (ART.slow === 0 && !slowMo && !paused) M.muffle(false);
   if (ART.slow % 2 === 1) { for (const k in buf) if (buf[k] > 0) buf[k]++; return true; }   // a skipped frame doesn't use up a buffered press
   return false;
+}
+function tapGlyphs(seq, x, y, k, lit, col, blink) {          // a pattern as signs: dot = tap, bar = hold, two ticks = wait. returns its width
+  let cx = x; seq.split('').forEach((c, i) => {
+    const on = i < lit; ctx.fillStyle = on ? col : i === lit && blink ? '#fff' : 'rgba(255,255,255,.34)';
+    if (c === 'L') { ctx.fillRect(cx + k, y - 2 * k, 2 * k, 4 * k); ctx.fillRect(cx, y - k, 4 * k, 2 * k); cx += 6 * k; }
+    else if (c === 'H') { ctx.fillRect(cx, y - 1.5 * k, 10 * k, 3 * k); cx += 12 * k; }
+    else { ctx.fillRect(cx, y - k, k, 2 * k); ctx.fillRect(cx + 2 * k, y - k, k, 2 * k); cx += 5 * k; }
+  }); return cx - x - 2 * k;
+}
+function drawTapTrail(p) {                                   // under the fight: what you've tapped, and what it can still become
+  if (!p || p.dead || state !== 'play' || lesson && lesson.i < 2) return;
+  const s = p.seqT > 0 || p.st === 'attack' ? (p.seq || '') + (p.seqPend || '') : '';
+  TAP.show = clamp(TAP.show + (s && !ART.show ? 0.2 : -0.12), 0, 1); if (s) TAP.lastSeq = s; if (TAP.show <= 0) return;
+  const S = TAP.lastSeq, col = STYLES[tapStyle()].col, wait = TAP.waited;
+  const len = q => { if (q.whole) return q.seq.startsWith(S) ? S.length : 0; for (let n = Math.min(S.length, q.seq.length - 1); n > 0; n--) if (S.endsWith(q.seq.slice(0, n))) return n; return 0; };
+  const L = artsOn().map(q => ({ q, n: len(q) })).filter(o => o.n > 0 && o.n < o.q.seq.length).map(o => { if (wait && o.q.seq[o.n] === '-') o.n++; return o; })
+    .filter((o, i, A) => o.q.seq.length - o.n > 1 || !A.some(z => z !== o && z.q.seq.length - z.n === 1 && z.q.seq.slice(-1) === o.q.seq.slice(-1) && z.q.seq.length > o.q.seq.length))      // one press, one attack: the longest
+    .sort((a, b) => (a.q.seq.length - a.n) - (b.q.seq.length - b.n) || (a.q.simple ? 1 : 0) - (b.q.simple ? 1 : 0)).slice(0, 3);
+  const y0 = LH - 13 - L.length * 10; ctx.save(); ctx.globalAlpha = TAP.show;
+  if (L.length) { ctx.fillStyle = 'rgba(10,8,20,.62)'; ctx.fillRect(LW / 2 - 78, y0 - 6, 156, L.length * 10 + 5); }
+  ctx.textAlign = 'left'; ctx.font = 'bold 6.5px monospace';
+  L.forEach((o, i) => { const y = y0 + i * 10 + 1; tapGlyphs(o.q.seq, LW / 2 - 72, y, 1.2, o.n, col, (ART.drawT >> 3) % 2 === 0);
+    ctx.fillStyle = o.q.seq.length - o.n === 1 ? '#fff' : 'rgba(255,255,255,.6)'; ctx.fillText(o.q.n, LW / 2 - 24, y + 2.5); });
+  ctx.restore();
+}
+function drawTapList() {                                     // CONTROLS on the TAP pad: every pattern there is
+  const st = tapStyle(), col = STYLES[st].col, own = !!styleOf(), CN = { jab: 'JAB', cross: 'CROSS', body: 'BODY SHOT', hook: 'HOOK', teep: 'TEEP', lowk: 'LOW KICK', round: 'ROUNDHOUSE', mjab: 'JAB', mlowk: 'LOW KICK', mcross: 'CROSS' }, ch = styleChain().map(q => CN[q] || '');
+  ctx.font = 'bold 16px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('TAP COMBOS', LW / 2, 26);
+  const row = (x, y, seq, name, ok, note) => { tapGlyphs(seq, x, y, 1.5, ok ? 9 : 0, col); ctx.textAlign = 'left'; ctx.font = 'bold 7px monospace'; ctx.fillStyle = ok ? '#fff' : '#7a7096'; ctx.fillText(name, x + 66, y + 1.5); if (note) { ctx.font = '6px monospace'; ctx.fillStyle = ok ? '#b8aed0' : '#5d5478'; ctx.fillText(note, x + 66, y + 9); } };
+  const head = (t, x) => { ctx.textAlign = 'left'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#ff6b35'; ctx.fillText(t, x, 46); };
+  const A1 = TAP_ARTS[st], nd = i => (nodeDef(STYLES[st].nodes[i]) || {}).n || '', knows = i => { const n = STYLES[st].nodes[i]; return has(n) || !!passives[n]; };
+  head('SIMPLE ATTACKS', 24);
+  [['L', ch[0], true, 'quick, always there'], ['LL', ch[1], true, 'one, two'], ['LLL', ch[2] || 'THIRD HIT', own, own ? 'keep tapping: the string goes on' : 'skill tree: pick a fighting style'], ['H', 'HEAVY', true, 'hold longer to charge it up'], ['LH', A1[0].n, true, 'rocks them'], ['HL', A1[1].n, true, 'hits them while they lie there']]
+    .forEach((q, i) => row(24, 58 + i * 20, ...q));
+  head('COMBOS  (one of the hits has to land)', 248);
+  [[ARTS[st][0], 0, 'throws them in the air'], [A1[2], 0, 'a hard finish'], [ARTS[st][1], 1, 'breaks their block'], [A1[3], 2, 'hits everyone around you'], [ARTS[st][2], 3, 'the big one']].forEach(([q, n, what], i) => row(248, 58 + i * 20, q.seq, q.n, knows(n), knows(n) ? what : 'skill tree: ' + nd(n)));
+  ctx.textAlign = 'center'; tapGlyphs('L', 150, 186, 1.5, 9, '#fff'); tapGlyphs('H', 208, 186, 1.5, 9, '#fff'); tapGlyphs('-', 288, 186, 1.5, 9, '#fff');
+  ctx.textAlign = 'left'; ctx.font = '7px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText('tap', 162, 188.5); ctx.fillText('press and hold', 226, 188.5); ctx.fillText('wait for the flash', 298, 188.5);
+  ctx.textAlign = 'center'; ctx.font = '7px monospace'; ctx.fillStyle = '#fff';
+  ['swipe UP = jump     swipe DOWN = grab / throw     swipe SIDEWAYS = dash at someone far away', 'BLOCK: hold = guard, quick tap = dodge, just before a hit = parry     FINISH: when the gold bar is full', 'left thumb anywhere = move     tap your portrait = taunt'].forEach((t, i) => ctx.fillText(t, LW / 2, 204 + i * 11));
+  ctx.fillStyle = '#6b6388'; ctx.fillText('tap to go back', LW / 2, 250);
 }
 function drawArt() {                                         // the HUD layer
   ART.drawT++;
@@ -5455,6 +5575,7 @@ function drawArt() {                                         // the HUD layer
     }
   }
   // learning aid: the first few times, show what to press next when you're one press from an art
+  if (tapOn()) { drawTapTrail(p); return; }
   if (p && !p.dead && p.seqT > 0 && state === 'play' && !ART.show) {
     const s = p.seq || '';
     const nx = artsOn().filter(q => (ART.done[q.id] || 0) < 3 && s.endsWith(q.seq.slice(0, -1)) && q.seq.length - 1 <= s.length)
@@ -8188,6 +8309,7 @@ function updatePlayer() {
   const mag = Math.hypot(ix, iy);
   if (mag > 1) { ix /= mag; iy /= mag; }
 
+  stepTaps(p);
   if (T.flickFaceT > 0) T.flickFaceT--;
   // holding the action pad still winds up a heavy; it builds only while you're free to act
   const canWind = !air && (p.st === 'idle' || p.st === 'walk' || p.st === 'run') && !p.carry;
@@ -8606,12 +8728,12 @@ function startChain(kind, threat, air) {
   mv = artCheck(p, kind, air, mv);
   if (!air && mv.name !== 'heavy' && mv.name !== 'launch' && !mv.art) mv = classMove(mv);
   p.charge = 0;
-  if (kind === 'light' && T.flickFaceT > 0) { p.face = T.flickFace; T.flickFaceT = 0; }   // you swiped that way: hit that way
+  let flicked = 0; if (kind === 'light' && T.flickFaceT > 0) { p.face = flicked = T.flickFace; T.flickFaceT = 0; }   // you swiped that way: hit that way (and don't let the help below turn him round)
 
   // AIM ASSIST (on by default on touch): no direction held and the nearest one in reach is behind you? turn round.
   p.laneTo = null;
   if (assistOn() && !air && mv.reach > 0) {
-    const held0 = held('a') || held('d') || held('arrowleft') || held('arrowright') || Math.abs(T.dx) > 0.3 || T.flickFaceT > 0;
+    const held0 = held('a') || held('d') || held('arrowleft') || held('arrowright') || Math.abs(T.dx) > 0.3 || !!flicked;
     const cand = enemies.filter(e => !e.dead && !e.crowd && e.st !== 'down' && e.st !== 'thrown' && !e.finLock && Math.abs(e.y - p.y) < 34 && Math.abs(e.x - p.x) < mv.reach + 22)
       .sort((a, b) => Math.abs(a.x - p.x) + Math.abs(a.y - p.y) * 2 - Math.abs(b.x - p.x) - Math.abs(b.y - p.y) * 2)[0];
     if (cand) {
@@ -8622,16 +8744,19 @@ function startChain(kind, threat, air) {
   // FREEFLOW: nobody in reach but someone further off that way? cross the gap and hit them
   p.lunge = null;
   if (!air && mv.reach > 0 && mv.name !== 'counter') {
-    const want = (T.flickFaceT > 0 ? T.flickFace : 0) || (Math.abs(T.dx) > 0.3 ? sgn(T.dx) : 0)
-               || (held('a') || held('arrowleft') ? -1 : held('d') || held('arrowright') ? 1 : 0) || p.face;
-    const live = enemies.filter(e => !e.dead && e.st !== 'down' && e.st !== 'thrown' && !e.finLock && Math.abs(e.y - p.y) < 30);
+    // (TAP pad: he goes to the nearest one himself, on either side; a sideways swipe goes twice as far)
+    const tp = tapOn(), R = tp ? (TAP.far ? 200 : 96) : 50, near = tp ? enemies.filter(e => !e.dead && !e.crowd && (e.st !== 'down' || mv.ground) && e.st !== 'thrown' && !e.finLock && Math.abs(e.y - p.y) < 46 && Math.abs(e.x - p.x) < R)
+      .sort((a, b) => (mv.ground ? (b.st === 'down') - (a.st === 'down') : 0) || Math.hypot(a.x - p.x, (a.y - p.y) * 1.6) - Math.hypot(b.x - p.x, (b.y - p.y) * 1.6))[0] : null;
+    const want = flicked || (Math.abs(T.dx) > 0.3 ? sgn(T.dx) : 0)
+               || (held('a') || held('arrowleft') ? -1 : held('d') || held('arrowright') ? 1 : 0) || (near && Math.abs(near.x - p.x) > 4 ? sgn(near.x - p.x) : p.face);
+    const live = enemies.filter(e => !e.dead && (e.st !== 'down' || mv.ground) && e.st !== 'thrown' && !e.finLock && Math.abs(e.y - p.y) < (tp ? 46 : 30));
     const inReach = live.some(e => (e.x - p.x) * want > -6 && Math.abs(e.x - p.x) < mv.reach * 0.8);
     if (!inReach) {
       let tgt = null, bd = 1e9;
-      live.forEach(e => { const d = (e.x - p.x) * want; if (d > mv.reach * 0.6 && d < 50 && d < bd) { bd = d; tgt = e; } });   // a step in, not a swing across the room
+      live.forEach(e => { const d = (e.x - p.x) * want; if (d > mv.reach * 0.6 && d < R && d < bd) { bd = d; tgt = e; } });   // a step in, not a swing across the room
       if (tgt) {
         p.face = want; p.lunge = { e: tgt, stop: Math.max(14, mv.reach * 0.55) };
-        mv = Object.assign({}, mv, { wind: Math.max(mv.wind, 7) });
+        mv = Object.assign({}, mv, { wind: Math.max(mv.wind, 7) + (R > 50 ? clamp(Math.round((bd - 50) / 14), 0, 7) : 0) });
         dust(p.x, p.y, 4, -want); A.tone(500, 900, 0.06, 'square', 0.08);
       }
     }
@@ -8687,7 +8812,7 @@ function resolvePlayerAttack(mv) {
   });
   enemies.forEach(e => {
     if (e.dead || p.hitSet.has(e)) return;
-    if (e.st === 'down') return;
+    if (e.st === 'down') { if (mv.ground && hitboxHits(p, Object.assign({}, { x: e.x, y: e.y, h: 20, airY: 0, t: e.t }), mv.reach + 8, false)) { p.hitSet.add(e); p.hitLanded = p.canCancel = true; groundHit(p, e, mv); if (!p.hitSet.artDone) { p.hitSet.artDone = true; artHitLanded(p, e, mv); } } return; }
     const kick = mv.kick || mv.name === 'air' || mv.name === 'airL';
     if (!hitboxHits(p, e, mv.reach + (kick ? perk('reach') : 0), !!mv.wide || (absurd('tornado') && /^(l1|l2|l3|airL|dash)$/.test(mv.name)))) return;
     p.hitSet.add(e);
@@ -10150,8 +10275,8 @@ function act(a) {                                       // what to press, on wha
   const pad = GP.active, touch = isTouch() && !pad;
   const L = {
     move:  [(bindsDefault() ? 'WASD' : K('up') + K('left') + K('down') + K('right')) + ' / arrows', 'the left stick', 'your left thumb, anywhere on the left'],
-    light: [K('light') + (SET.mouse !== false ? ' (or left click)' : ''), 'X', 'a quick swipe left/right with your right thumb'],
-    heavy: [K('heavy') + (SET.mouse !== false ? ' (or right click)' : ''), 'Y', 'a tap with your right thumb'],
+    light: [K('light') + (SET.mouse !== false ? ' (or left click)' : ''), 'X', tapOn() ? 'a tap with your right thumb' : 'a quick swipe left/right with your right thumb'],
+    heavy: [K('heavy') + (SET.mouse !== false ? ' (or right click)' : ''), 'Y', tapOn() ? 'a longer press with your right thumb' : 'a tap with your right thumb'],
     jump:  [K('jump'), 'A', 'swipe up with your right thumb'],
     block: [K('block') + ' (or SHIFT)', 'RB', 'the BLOCK button'],
     grab:  [K('grab'), 'B', 'swipe down with your right thumb'],
@@ -10279,6 +10404,8 @@ const LESSON = [
     check: () => tutCount('style:l1', 'style:l2', 'style:l3', 'style:dash', 'style:counter') >= 3 },
   { say: 'NOW A HEAVY HIT', hint: () => act('heavy') + ' hits harder  -  hold it down to charge it up',
     check: () => tutHas('do:heavy'), done: () => { const e = lessonFoe(); if (e) { e.setState('down', 200); e.vx = player.face * 3; } } },
+  { say: 'NOW MIX THEM: TAP, THEN HOLD', skip: () => !tapOn(), hint: () => 'tap once, then press again and hold  -  other patterns, other attacks',
+    check: () => TAP_ARTS[tapStyle()].some(q => q.seq === 'LH' && tutHas('art:' + q.id)), patience: 1500 },
   { say: 'GRAB THEM WHILE THEY ARE DOWN', hint: () => 'stand over them and ' + act('grab') + '  -  then ' + act('light') + ' to throw',
     tick: lessonKeepDown, check: () => tutHas('style:throw'), patience: 1800 },
   { say: 'THEY SWING BACK: BLOCK', hint: () => 'hold ' + act('block') + ' and take the hit on your guard',
@@ -10312,7 +10439,7 @@ function stepLesson() {
   if (L0.nice > 0) L0.nice--;
   if (L0.wait > 0) {
     if (--L0.wait === 0) {
-      L0.i++;
+      L0.i++; while (LESSON[L0.i] && LESSON[L0.i].skip && LESSON[L0.i].skip()) L0.i++;
       if (L0.i >= LESSON.length) { endLesson(false); return; }
       EVLOG.length = 0; L0.t = 0;
       const S = LESSON[L0.i]; if (S.setup) S.setup();
@@ -11046,7 +11173,7 @@ function titleTap(x, y) {
 
 /* ---------- settings and controls screens (from the title or the pause menu) ---------- */
 let menu = null;
-const SET_ITEMS = ['MUSIC', 'SOUND FX', 'BLOOD', 'SCREEN SHAKE', 'FLASHES', 'DIFFICULTY', 'ATTACK WARNINGS', 'STORY SCENES', 'ENEMY CARDS', 'VIBRATION', 'CAMERA', 'PERFORMANCE', 'FPS COUNTER', 'AIM ASSIST', 'LIGHTING', 'OUTLINES', 'CRT FILTER', 'PAD POSITION', 'PAD SIZE', 'FULLSCREEN', 'CONTROLS', 'BACK'];
+const SET_ITEMS = ['MUSIC', 'SOUND FX', 'BLOOD', 'SCREEN SHAKE', 'FLASHES', 'DIFFICULTY', 'ATTACK WARNINGS', 'STORY SCENES', 'ENEMY CARDS', 'VIBRATION', 'CAMERA', 'PERFORMANCE', 'FPS COUNTER', 'AIM ASSIST', 'ATTACK PAD', 'LIGHTING', 'OUTLINES', 'CRT FILTER', 'PAD POSITION', 'PAD SIZE', 'FULLSCREEN', 'CONTROLS', 'BACK'];
 function openMenu(kind, from) { menu = { kind, from, sel: 0 }; A.tele(); ['space', 'enter', 'j', 'k', 'l'].forEach(k => { buf[k] = 0; }); }
 function closeMenu() { if (menu && (menu.kind === 'controls' || menu.kind === 'keys') && menu.back) { menu = menu.back; return; } menu = null; saveSet(); A.tele(); }
 function setAdjust(it, d) {
@@ -11065,6 +11192,7 @@ function setAdjust(it, d) {
   else if (it === 'VIBRATION') { SET.haptic = SET.haptic === false; if (SET.haptic) haptic(40); }
   else if (it === 'CAMERA') SET.cam = camClose() ? 'wide' : 'close';
   else if (it === 'AIM ASSIST') SET.assist = !assistOn();
+  else if (it === 'ATTACK PAD') { SET.pad = SET.pad === 'tap' ? 'swipe' : 'tap'; padLabels(); }
   else if (it === 'STORY SCENES') SET.story = SET.story === false;
   else if (it === 'PAD POSITION') { const o = ['float', 'mid', 'low'], i = Math.max(0, o.indexOf(SET.padPos || 'float')); SET.padPos = o[(i + (d < 0 ? 2 : 1)) % 3]; fit(); }
   else if (it === 'PAD SIZE') { const o = ['s', 'm', 'l'], i = o.indexOf(SET.padSize || 'm'); SET.padSize = o[(i + (d < 0 ? 2 : 1)) % 3]; fit(); }
@@ -11098,7 +11226,7 @@ function menuKey(k) {
     else setAdjust(it, it === 'MUSIC' || it === 'SOUND FX' ? (SET[it === 'MUSIC' ? 'music' : 'sfx'] >= 10 ? -10 : 1) : 0);
   }
 }
-const setRow = i => ({ x: i < 11 ? LW / 2 - 226 : LW / 2 + 6, y: 40 + (i % 11) * 18, w: 220, h: 15.5 });   // two columns of eleven
+const setRow = i => ({ x: i < 12 ? LW / 2 - 226 : LW / 2 + 6, y: 39 + (i % 12) * 17, w: 220, h: 14.5 });   // two columns of twelve
 function menuTap(x, y) {
   if (menu.kind === 'feats') { featsTap(x, y); return; }
   if (menu.kind === 'controls') { closeMenu(); return; }
@@ -11146,6 +11274,7 @@ function drawMenu() {
     else if (it === 'VIBRATION') val = SET.haptic === false ? 'OFF' : 'ON';
     else if (it === 'CAMERA') val = camClose() ? 'CLOSE' : 'WIDE';
     else if (it === 'AIM ASSIST') val = assistOn() ? 'ON' : 'OFF';
+    else if (it === 'ATTACK PAD') val = SET.pad === 'tap' ? 'TAP COMBOS' : 'SWIPE';
     else if (it === 'STORY SCENES') val = on(SET.story !== false);
     else if (it === 'PAD POSITION') val = SET.padPos === 'low' ? 'LOW' : SET.padPos === 'mid' ? 'MIDDLE' : 'FLOATING';
     else if (it === 'PAD SIZE') val = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' }[SET.padSize || 'm'];
@@ -11157,7 +11286,7 @@ function drawMenu() {
   });
   ctx.textAlign = 'center'; ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388';
   const it = SET_ITEMS[menu.sel];
-  ctx.fillText(it === 'PERFORMANCE' ? ((SET.perf || 'auto') === 'auto' ? 'AUTO: starts sharp and steps down by itself if your phone struggles' : PERF_LV[perfLv()].d) : it === 'FPS COUNTER' ? 'how many pictures a second you are getting, bottom left (60 is smooth)' : it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
+  ctx.fillText(it === 'ATTACK PAD' ? (SET.pad === 'tap' ? 'tap = punch, hold = heavy, patterns = combos. the whole list is under CONTROLS' : 'swipe = punch, tap = heavy. try TAP COMBOS: patterns of taps and holds make the attacks (phone only)') : it === 'PERFORMANCE' ? ((SET.perf || 'auto') === 'auto' ? 'AUTO: starts sharp and steps down by itself if your phone struggles' : PERF_LV[perfLv()].d) : it === 'FPS COUNTER' ? 'how many pictures a second you are getting, bottom left (60 is smooth)' : it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
                GP.active ? 'up/down choose   left/right change   A select   B back' : 'arrows choose   left/right change   enter select   esc back', LW / 2, LH - 7);
   ctx.textAlign = 'left';
 }
@@ -11211,6 +11340,7 @@ function drawKeys() {
   ctx.fillText(menu.wait ? 'press the new key  -  ESC: cancel' : 'ENTER: change     ESC: back     arrows, SHIFT, ENTER, ESC and P always work', LW / 2, 258);
 }
 function drawControls() {
+  if (tapOn()) { drawTapList(); return; }
   ctx.font = 'bold 16px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('CONTROLS', LW / 2, 30);
   const cols = [
     ['KEYBOARD', ['move  ' + act('move').replace(' / arrows', ' / arrows'), 'light  ' + K('light') + (SET.mouse !== false ? ' / left click' : ''), 'heavy  ' + K('heavy') + (SET.mouse !== false ? ' / right click' : ''), 'jump  ' + K('jump'), 'grab / throw  ' + K('grab'), 'block  ' + K('block') + ' or SHIFT', 'dodge  tap block (or block + direction)', 'finisher  ' + K('finish'), 'taunt  ' + K('taunt'), 'pause  P / ESC']],
@@ -13575,7 +13705,7 @@ function webDraw() {
   ctx.textAlign = 'left'; ctx.font = 'bold 6px monospace'; ctx.fillStyle = sel.t === 'k' ? '#ffd23f' : lighten(scol, 0.3); ctx.fillText(info.kind, 16, y0 + 10);
   ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(info.name, 16, y0 + 21);
   ctx.font = '7px monospace'; ctx.fillStyle = '#d1c4e9'; wrapText(info.desc, 16, y0 + 32, info.how ? 200 : 300, 8);
-  if (info.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, y0 + 10); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; let cy = wrapText(info.how, 246, y0 + 10, 140, 8);
+  if (info.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, y0 + 10); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; let cy = wrapText(tapText(info.how), 246, y0 + 10, 140, 8);
     if (info.combo) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ff4fa3'; ctx.fillText('COMBO', 222, cy + 1); ctx.font = '7px monospace'; ctx.fillStyle = '#ffd1e8'; wrapText(info.combo, 246, cy + 1, 140, 8); } }
   ctx.textAlign = 'right'; ctx.font = 'bold 7px monospace';
   ctx.fillStyle = got ? '#8bc34a' : ready && pendingPicks ? '#ffd23f' : '#6b6388';
@@ -13763,7 +13893,7 @@ function drawLevelUp() {
   ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(dd.n, 14, y0 + 21);
   ctx.font = '7px monospace'; ctx.fillStyle = '#d1c4e9'; wrapText(dd.desc, 14, y0 + 32, 200, 8);
   let yy = y0 + 10;
-  if (dd.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, yy); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; yy = wrapText(dd.how, 246, yy, 140, 8); }
+  if (dd.how) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText('HOW', 226, yy); ctx.font = '7px monospace'; ctx.fillStyle = '#fff3c4'; yy = wrapText(tapText(dd.how), 246, yy, 140, 8); }
   const items = Object.keys(ITEMS).filter(k => ITEMS[k].up === n[0]).map(k => ITEMS[k].name);
   if (items.length) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#8bc34a'; ctx.fillText('GEAR', 226, yy + 2); ctx.font = '6px monospace'; ctx.fillStyle = '#c5e1a5'; yy = wrapText(items.join(', '), 246, yy + 2, 140, 7); }
   if (ngPlus) { const pr = SYNERGIES.filter(s => s[0] === n[0] || s[1] === n[0]); if (pr.length) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ff80ab'; ctx.fillText('PAIRS', 226, yy + 2); ctx.font = '6px monospace'; yy = wrapText(pr.map(s => ABSURD[s[0] === n[0] ? s[1] : s[0]].n + ' = ' + s[2]).join(', '), 252, yy + 2, 134, 7); } }
@@ -15886,8 +16016,8 @@ function drawActorBody(a, isP) {
     ctx.fillStyle = '#000'; ctx.fillRect(cx - 3, cy - 3, 2, 3); ctx.fillRect(cx + 2, cy - 3, 2, 3);
     ctx.fillRect(cx - 1, cy + 2, 1, 2); ctx.fillRect(cx + 1, cy + 2, 1, 2);
     ctx.font = 'bold 6px monospace'; ctx.textAlign = 'center';
-    ctx.fillStyle = '#000'; ctx.fillText(isTouch() ? 'TAP' : 'HEAVY', cx + 1, cy - 8);
-    ctx.fillStyle = '#ffd23f'; ctx.fillText(isTouch() ? 'TAP' : 'HEAVY', cx, cy - 9);
+    ctx.fillStyle = '#000'; ctx.fillText(tapOn() ? 'HOLD' : isTouch() ? 'TAP' : 'HEAVY', cx + 1, cy - 8);
+    ctx.fillStyle = '#ffd23f'; ctx.fillText(tapOn() ? 'HOLD' : isTouch() ? 'TAP' : 'HEAVY', cx, cy - 9);
     ctx.textAlign = 'left';
   }
   // telegraph bar + mark
@@ -16397,8 +16527,9 @@ function drawPause() {
     ctx.fillText('stick move  X light  Y heavy  A jump  RB block  B grab  LB finisher  L3 taunt', LW / 2, 236);
     ctx.fillText('X,X,Y launches  -  block right before a hit = parry  -  RB + stick = dodge', LW / 2, 247);
   } else if (document.body.classList.contains('touch')) {
-    ctx.fillText('LEFT THUMB anywhere: move     RIGHT THUMB: swipe = hit, up = jump, down = grab', LW / 2, 236);
-    ctx.fillText('tap = heavy   hold = charge   swipe, swipe, tap = launcher   tap your portrait = taunt', LW / 2, 247);
+    const tp = SET.pad === 'tap';
+    ctx.fillText(tp ? 'LEFT THUMB: move     RIGHT THUMB: tap = punch, hold = heavy, swipe up = jump, down = grab, sideways = dash' : 'LEFT THUMB anywhere: move     RIGHT THUMB: swipe = hit, up = jump, down = grab', LW / 2, 236);
+    ctx.fillText(tp ? 'patterns of taps and holds make combos: see them all under CONTROLS' : 'tap = heavy   hold = charge   swipe, swipe, tap = launcher   tap your portrait = taunt', LW / 2, 247);
   } else {
     ctx.fillText('MOVE wasd  LIGHT j  HEAVY k  JUMP space  BLOCK h  GRAB l  FINISHER u  TAUNT y', LW / 2, 236);
     ctx.fillText('j,j,k launches  -  block right before a hit = parry  -  red = jump it', LW / 2, 247);
@@ -16959,7 +17090,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612232011', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612232046', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -17201,7 +17332,7 @@ function syncControls() {
   ctlShown = key;
   document.body.classList.toggle('noctl', !fight);
   document.body.classList.toggle('nopause', !pause);
-  if (!fight) { T.dx = T.dy = 0; T.block = false; T.whistle = false; T.charging = false; }
+  if (!fight) { T.dx = T.dy = 0; T.block = false; T.whistle = false; T.charging = false; tapClear(); TAP.finger = false; }
 }
 function fit() {
   const wrap = document.getElementById('wrap');
@@ -17509,6 +17640,7 @@ function boot() {
     story: (id, t) => { scene = null; if (id === 'eve') { startEve(() => {}); eve.t = t - 1; } else if (id === 'wake') { startWake(); wake.t = t - 1; } },
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
     talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
+    pad: v => { if (v) { SET.pad = v; padLabels(); } return SET.pad || 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
     cool: v => { if (v !== undefined) COOL.off = !v; return COOL.drawn; },
     redraw: () => { render(); return DLG.n; },
     stageNo: i => stageOf(i), sceneRound: k => ROUNDS.findIndex(r => r.scene === k),
