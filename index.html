@@ -4217,10 +4217,11 @@ function cameraFlash(e) {
 let blindT = 0;
 function legHit(e, dmg) {
   e.legDmg = (e.legDmg || 0) + dmg;
-  e.poise -= 4;
+  if (e.t.boss && e.floorAt > classTime - 420) return;           // (once he's been down on them, he watches his legs for a while)
+  if (!e.t.boss) e.poise -= 4;
   if (Math.random() < 0.5) say(e.x, e.y - 50, pick(['WOBBLE', 'NOT THE LEGS', 'TIMBER?']), '#ffd23f');
-  if (e.legDmg < 34 || e.dead) return;
-  e.legDmg = 0;
+  if (e.legDmg < (e.t.boss ? 90 : 34) || e.dead) return;
+  e.legDmg = 0; e.floorAt = classTime;
   const limb = !e.t.boss && gore && e.missing && FS[e.sprName] && FS[e.sprName].layered ? pickLimb(e, 'leg') : null;   // bosses keep their legs till the end
   if (limb) sever(e, limb, player.face, false);
   else if (e.st !== 'down') { e.setState('down', 60); shake = Math.max(shake, 8); say(e.x, e.y - 60, 'TIMBER!', '#ff6b35', true); }
@@ -4389,7 +4390,7 @@ const CLASSES = {
   },
   run: {
     name: 'RUNNING COACH', sheet: 'inst_run', col: '#cddc39', base: 'cyc', lock: 'beat Legday Pete in the story',
-    hp: 88, speed: 1.3, runK: 1.5, dmg: 0.95, stamRegen: 1.7, parry: 9, dodgeIF: 17, dodgeStam: 12, atk: 1.08, weight: 0.85, jump: 1.06, pool: 130,
+    hp: 100, speed: 1.3, runK: 1.5, dmg: 0.95, stamRegen: 1.7, parry: 9, dodgeIF: 17, dodgeStam: 12, atk: 1.08, weight: 0.85, jump: 1.06, pool: 130,
     blurb: ['by far the fastest on foot.', 'the pace becomes power.'],
     trait: ['PACE', 'keep moving: up to +40%'],
     sig: ['LEANS TO MIX  (+15%)', 'FLYING KNEE  (heavy, travels)'],
@@ -4488,6 +4489,11 @@ function drawClassTrait() {
 }
 // how much tougher everyone is than their listed health
 const HP_K = 3.2, BOSS_HP_K = 1.75;
+/* THE DIFFICULTY CURVE (ptbalance.js plays it: on NORMAL a player who only mashes should lose to the bosses, one who defends should win).
+   Per floor: how much more health the regulars and the bosses have, and how much harder everybody hits, because the tree makes you stronger all the way. */
+const CURVE = { hp: [1.2, 1.55, 1.85, 2], boss: [2, 1.9, 1.7, 1.3], dmg: [1.3, 1.5, 1.65, 1.75], bdmg: [0.85, 0.9, 0.85, 0.82] };      // (dmg = regulars, bdmg = bosses and what they throw)
+const curveAt = k => CURVE[k][clamp((dungeon ? dungeon.floor : stageOf(round)) - 1, 0, 3)];
+const maxTokens = t => Math.min(3, Math.max(1, (t || 2) + DIFF().tok + (!endlessMode && (dungeon ? dungeon.floor : stageOf(round)) >= 3 ? 1 : 0)));      // how many swing at you at once
 // how often each kind puts its guard up against a light attack (elites and bosses more)
 const GUARD = { shades: 0.12, dino: 0.1, blonde: 0.22, flower: 0.25, bulker: 0.28 };
 CLASSES.yoga.tl.counter = { wind: ['hiKickW'], act: ['hiKickS'], rec: ['kickR', 'kickR2'] };
@@ -5496,7 +5502,7 @@ const nearFoes = (x, y, rad, not) => enemies.filter(o => o !== not && !o.dead &&
 function wave(x, y, rad, o, not) {                            // a ring that hits everyone near: o.dmg, o.push, o.kd (floors them), o.poise, o.pull
   nearFoes(x, y, rad, not).forEach(q => { const d = sgn(q.x - x) || 1;
     if (o.pull && !q.t.boss) { q.x += (x + d * 22 - q.x) * o.pull; q.y += (y - q.y) * o.pull * 0.7; }
-    if (o.dmg) { q.hp -= o.dmg; q.flash = 7; say(q.x, q.y - (q.h || 60) - 4, String(o.dmg), '#ffd23f'); gainXP(o.dmg); if (q.hp <= 0) { killEnemy(q); return; } }
+    if (o.dmg) { q.hp -= o.dmg; q.flash = 7; say(q.x, q.y - (q.h || 60) - 4, String(o.dmg), '#ffd23f'); gainXP(o.dmg * (q.xpK || 1)); if (q.hp <= 0) { killEnemy(q); return; } }
     if (q.t.boss || q.st === 'down' || q.t.bike) return;
     if (o.kd) { knockDown(q); q.vx = d * (o.push || 4); } else { q.vx += d * (o.push || 0); q.poise -= o.poise || 0; if (q.poise <= 0) { q.setState('stagger', 60); q.poise = q.maxpoise; } }
   });
@@ -6312,6 +6318,7 @@ function bossWinded(e) {                                       // they gave it e
   e.setState('stagger', Math.round(88 / Math.sqrt(bossEase() < 1 ? 1.4 : 1))); e.poise = e.maxpoise; e.queue = []; e.hasToken = false; e.followed = false;
   say(e.x, e.y - e.h - 14, 'WINDED - HIT NOW', '#9fd0ff', true); A.tone(500, 200, 0.4, 'triangle', 0.08); logEv('winded');
 }
+function openUp(e) { if (e.crowd || e.dead || e.t.role === 'dummy') return; if (!(e.punT > classTime)) e.punSaid = false; e.punT = classTime + 90; }
 let ccAt = -999;
 function closeCall(h) {                                        // it would have hurt, and it went right past you
   if (h && h.cc) return; if (h) h.cc = true;
@@ -6718,7 +6725,7 @@ function startRound(flowing) {
   spawnQ = spawnQ.concat(r.wave);
   spawnDelay = flowing ? 20 : 55;
   if (!flowing) layoutProps();                 // mid-fight the room stays as wrecked as you left it
-  attackToken = Math.min(2, Math.max(1, r.tokens + DIFF().tok));   // at most two swinging at you
+  attackToken = maxTokens(r.tokens);
   roundStats = { t0: classTime, dmg0: dmgTaken, combo: 0, sev: 0, parry: 0 };
   planWorldEvent();
   if (player && !flowing) { player.baseZ = 0; player.airY = 0; player.airV = 0; player.peakZ = 0; if (['vault', 'mantle', 'wallkick', 'cutter'].includes(player.st)) player.setState('idle'); }
@@ -7463,8 +7470,9 @@ function spawnEnemy(type) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const e = new Actor(t.spr, side < 0 ? WALL_L - 44 : WALL_R + 44, rnd(DEPTH_TOP + 4, FLOOR_BOT - 6));
   e.type = type; e.t = t;
-  const fl = dungeon ? dungeon.floor : stageOf(round), early = endlessMode || ngPlus || t.boss ? 1 : fl <= 1 ? 0.75 : fl === 2 ? 0.9 : 1;   // the first floors go down quicker while you learn
-  e.hp = e.maxhp = Math.round(t.hp * (t.boss ? BOSS_HP_K : HP_K) * DIFF().hp * endlessK() * early);   // longer fights
+  const curve = endlessMode ? 1 : t.boss ? curveAt('boss') : ngPlus ? Math.max(1, curveAt('hp')) : curveAt('hp');
+  e.hp = e.maxhp = Math.round(t.hp * (t.boss ? BOSS_HP_K : HP_K) * DIFF().hp * endlessK() * curve);
+  e.xpK = 1 / curve;                                      // (more health isn't more experience)
   e.limbDmg = {};
   e.missing = new Set(); e.hop = false; e.crawl = false;
   e.poise = t.poise; e.maxpoise = t.poise;
@@ -7719,7 +7727,7 @@ function addCombo() {
     HUD.stamPop = 14;
   }
   // deep combos start giving health back
-  if (combo >= (perk('life') ? 8 : 12)) p.hp = Math.min(p.maxhp, p.hp + 1);
+  if (combo >= (perk('life') ? 8 : 12) && combo % 4 === 0) p.hp = Math.min(p.maxhp, p.hp + 1);
   if (perk('peloton') && combo % 10 === 0) { ring(p.x, p.y, '#1e88e5', 6, 54); slamShock(); say(p.x, p.y - 74, 'PELOTON', '#1e88e5'); }
   const r = RANKS.find(k => k.n === combo);
   if (r) { say(p.x, p.y - 86, r.t, r.c, true); A.rank(); flashScreen = 4; }
@@ -7845,6 +7853,13 @@ function playerHit(e, mv) {
     logEv('eblock');
     return;
   }
+  // A BOSS ON THEIR FEET can't be thrown about: a launch or a knockdown only chips at their balance. Break it (parries, dodges, hits), or catch them winded, and everything works.
+  const rooted = e.t.boss && !e.crowd && !(e.brokenT > 0) && !['stagger', 'air', 'down', 'getup'].includes(e.st), big0 = mv.launch || mv.knockdown || mv.juggle;
+  if (rooted && big0) { mv = Object.assign({}, mv, { launch: false, knockdown: false, juggle: false, poise: (mv.poise || 0) + 3 }); if (!(e.rootAt > classTime - 90)) { e.rootAt = classTime; say(e.x, e.y - e.h - 12, 'STANDS FIRM', '#ffb74d'); } logEv('rooted'); }
+  // REGULARS: someone who has just been floored digs in. Rock them first (or use a signature, a full charge, fury) to put them down again.
+  else if (!e.t.boss && !e.crowd && big0 && e.t.role !== 'dummy' && e.floorAt > classTime - 420 && !['stagger', 'air', 'down', 'getup'].includes(e.st) && !(mv.art && mv.art.sig) && !(mv.charged >= 1) && !(p0.furyT > 0) && !lesson && !tutorial) {
+    mv = Object.assign({}, mv, { launch: false, knockdown: false, juggle: false }); logEv('dugin'); if (!(e.rootAt > classTime - 90)) { e.rootAt = classTime; say(e.x, e.y - e.h - 12, 'DIGS IN', '#ffb74d'); } }
+  if (mv.launch || mv.knockdown) e.floorAt = classTime;
   const rage = perk('rage') && p0.hp < p0.maxhp * 0.3 ? 1 + perk('rage') : 1;
   const fury = p0.furyT > 0 ? (keystone('k_berserk') ? 1.6 : 1.35) : 1;
   const kick = mv.kick || KICKS[CB()].includes(mv.name) ? 1 + perk('kick') : 1;          // steel-toes
@@ -7871,12 +7886,14 @@ function playerHit(e, mv) {
     return;
   }
   const flexing = e.armorT > 0;
-  const opening = !e.crowd && (e.st === 'stagger' || witchT > 0) ? 1.5 : 1;     // a parried, guard-broken or dodged enemy is wide open
+  const punish = !e.crowd && e.punT > classTime && ['idle', 'rec', 'hurt'].includes(e.st);                     // PUNISH: you blocked, dodged or jumped their swing: it's your turn, and it hurts
+  if (punish && !e.punSaid) { e.punSaid = true; p0.stam = Math.min(p0.maxstam, p0.stam + 18); say(e.x, e.y - e.h - 18, 'PUNISH x1.6', '#7fffd4', true); A.tone(700, 1100, 0.1, 'triangle', 0.08); logEv('punish'); }
+  const opening = punish ? 1.6 : !e.crowd && (e.st === 'stagger' || witchT > 0) ? 1.5 : 1;     // a parried, guard-broken or dodged enemy is wide open
   const dmg = Math.round(mv.dmg * mult * (flexing ? 0.25 : 1) * opening);
   if (opening > 1 && (!e.openT || classTime - e.openT > 60)) { e.openT = classTime; say(e.x, e.y - e.h - 18, 'OPENING x1.5', '#4fc3f7'); }
   e.hp -= dmg;
-  gainXP(dmg); afterHitAbsurd(e, dmg, mv);
-  e.poise -= flexing ? 0 : mv.poise * (C().poiseK || 1) * (passives.t_body ? 1.5 : 1);
+  gainXP(dmg * (e.xpK || 1)); afterHitAbsurd(e, dmg, mv);
+  e.poise -= flexing || (rooted && e.steadyAt > classTime) ? 0 : mv.poise * (rooted && !punish ? 0.4 : 1) * (C().poiseK || 1) * (passives.t_body ? 1.5 : 1);
   if (flexing && Math.random() < 0.4) say(e.x, e.y - 60, 'FLEXING', '#ffd23f');
   if (e.t.weakLegs && !flexing && (mv.kick || KICKS[CB()].includes(mv.name) || mv.sever === 'leg' || mv.name === 'dash' || mv.name === 'shock')) legHit(e, dmg);
   e.flash = 7;
@@ -7887,7 +7904,7 @@ function playerHit(e, mv) {
   const dir = roundHit(mv) ? sgn(e.x - player.x) || player.face : player.face;
   if (e.st === 'revive' && e.healT) { e.healT.medicBy = null; say(e.x, e.y - 56, 'SESSION OVER', '#ff5252'); styleAdd('interrupt', 15); }
   if (e.st === 'holding') e.setState('hurt', 12);
-  e.vx += dir * mv.push * (C().push || 1) * (mv.knockdown && passives.s_current ? 1.4 : 1) * (p0.furyT > 0 ? 1.5 : 1) * (e.t.bouncy ? 1.6 : 1);          // the foam burger bounces off every hit
+  e.vx += dir * mv.push * (rooted ? 0.25 : mv.art ? 0.65 : 1) * (C().push || 1) * (mv.knockdown && passives.s_current ? 1.4 : 1) * (p0.furyT > 0 ? 1.5 : 1) * (e.t.bouncy ? 1.6 : 1);          // the foam burger bounces off every hit
   if (e.t.bouncy && mv.push > 1.5) { A.tone(180, 420, 0.12, 'sine', 0.1); if (Math.random() < 0.3) say(e.x, e.y - e.h - 6, 'BOING', '#ffd54f'); }
   if (e.baseZ > (p0.baseZ || 0) + 4 && e.under && !e.t.boss) {     // swept off whatever they were standing on
     const u = e.under;
@@ -7958,10 +7975,10 @@ function playerHit(e, mv) {
 
   // A swing they've started, or the moment they're back on their feet, isn't stopped by a light hit:
   // read the tell and block, parry or jump it. Heavies, charged hits, counters and a broken poise still get through.
-  const heavyHit = mv.guardBreak || mv.charged >= 1 || mv.name === 'counter' || mv.name === 'shock' || mv.launch || mv.spike || (mv.dmg || 0) >= 18;
+  const heavyHit = rooted ? mv.name === 'counter' : mv.guardBreak || mv.charged >= 1 || mv.name === 'counter' || mv.name === 'shock' || mv.launch || mv.spike || (mv.dmg || 0) >= 18;
   if (!heavyHit && !e.crowd && e.t.role !== 'dummy' && (e.st === 'tele' || e.st === 'act' || e.wakeT > 0)) {
-    e.poise += mv.poise * 0.5;                          // light hits wear their poise down at half rate mid-swing
-    if (e.poise <= 0) { e.setState('stagger', 56); e.poise = e.maxpoise; e.flash = 10;
+    e.poise += rooted ? 0 : mv.poise * 0.5;                          // light hits wear their poise down at half rate mid-swing
+    if (e.poise <= 0) { if (rooted) e.steadyAt = classTime + 400; e.setState('stagger', 56); e.poise = e.maxpoise; e.flash = 10;
                         say(e.x, sy - 20, 'STAGGER', '#4fc3f7'); ring(sx, sy, '#4fc3f7', 4, 22); return; }
     tanked(e, sx, sy);
     return;
@@ -7969,13 +7986,15 @@ function playerHit(e, mv) {
   if (keystone('k_brawl') && mv.step && combo > 0 && combo % 3 === 0 && !e.t.boss && !e.crowd && !mv.knockdown) e.poise = 0;   // BRAWLER'S INSTINCT
   // keep hitting the same one and they fight their way out: shove off and get the guard up
   e.chainN = (classTime - (e.chainAt || -999) < 50 ? (e.chainN || 0) : 0) + 1; e.chainAt = classTime;
-  if (!mv.knockdown && !heavyHit && e.poise > 0 && !e.crowd && e.t.role !== 'dummy' && e.st !== 'stagger' && e.chainN >= (e.t.boss || e.t.elite ? 3 : 4)) { breakOut(e); return; }
+  if (!mv.knockdown && !heavyHit && e.poise > 0 && !e.crowd && e.t.role !== 'dummy' && e.st !== 'stagger' && e.chainN >= (e.t.boss ? 5 : e.t.elite ? 3 : 4)) { breakOut(e); return; }
 
+  if (!e.t.boss && e.chainN >= 6 && !mv.guardBreak && !mv.knockdown && !mv.launch && e.st !== 'stagger' && !(p0.furyT > 0) && e.t.role !== 'dummy' && !e.crowd && !lesson && !tutorial) { breakOut(e); return; }       // even big hits: nobody stands there for all of it (a guard breaker is the answer)
   if (mv.knockdown || e.poise <= 0) {
     if (mv.knockdown) { knockDown(e); }
-    else { e.setState('stagger', 56); e.poise = e.maxpoise; e.flash = 10;
+    else { if (rooted) e.steadyAt = classTime + 400; e.setState('stagger', 56); e.poise = e.maxpoise; e.flash = 10;
            say(e.x, sy - 20, 'STAGGER', '#4fc3f7'); ring(sx, sy, '#4fc3f7', 4, 22); }
-  } else {
+  } else if (rooted) { if (e.st === 'hurt') e.setState('idle'); if (e.cool > 8) e.cool -= 4; }      // no flinching a boss: they swing through it
+  else {
     e.setState('hurt', 11);
     if ((mv.dmg || 0) >= 8 || heavyHit) startFlinch(e, sgn(e.x - player.x) || -e.face, clamp((mv.dmg || 10) / 13, 0.6, 1.4));
   }
@@ -8188,7 +8207,7 @@ function hitPlayer(e, mv) {
   const paceWas = p.pace || 0; if (CLS === 'run') p.pace = Math.max(0, (p.pace || 0) - (passives.r_pace ? 30 : 90));
   if (passives.r_tail && paceWas >= 299) mv = Object.assign({}, mv, { dmg: mv.dmg * 0.7 });
   p.hurtAt = classTime;                                  // (TITAN: the regen only doubles when nothing has hit you for a while)
-  const dmg = Math.max(1, Math.round(mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : 1) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
+  const dmg = Math.max(1, Math.round(mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : tutorial || lesson ? 1 : curveAt(e && e.t && !e.t.boss ? 'dmg' : 'bdmg')) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
   // bodybuilder: a heavy swing being wound up or thrown can't be interrupted (red attacks still land)
   if (C().armor && p.st === 'attack' && p.move && p.move.name === 'heavy' && !unblockable) {
     const left = p.move.wind + p.move.act + p.move.rec - p.f;
@@ -8217,7 +8236,7 @@ function hitPlayer(e, mv) {
   if (e && e.t && e.t.boss && e.pips) { e.pips = 0; say(e.x, e.y - 94, 'BREAK RESET', '#6b6388'); }
   styleHurt(mv.knockdown);
   if (e && e.t) bark(e, 'hit', mv.knockdown ? 0.7 : 0.3, mv.knockdown && Math.random() < 0.4 ? BARK_FLOOR : null);
-  p.iframes = mv.knockdown ? 60 : 42;
+  p.iframes = mv.knockdown ? 60 : 30;
   p.flash = 9;
   combo = 0;
   p.chain = 0;
@@ -8461,11 +8480,16 @@ function updatePlayer() {
         }
       }
     }
+    // GUARD CANCEL: once the swing has landed, or is on its way back, BLOCK (or a quick tap = dodge, or JUMP) cuts it short - you can always answer what's coming
+    const outOfIt = !air && p.move && (wantBlock || p.tapDodgeT > 0 || wantJump) && (p.hitLanded || p.canCancel || p.f <= p.move.rec) && !(p.move.name === 'counter' && p.f > p.move.rec);
+    if (!outOfIt) {
     if (p.f <= 0) { p.setState(air ? 'airborne' : 'idle'); p.canCancel = false; }
     if (air && Math.abs(ix) > 0.2) p.vx += ix * 0.18;
     else if (air) homeOnJuggle(p);
     if (air) p.vy = 0;
     stepPhysics(p); clearEdges(); return;
+    }
+    p.setState('idle'); p.canCancel = false; p.chain = 0; p.lunge = null; tapClear(); logEv('guardcancel');
   }
 
   /* ---------- free ---------- */
@@ -8872,7 +8896,7 @@ const dodgeCost = p => (C().dodgeStam || 18) * (1 - perk('dodgeCost'));
 function startDodge(ix, iy) {
   const p = player;
   p.stam -= dodgeCost(p);
-  p.setState('dodge', 22);
+  p.setState('dodge', 22); p.dodgeAt = classTime;
   p.iframes = C().dodgeIF || 15; p.dodgeT = 0; p.blocking = false;
   if (passives.afterimage) p.afterT = 70;
   checkPerfect(p, 'dodge');
@@ -9565,7 +9589,7 @@ function steerEnemy(e, dx, dy, dist) {
     }
     const busy = p.st === 'attack' || p.st === 'finish' || p.st === 'cutter';
     const charged = (p.charge || 0) > 0.45;                         // they can see a big one winding up: back off out of reach
-    e.giveR = (e.giveR || 0) + ((busy ? 22 : charged ? 34 : 0) - (e.giveR || 0)) * (charged ? 0.14 : 0.08);
+    e.giveR = (e.giveR || 0) + ((busy ? 10 : charged ? 34 : 0) - (e.giveR || 0)) * (charged ? 0.14 : 0.08);
     // the ones waiting spread themselves around you instead of queueing on one side
     enemies.forEach(o => {
       if (o === e || o.dead || o.crowd || o.hasToken || o.orbit === undefined) return;
@@ -9646,7 +9670,7 @@ function steerEnemy(e, dx, dy, dist) {
 
   const mx = tx - e.x, my = ty - e.y;
   const m = Math.hypot(mx, my * 2);
-  const sp = e.t.speed * (e.hasToken ? 1.5 : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
+  const sp = e.t.speed * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
   if (e.feintT > 0) e.x += sgn(p.x - e.x) * (e.feintT > 10 ? 1.7 : -1.3);     // the fake: a sharp step in, then back out
   if (e.sideT > 0) { e.sideT--; e.y = clamp(e.y + e.sideV, DEPTH_TOP + 1, FLOOR_BOT - 1); e.sideV *= 0.9; }   // dodge step out of the lane
   if (m > 4) {
@@ -9849,9 +9873,9 @@ function updateEnemy(e) {
     case 'down':
       if (e.lrag && e.lrag.fly === 'flinch') e.lrag = null;          // a flinch that turned into a knockdown: thrown fresh
       if (e.animT <= 1 && !e.lrag && !['air', 'thrown', 'held'].includes(e.prevSt) && tryTech(e)) { startTechRoll(e); break; }
-      if (e.lrag && e.lrag.fly) { flyLand(e); e.f = Math.min(e.f, e.t.boss ? 30 : 42); }
-      if (!e.lrag && e.animT <= 1) { startLiveRag(e); if (e.lrag) e.f = Math.min(e.f, e.t.boss ? 30 : 42); }
-      if (e.lrag) { stepLiveRag(e); if (e.f <= 0) e.setState('getup', e.t.boss ? 46 : 62); break; }
+      if (e.lrag && e.lrag.fly) { flyLand(e); e.f = Math.min(e.f, e.t.boss ? 30 : 32); }
+      if (!e.lrag && e.animT <= 1) { startLiveRag(e); if (e.lrag) e.f = Math.min(e.f, e.t.boss ? 30 : 32); }
+      if (e.lrag) { stepLiveRag(e); if (e.f <= 0) e.setState('getup', e.t.boss ? 46 : 50); break; }
       if (e.f <= 0) { e.setState('getup', 18); }
       e.x += e.vx; e.vx *= 0.86;
       break;
@@ -9890,6 +9914,9 @@ function updateEnemy(e) {
         const k = e.f <= e.move.leapW ? 1 - e.f / e.move.leapW : 0;
         e.airY = e.f <= 0 ? 0 : Math.sin(k * Math.PI) * e.move.leapH;
         if (e.f <= e.move.leapW && Math.abs(player.x - e.x) > 10) e.x += sgn(player.x - e.x) * 1.1;
+      }
+      if (!e.t.boss && e.move.dmg && !e.move.dash && !e.move.shots && !e.move.leapW && e.f > 3 && !lesson && !tutorial && Math.abs(dx) > e.move.reach - 16 && Math.abs(dx) < e.move.reach + 60) {
+        e.x += sgn(dx) * 1.5; if (Math.abs(dy) > 4) e.y += sgn(dy) * 0.6;      // the step in: stops for the last beat, so the tell still reads
       }
       if (e.move.dash && e.f <= 0) e.vx = e.face * 0 ;
       if (e.f <= 0) {
@@ -9944,11 +9971,12 @@ function updateEnemy(e) {
       }
       if (mv.dmg && !e.hitDone && hitboxHits(e, p, mv.reach, mv.wide)) {
         e.hitDone = true;
-        const res = hitPlayer(e, mv);
+        const res = hitPlayer(e, mv); if (res === 'block' || res === 'dodge') openUp(e);
         if (res === 'parry') { e.hasToken = false; break; }
         if (res === 'hit' && mv.hug && !player.dead) startPinned(e);
       }
       if (e.f <= 0) {
+        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50)) openUp(e);      // ...or they swung at where you were
         if (mv.leap || mv.leapfrog) { if (mv.leap) landThud(e, 1); e.airY = 0; e.lf = null; }
         if (e.moveName === 'flop') {                   // he lands
           shake = 8; ring(e.x, e.y, '#ff8a65', 6, 44); dust(e.x, e.y, 10, 0); A.land(true); quake(e.x, 1);
@@ -9965,7 +9993,7 @@ function updateEnemy(e) {
         if (more === 'rest') break;
         if (more) e.queue = more;
         if (e.queue.length) startEMove(e, e.queue.shift());
-        else { e.setState('idle'); e.hasToken = false; e.cool = e.t.boss ? bossRest(e) : rnd(10, 28); e.vx -= e.face * 2.2; e.pauseT = 0; }   // swing done: back out of range
+        else { e.setState('idle'); e.hasToken = false; e.cool = e.t.boss ? bossRest(e) : rnd(10, 28); if (e.punT > classTime) e.cool = Math.max(e.cool, 30); e.vx -= e.face * 2.2; e.pauseT = 0; }   // swing done: back out of range
       }
       break;
     }
@@ -9978,6 +10006,7 @@ function updateEnemy(e) {
       if (lesson && lesson.foe === e && !lesson.attack) { if (Math.abs(dx) > 2) e.face = sgn(dx); e.vx *= 0.8; break; }   // the lesson: he just stands and takes it
       if (Math.abs(dx) > 2) e.face = sgn(dx);
       if (e.cool > 0) e.cool--;
+      if (e.cool > 0 && !e.t.boss && p.st === 'attack' && !(e.chainAt > classTime - 40) && e.cool < 900) e.cool--;      // you're busy with a friend of theirs: they come in from the side
       if (e.climbCool > 0) e.climbCool--;
 
       if (stepChuck(e, dist)) break;
@@ -9991,7 +10020,7 @@ function updateEnemy(e) {
       const rescue = p.carry && p.carry.kind === 'foe';             // you've got one of them over your head: the rest rush you
       if (rescue && !e.hasToken && e.cool > 10) e.cool = 10;
       if (rescue && !rescueSaid && dist < 200) { rescueSaid = true; say(e.x, e.y - e.h - 8, pick(['PUT HIM DOWN!', 'HEY! DROP HIM!', 'GET OFF HIM!']), '#ff8a65', true); }
-      if (!e.hasToken && e.cool <= 0 && tokensHeld() < attackToken + (player.st === 'pinned' ? 2 : 0) + (rescue ? 1 : 0) && dist < e.t.gap[1] + (rescue ? 90 : 40)
+      if (!e.hasToken && e.cool <= 0 && tokensHeld() < attackToken + (player.st === 'pinned' ? 2 : 0) + (rescue ? 1 : 0) && dist < e.t.gap[1] + (rescue ? 90 : e.t.boss ? 40 : 120)
           && !(e.hp < e.maxhp * 0.3 && !e.t.boss && Math.random() < 0.6)
           && p.st !== 'down' && !p.dead) {
         e.hasToken = true;
@@ -10011,7 +10040,8 @@ function updateEnemy(e) {
         if (e.queue.length) {
           const first = EMOVES[e.queue[0]];
           // must actually be in range, or keep walking - otherwise they swing at thin air
-          const okRange = first.dash || !first.dmg || (dist < first.reach - 4 && depthGap(e) < DEPTH_BAND + (first.wide ? 10 : 0) - 2);
+          const step = !e.t.boss && !lesson && !tutorial ? 24 : 0;      // regulars start a swing a step early and walk into it (see 'tele')
+          const okRange = first.dash || !first.dmg || (dist < first.reach - 4 + step && depthGap(e) < DEPTH_BAND + (first.wide ? 10 : 0) - 2 + step / 4);
           const crowdedBeat = !e.t.boss && classTime - lastEWind < 18 && classTime >= lastEWind && enemies.some(o => o !== e && !o.dead && o.st === 'tele');
           if (okRange && crowdedBeat) e.cool = 3;          // someone else just started a wind-up: wait a beat so you can read both
           else if (okRange) { e.wantRange = 0; lastEWind = classTime; startEMove(e, e.queue.shift()); }
@@ -10665,7 +10695,7 @@ function dgEnterRoom(id, dir) {
   p.baseZ = 0; p.airY = 0; p.airV = 0; p.under = null; p.vx = 0; p.vy = 0;
   if (['vault', 'mantle', 'wallkick', 'cutter', 'climb'].includes(p.st)) p.setState('idle');
   spawnQ = R.cleared ? [] : ROUNDS[id].wave.slice(); spawnDelay = 50;
-  attackToken = Math.min(2, Math.max(1, (ROUNDS[id].tokens || 2) + DIFF().tok));
+  attackToken = maxTokens(ROUNDS[id].tokens);
   roundStats = { t0: classTime, dmg0: dmgTaken, combo: 0, sev: 0, parry: 0 };
   worldEv = null; evAt = 0; raid = null; wifeOn = false; hotYoga = false;
   M.play(R.cleared && R.type === 'boss' ? D.F.music : ROUNDS[id].music);
@@ -16883,7 +16913,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612232236', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612232307', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
