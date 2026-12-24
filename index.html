@@ -6346,6 +6346,7 @@ function fmEl(id) {
   return (FM.els[f] = { a, v: 0, to: 0, f });
 }
 function wantMusic() {
+  if (state === 'scene' && scene && scene.open) return 'class';
   if (state === 'fp') return 'train'; if (state === 'mini') return 'arcade';
   if (!dungeon || ['title', 'eve', 'select', 'wake', 'credits', 'over', 'ending'].includes(state)) return null;
   if (WRONG.on()) return state === 'dgend' ? null : enemies.some(e => !e.dead && e.type === 'demon') ? 'john' : 'wrong';
@@ -11009,7 +11010,7 @@ function update() {
   if (WRONG.hold()) return;                            // he has you by the ankle (wrong.js)
   if (stepMoments()) return;                           // a boss's entrance holds the fight
   WRONG.step();
-  if (dungeon && state === 'play' && !lesson) stepTrain();
+  if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); }
   simT++;
   if (flashScreen > 0) flashScreen--;
   if (hurtVig > 0) hurtVig--;
@@ -11851,7 +11852,7 @@ function dgLayoutProps(R) {
   if (R.lay === undefined || R.lay >= L.length) R.lay = (Math.random() * L.length) | 0;
   const V = L[R.lay], out = [];
   const zones = DG_CLEAR.slice();
-  if (R.type === 'shop' || R.type === 'treasure') zones.push([140, 196, 340, 236]); if (R.type === 'arcade') zones.push(...ARC_CLEAR);
+  if (R.type === 'shop' || R.type === 'treasure') zones.push([140, 196, 340, 236]); if (R.type === 'arcade') zones.push(...ARC_CLEAR); zones.push(...QUEST.zones(R));
   const boss = R.type === 'boss' || R.type === 'mini';
   const put = (t, x, y) => {
     const o = makeProp(t, x, y);
@@ -11890,7 +11891,7 @@ function dgShuffle() {
       o.y = clamp(o.y + rnd(-5, 5), DEPTH_TOP + 4, FLOOR_BOT - 2);
     });
     props = props.filter((o, i) => i < 2 || Math.random() > 0.15);
-    props = props.filter(o => !dgBlocks(o, dgRoom() && dgRoom().type === 'arcade' ? DG_CLEAR.concat(ARC_CLEAR) : DG_CLEAR));
+    props = props.filter(o => !dgBlocks(o, dgRoom() && dgRoom().type === 'arcade' ? DG_CLEAR.concat(ARC_CLEAR) : dgRoom() ? DG_CLEAR.concat(QUEST.zones(dgRoom())) : DG_CLEAR));
   }
   if (decor) decor.forEach(d => { if (flip) d.x = LW - d.x; if (Math.abs(d.x - LW / 2) < 20) d.x += 30; });
 }
@@ -12040,7 +12041,7 @@ function drawDgEnd() {
 
 /* ---------- drawn in the room: the doors, the stands, the hole ---------- */
 function dgDrawWorld() {
-  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return;
+  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return; QUEST.drawBack();
   const open = R.cleared, t = classTime, mid = (DEPTH_TOP + FLOOR_BOT) / 2;
   const icon = j => { const r = D.rooms[j]; return !r.seen || WRONG.on() ? '' : r.type === 'boss' ? 'BOSS' : r.type === 'shop' ? '$' : r.type === 'treasure' ? '?' : r.type === 'challenge' ? '!' : r.type === 'arcade' ? '$?' : r.type === 'rest' ? '+' : ''; };
   const glow = 0.55 + 0.25 * Math.sin(t * 0.12);
@@ -12192,6 +12193,7 @@ function planWords(r) {
   if (!r.visited) return PLAN_IS[r.type] || PLAN_IS.fight;
   const name = r.type === 'fight' || r.type === 'start' ? RR.title || RR.name : (PLAN_IS[r.type] || [RR.name])[0], got = planLeft(r) ? ' You left gear on the floor.' : '';
   if (!r.cleared) return [name, 'They’re still in there.'];
+  if (r.type === 'start' && D.story && !QUEST.have(D.floor)) return [name, QUEST.riddle(D.floor)];
   if (r.type === 'shop') return [name, (items ? items + (items === 1 ? ' thing' : ' things') + ' left to buy.' : 'Sold out.') + got];
   if (r.type === 'treasure' || r.type === 'secret') return [name, (items ? 'The item is still there!' : 'You took the item.') + got];
   if (r.type === 'challenge') return [name, (items ? 'Beaten. The prize is still there!' : 'Beaten.') + got];
@@ -12311,7 +12313,7 @@ let titleSel = 0, titlePage = null;        // titlePage: null = the main list, o
 function titleItems() {
   if (titlePage) return ['SLOT 1', 'SLOT 2', 'SLOT 3', 'BACK'];
   return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME'], anySave() ? ['LOAD GAME'] : [], loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : [],
-                                                ['ENDLESS', 'AFTER HOURS'].concat(SET.rode || UNLOCKS.kick ? ['THE LAST TRAIN'] : [], SET.johnMet ? ['DEMON JOHN'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES']).concat(DESKTOP ? ['QUIT'] : []));
+                                                ['ENDLESS', 'AFTER HOURS'].concat(SET.rode || UNLOCKS.kick ? ['THE LAST TRAIN'] : [], SET.johnMet ? ['DEMON JOHN'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'], QUEST.any() ? ['THE SHELF'] : []).concat(DESKTOP ? ['QUIT'] : []));
 }
 function startNewIn(i) {
   curSlot = i; putSlot(i, null);
@@ -12346,6 +12348,7 @@ function titleChoose(it) {
   else if (it === 'SETTINGS') openMenu('settings', 'title');
   else if (it === 'CONTROLS') openMenu('controls', 'title');
   else if (it === 'CHALLENGES') openMenu('feats', 'title');
+  else if (it === 'THE SHELF') openMenu('shelf', 'title');
   else if (it === 'QUIT' && DESKTOP) window.LCDesk.quit();
 }
 function updateTitle() {
@@ -12418,7 +12421,7 @@ function setAdjust(it, d) {
   saveSet();
 }
 function menuKey(k) {
-  if (menu.kind === 'feats') { featsKey(k); return; }
+  if (menu.kind === 'feats') { featsKey(k); return; } if (menu.kind === 'shelf') { QUEST.shelfKey(k); return; }
   const back = ['escape', 'backspace', 'l', 'p'].includes(k);
   if (menu.kind === 'keys') { keysKey(k); return; }
   if (menu.kind === 'controls') {
@@ -12439,7 +12442,7 @@ function menuKey(k) {
 }
 const setRow = i => ({ x: i < 12 ? LW / 2 - 226 : LW / 2 + 6, y: 39 + (i % 12) * 17, w: 220, h: 14.5 });   // two columns of twelve
 function menuTap(x, y) {
-  if (menu.kind === 'feats') { featsTap(x, y); return; }
+  if (menu.kind === 'feats') { featsTap(x, y); return; } if (menu.kind === 'shelf') { QUEST.shelfTap(x, y); return; }
   if (menu.kind === 'controls') { closeMenu(); return; }
   if (menu.kind === 'keys') { keysTap(x, y); return; }
   for (let i = 0; i < SET_ITEMS.length; i++) {
@@ -12459,7 +12462,7 @@ function drawMenu() {
   ctx.textAlign = 'center';
   if (menu.kind === 'controls') { drawControls(); ctx.textAlign = 'left'; return; }
   if (menu.kind === 'keys') { drawKeys(); ctx.textAlign = 'left'; return; }
-  if (menu.kind === 'feats') { drawFeats(); return; }
+  if (menu.kind === 'feats') { drawFeats(); return; } if (menu.kind === 'shelf') { QUEST.drawShelf(); return; }
   bigText('SETTINGS', LW / 2, 30, 30, '#ffd23f', { grad: '#fff6c8' });
   SET_ITEMS.forEach((it, i) => {
     const r = setRow(i), sel = i === menu.sel;
@@ -16167,6 +16170,7 @@ function updateScene() {
   else if (st.move) { const a = actorOf(st.move); stepMovers([st], sc); done = !a.walking && sc.t > 1; }
   else if (st.throw) done = sc.flying.length === 0;
   else if (st.slam) { sc.slam.t++; done = sc.slam.t > 160 || (press && sc.slam.t > 40); }
+  else if (st.party) done = QUEST.party(sc, press);
   else if (st.ding) { if (sc.t % Math.max(3, 12 - (sc.t >> 3)) === 0) { SFX.ding(); shake = Math.max(shake, 2); st.n = (st.n || 0) + 1; } done = (st.n || 0) >= st.ding; }
   else done = true;
   if (done) { if (!st.slam) sc.slam = null; nextBeat(); }
@@ -16272,6 +16276,7 @@ function drawScene() {
     ctx.restore(); ctx.textAlign = 'left';
     return;
   }
+  if (st.party) { QUEST.drawOver(); return; }
   if (!st.say) return;
   const you = st.say === 'you' || st.say === 'think', a = you ? player : castOf(sc, st.say);
   const fr = you ? (player.hurtT > 0 ? 'hurt' : st.say === 'think' ? 'frontIdle' : sc.anger >= 3 || st.big || /!/.test(st.s) ? 'jabS' : sc.anger >= 2 ? 'hurt' : 'idle0') : a ? (a.hurt > 0 ? 'hurt' : a.frame || 'idle0') : 'idle0';
@@ -16524,7 +16529,7 @@ function drawBedroom(o) {
     ctx.fillStyle = 'rgba(255,255,255,.17)'; for (let i = 0; i < 26; i++) { ctx.fillRect(gx + 1 + i * 0.55, gy + 28 - i, 4, 1); ctx.fillRect(gx + 7 + i * 0.55, gy + 28 - i, 1, 1); } ctx.restore(); }
   if (o.ward) { R(317, 161, 29, 50, '#1c1210'); R(318, 164, 27, 1, '#c79a74'); ['#ce93d8', '#e53935', '#1e88e5', '#ec407a', '#cddc39', '#9e9e9e'].forEach((c, i) => { R(319 + i * 4.4, 166, 4, 17 + i % 3, c); R(319 + i * 4.4, 166, 1, 17 + i % 3, 'rgba(255,255,255,.3)'); R(320.5 + i * 4.4, 164, 1, 2, '#ddd'); }); R(306, 161, 11, 51, '#a5795a'); R(308, 165, 7, 43, '#7a553c'); R(346, 161, 10, 51, '#a5795a'); R(348, 165, 6, 43, '#7a553c'); }
   if (o.door) { const q = ctx.createLinearGradient(0, 163, 0, 212); q.addColorStop(0, '#fff3cf'); q.addColorStop(1, '#ffc98a'); ctx.fillStyle = q; ctx.fillRect(356, 163, 22, 49); R(356, 163, 5, 49, '#6a4636'); R(357, 164, 3, 48, '#96694f'); ctx.globalAlpha = 0.22; ctx.fillStyle = '#ffdf9e'; ctx.beginPath(); ctx.moveTo(357, 212); ctx.lineTo(378, 212); ctx.lineTo(392, 250); ctx.lineTo(334, 250); ctx.fill(); ctx.globalAlpha = 1; }
-  drawNightstand(o.lamp, o.alarm, t); drawBed(o.bed);
+  QUEST.shelfSmall(t); drawNightstand(o.lamp, o.alarm, t); drawBed(o.bed);
   if (o.live) o.live();
   // the air: the lamps' warmth, the dark, the sun coming in through the glass with the dust in it
   if (o.lamp) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.2 + Math.sin(t / 17) * 0.012; ctx.drawImage(glowOf([255, 176, 92]), 71, 130, 140, 140); ctx.globalAlpha *= 0.8; ctx.drawImage(glowOf([255, 176, 92]), 285, 104, 130, 130); ctx.restore(); }
@@ -16634,14 +16639,14 @@ const WAKE_END = 860;
 function startWake() { talkReset(); wake = { t: 0, said: {} }; state = 'wake'; stateT = 0; M.stop(); M.muffle(false); }
 function updateWake() {
   const w = wake, skip = (sceneSkipReq || tapped('k')) && w.t > 20, press = startPressed(); sceneSkipReq = false; clearEdges(); eat(['space', 'enter', 'j', 'k']);
-  const talk = skip ? null : talkTick(WAKE_SAY, w.t, press); w.held = talk === 'hold'; if (w.held) { w.v = (w.v || 0) + 1; return; }
-  if (talk === 'jump') w.t = TALK.l[1] - 1; else if (!skip && !talk && press && w.t > 30) w.t = Math.min(WAKE_END, w.t + 90, nextLine(WAKE_SAY, w.t) - 1);      // a tap: on a bit, never past a line
+  const talk = skip ? null : talkTick(QUEST.wakeSay(), w.t, press); w.held = talk === 'hold'; if (w.held) { w.v = (w.v || 0) + 1; return; }
+  if (talk === 'jump') w.t = TALK.l[1] - 1; else if (!skip && !talk && press && w.t > 30) w.t = Math.min(WAKE_END, w.t + 90, nextLine(QUEST.wakeSay(), w.t) - 1);      // a tap: on a bit, never past a line
   w.t++;
   if (w.t === 60) M.play('dream');
   if (w.t >= 180 && w.t < 256 && w.t % 20 === 0) { A.tone(1900, 1900, 0.08, 'square', 0.12); A.tone(1900, 1900, 0.08, 'square', 0.12, 0.1); }   // BEEP BEEP
   if (w.t === 258) { A.tone(300, 900, 0.15, 'triangle', 0.15); shake = 6; }
   if (w.t === 700 || w.t === 745) A.tone(2400, 3200, 0.2, 'sine', 0.1);            // ...ting
-  if (w.t > WAKE_END || skip) { wake = null; credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }
+  if (w.t > WAKE_END || skip) { wake = null; if (QUEST.whole()) { QUEST.openClass(); return; } credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }
 }
 /* READING: a line stays up until YOU go on (a tap, Enter, Space). It types out; a tap while it types only finishes it; the next
    one goes on. The story's clock stands still meanwhile (at the line's last tick, or its own: entry 5), but the room doesn't:
@@ -16682,7 +16687,7 @@ function drawWake() {
     live() { gymBag(326, t, (t > 690 && t < 722) || (t > 740 && t < 775)); if (t < 170) zzz(t); } });
   ctx.restore(); bedClock(toScr, ck, t < 180 ? '05:59' : '06:00', alarm, t);
   if (up && t < 278) { const [sx, sy] = toScr(EVE_BX + 26, 168); bigText('!!', sx, sy, 22, '#ffd23f'); }
-  dlgFrame(1); storySay(WAKE_SAY, t, sheet, t < 420 ? 'hurt' : 'frontIdle');
+  dlgFrame(1); storySay(QUEST.wakeSay(), t, sheet, t < 420 ? 'hurt' : 'frontIdle');
   if (t < 70) { ctx.fillStyle = '#fff'; ctx.globalAlpha = 1 - t / 70; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (t > WAKE_END - 50) { ctx.fillStyle = '#000'; ctx.globalAlpha = clamp((t - (WAKE_END - 50)) / 46, 0, 1); ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (t > 30 && t < WAKE_END - 60) storyHint();
@@ -18649,6 +18654,99 @@ const GAMES4 = (() => {
   return { start, update, draw, use, stand, stands, rattle, GAMES, on: () => !!G, st: () => G, quit: () => { G = null; }, click: (x, y) => { if (G) G.taps.push([x, y]); }, still: () => !!G && G.ph !== 'play' && G.pt > 40 && !G.parts.length && !G.pops.length, playing: () => !!G && G.ph === 'play', back: () => { if (G) { if (G.ph === 'how') choose('NOT NOW'); else { G.gid = G.id; leave(); } } }, met: () => Object.keys(met()).length > 0 };
 })();
 
+/* ============================== THE KEY IN FOUR PIECES ==============================
+   The story's secret. Somebody has left a chalkboard in the first room of every floor with a riddle on it, signed "x"; solve it and a piece of a key drops. Pieces stay found (`FEAT.keys`), whatever save you play.
+     1 the gym      behind the wall that sounds hollow (the floor's secret room)
+     2 the burgers  the supply closet: three tiles, step on them in the order the board says (round, thin, wet)
+     3 the street   TAUNT the train on the platform
+     4 the house    in your own bedroom, once it's quiet: do nothing for five seconds
+   All four: the alarm goes and the key is in the gym bag. It was THE WIFE's present: the gym is his (`wakeSay`, `openClass` = the other ending, instead of "just a dream").
+   THE SHELF = what he has brought home from all of it: small on the bedroom wall (`shelfSmall`), big on the title (menu kind 'shelf', `drawShelf`). One object, QUEST. */
+const QUEST = (() => {
+  const RID = {
+    1: 'Lost gloves live behind a wall that sounds hollow. Hit it until it opens.',
+    2: 'The supply closet takes orders: something round, something thin, something wet.',
+    3: 'The last train has never once looked at you. Go down to the platform and TAUNT it.',
+    4: 'The way out is the way in. Go to your own bedroom and do nothing at all.' };
+  const LINE = { 1: 'it was with the lost gloves', 2: 'order number four, no onions', 3: 'somebody threw it out of the window', 4: 'it was under your pillow' };
+  const keys = () => FEAT.keys || (FEAT.keys = []), have = f => keys().includes(f), whole = () => keys().length >= 4, live = () => !!dungeon && dungeon.story && !WRONG.on() && !!dgRoom(), BOARD = [330, 186], TILES = [[104, 192], [146, 192], [188, 192]];
+  const riddle = f => RID[f] + (f !== 3 ? '' : isTouch() && !GP.active ? ' (Tap your own face, top left.)' : GP.active ? ' (Click the left stick.)' : ' (' + K('taunt') + ')');
+  let P = null, O = null;                                   // P = the piece lying in the room, O = the order on the tiles / how long you've done nothing
+  const key = () => dungeon.floor + ':' + dungeon.cur;
+  function drop(x, y) { P = { k: key(), x: cl(x, WALL_L + 24, WALL_R - 24), y: cl(y, DEPTH_TOP + 10, FLOOR_BOT - 8), t: 0 }; A.sting('clear'); ring(P.x, P.y - 10, '#ffd23f', 4, 40); burst(P.x, P.y - 14, 16, '#ffd23f', 2.4); haptic([[20, 40, 20], 0.6]); }
+  const cl = clamp;
+  function step() {
+    if (!live()) { P = O = null; return; } const D = dungeon, R = dgRoom(), p = player, f = D.floor; if (P && P.k !== key()) P = null; if (O && O.k !== key()) O = null;
+    if (P) { P.t++; if (P.t > 24 && Math.hypot(p.x - P.x, (p.y - P.y) * 1.4) < 17 && p.airY < 8) take(f); return; } if (have(f)) return;
+    if (f === 1 && R.type === 'secret') drop(LW / 2 + 74, 206);
+    else if (f === 2 && R.type === 'treasure') {
+      if (!O) O = { k: key(), ord: [0, 1, 2].sort(() => Math.random() - 0.5), n: 0, on: -1, bad: 0 }; if (O.bad > 0) O.bad--;
+      const i = p.airY > 4 ? -1 : TILES.findIndex(([x, y]) => Math.abs(p.x - x) < 15 && Math.abs(p.y - y) < 9); if (i !== O.on) { O.on = i; if (i >= 0 && !O.bad) { if (O.ord[i] === O.n) { O.n++; A.tone([520, 660, 880][O.n - 1], [520, 660, 880][O.n - 1], 0.12, 'square', 0.08); haptic(12); if (O.n === 3) { say(146, 150, 'ORDER UP', '#ffd23f', true); drop(146, 214); O = null; } } else if (O.ord[i] >= O.n) { O.n = 0; O.bad = 40; A.tone(180, 90, 0.3, 'square', 0.08); shake = Math.max(shake, 3); say(TILES[i][0], 150, 'WRONG ORDER', '#ff5252'); } } }
+    } else if (f === 3 && curRoom() === 'metro') { const here = TRN.x !== null || TRN.stop || trainWaits(R); if (here && p.st === 'taunt' && p.f < 26) { say(p.x, 120, 'THE TRAIN LOOKED AT YOU', '#ffd23f', true); A.tone(330, 300, 0.4, 'sawtooth', 0.05); drop(p.x + (p.x > CXX ? -34 : 34), Math.max(p.y, 200)); } }
+    else if (f === 4 && R.lead === 'bed' && R.cleared) { if (!O) O = { k: key(), z: 0 }; const quiet = p.st === 'idle' && !p.inX && !p.inY && Math.abs(p.vx || 0) < 0.1; O.z = quiet ? O.z + 1 : 0; if (O.z > 80 && O.z % 44 === 0) { say(p.x + 10, p.y - 62, 'z', '#8fb8ff'); A.tone(170, 120, 0.3, 'sine', 0.05); } if (O.z >= 300) { O = null; drop(p.x + 30 * (p.face || 1), p.y + 6); say(p.x, p.y - 64, '!!', '#ffd23f', true); } }
+  }
+  const CXX = LW / 2;
+  function take(f) {
+    P = O = null; if (!have(f)) keys().push(f); saveJSON('lastclass.feats', FEAT); const n = keys().length; A.rank(); A.sting(n > 3 ? 'boss' : 'clear'); haptic([[30, 40, 60, 40, 90], 0.9]); ring(player.x, player.y - 30, '#ffd23f', 5, 60); flashScreen = Math.max(flashScreen, 5); logEv('key' + f);
+    banner = n > 3 ? { a: 'THE KEY IS WHOLE', b: 'what does it open? finish the night and wake up', t: 260, T: 260, neon: true } : { a: 'KEY PIECE ' + n + ' OF 4', b: LINE[f], t: 190, T: 190, neon: true }; if (dungeon && state === 'play') saveCheckpoint();
+  }
+  const zones = R => !dungeon || !dungeon.story ? [] : R.type === 'start' ? [[BOARD[0] - 22, 170, BOARD[0] + 22, 200]] : R.type === 'treasure' && dungeon.floor === 2 ? [[84, 174, 208, 206]] : [];
+  /* ---- in the room ---- */
+  const G1 = ['..kkkk..', '.kyyyyk.', 'kyykkyyk', 'kyk..kyk', 'kyykkyyk', '.kyyyyk.', '..kyyk..'], G2 = ['..kyyk..', '..kyyk..', '..kyyk..', '..kyyk..', '..kyyk..'], G3 = ['..kyyk..', '..kyykk.', '..kyyyyk', '..kyykk.', '..kyyk..'], G4 = ['..kyyk..', '..kyykkk', '..kyyyyk', '..kyykyk', '..kyyyyk', '..kkkkkk'];
+  const PIECE = { 1: G1, 2: G2, 3: G3, 4: G4 }, COL = { k: '#3a2408', y: '#ffd23f', w: '#fff', r: '#e53935', R: '#8e1a1a', o: '#ff9800', b: '#4fc3f7', B: '#1f5f9a', g: '#8bc34a', G: '#3f7a2a', p: '#ce93d8', P: '#7b4a9a', n: '#8a5a34', N: '#5a3820', s: '#cfd8e6', S: '#7d8aa0', f: '#ffb27a', h: '#ff80ab' };
+  function pix(rows, x, y, k, dim) { rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const c = COL[r[i]]; if (!c) continue; let w = 1; while (r[i + w] === r[i]) w++; ctx.fillStyle = dim ? (r[i] === 'k' ? '#0c0818' : dim) : c; ctx.fillRect(x + i * k, y + j * k, w * k, k); i += w - 1; } }); }
+  function drawBack() {
+    if (!live() || state === 'scene') return; const D = dungeon, R = dgRoom(), f = D.floor, t = classTime;
+    if (R.type === 'start') { const [x, y] = BOARD, near = Math.abs(player.x - x) < 34 && Math.abs(player.y - y) < 30, got = have(f); FR('rgba(0,0,0,.3)', x - 15, y - 1, 30, 4); FR('#3a2418', x - 14, y - 34, 3, 35); FR('#3a2418', x + 11, y - 34, 3, 35); FR('#1a100a', x - 15, y - 37, 30, 27); FR('#a5795a', x - 14, y - 36, 28, 25); FR('#1f2f2a', x - 12, y - 34, 24, 21); for (let i = 0; i < 4; i++) FR(got ? '#5f7a6c' : '#d9e8dd', x - 9, y - 31 + i * 4, [15, 18, 12, 0][i], 1); FR('#ff80ab', x + 5, y - 18, 1, 1); FR('#ff80ab', x + 7, y - 18, 1, 1); FR('#ff80ab', x + 6, y - 17, 1, 1); FR('#ff80ab', x + 5, y - 16, 1, 1); FR('#ff80ab', x + 7, y - 16, 1, 1);
+      if (!got) { const b = Math.sin(t * 0.1) * 1.5; ctx.globalAlpha = 0.9; FR('#ffd23f', x - 1, y - 47 + b, 3, 5); FR('#ffd23f', x - 1, y - 41 + b, 3, 2); ctx.globalAlpha = 1; } if (near && R.cleared && !(banner && banner.t > 0)) PLATE = () => infoPlate(x, y - 50, got ? 'YOU FOUND IT' : 'A RIDDLE, SIGNED "X"', got ? 'piece ' + keys().length + ' of 4 is in your bag.' : riddle(f), '#ffd23f', 210); }
+    if (f === 2 && R.type === 'treasure' && O && O.ord) TILES.forEach(([x, y], i) => { const lit = O.ord[i] < O.n, c = O.bad > 0 ? '#ff5252' : lit ? '#8bc34a' : '#ffd23f'; FR('#14100c', x - 16, y - 8, 32, 16); FR(lit ? '#3f6a2a' : '#4a4038', x - 15, y - 7, 30, 14); FR(c, x - 15, y - 7, 30, 1); FR(c, x - 15, y + 6, 30, 1); if (O.ord[i] === 0) { FR('#d98a3a', x - 6, y - 5, 12, 4); FR('#6fbf3a', x - 7, y - 1, 14, 1); FR('#6d3a1c', x - 6, y, 12, 2); FR('#d98a3a', x - 6, y + 2, 12, 3); } else if (O.ord[i] === 1) { for (let q = 0; q < 5; q++) FR(q & 1 ? '#ffdf6b' : '#ffc107', x - 5 + q * 2, y - 6 + (q * 3) % 4, 2, 7); FR('#e53935', x - 6, y - 1, 12, 6); } else { FR('#eceff1', x - 5, y - 3, 10, 8); FR('#4fc3f7', x - 5, y - 1, 10, 3); FR('#e53935', x - 6, y - 5, 12, 2); FR('#fff', x + 1, y - 7, 2, 3); } });
+    if (P && P.k === key()) { const b = P.t < 20 ? Math.sin(P.t / 20 * Math.PI) * 22 : Math.sin(t * 0.09) * 2 + 3; FR('rgba(0,0,0,.35)', P.x - 8, P.y - 1, 16, 3); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 + 0.15 * Math.sin(t * 0.12); ctx.drawImage(glowOf([255, 210, 63]), P.x - 24, P.y - 34 - b, 48, 48); ctx.restore(); pix(PIECE[f], P.x - 8, P.y - 16 - b, 2); }
+  }
+  /* ---- the shelf ---- */
+  const T = [
+    { n: 'THE 6AM MUG', d: 'never been washed', from: 'beat THE 6AM REGULAR', ok: () => !!UNLOCKS.dance, g: ['............', '...s..s.....', '....s..s....', '...s..s.....', '.kkkkkkkk...', '.kwwwwwwkkk.', '.khwhwhwk.k.', '.kwhwhwwk.k.', '.khwhwhwkkk.', '.kwwwwwwk...', '..kkkkkk....'] },
+    { n: 'BADGE NO. 1', d: 'employee of the month, 41 times', from: 'beat THE EMPLOYEE OF THE MONTH', ok: () => !!UNLOCKS.kick, g: ['.....kk.....', '....kSSk....', '.kkkkkkkkkk.', '.kyyyyyyyyk.', '.kykkkyoyyk.', '.kykfkyyyyk.', '.kykkkyooyk.', '.kyyyyyyyyk.', '.krrrrrrrrk.', '.kkkkkkkkkk.'] },
+    { n: "PETE'S OTHER LEG", d: 'nobody has asked him about it', from: 'beat LEGDAY PETE', ok: () => !!UNLOCKS.run, g: ['...kkkkk....', '...kyyyk....', '...kyyyk....', '....kyk.....', '....kyk.....', '....kyyk....', '....kyyyyk..', '...kyyyyyk..', '..kkkkkkkkk.', '..kNNNNNNNk.', '..kkkkkkkkk.'] },
+    { n: 'A YOGA MAT', d: 'not yours. never again', from: "beat THE WIFE'S YOGA INSTRUCTOR", ok: () => !!UNLOCKS.swim, g: ['............', '............', '............', '..kkkkkkkk..', '.kPppppppPk.', '.kpPkkkpphk.', '.kpkpPkpphk.', '.kpkkPpkphk.', '.kPppppkphk.', '..kkkkkkkk..'] },
+    { n: 'AN UNSTAMPED TICKET', d: 'the inspector is still looking', from: 'ride THE LAST TRAIN', ok: () => !!SET.rode, g: ['............', '............', '.kkkkkkkkkk.', '.kwwwwkwwwk.', '.kwBBBkwrwk.', '..kwwwkrrk..', '.kwBBwkwrwk.', '.kwwwwkwwwk.', '.kkkkkkkkkk.'] },
+    { n: 'THE HIGH SCORE CUP', d: 'four machines, one name', from: 'beat all four arcade records', ok: () => !!featHas('arcade'), g: ['.kkkkkkkkkk.', 'kykyyyyyykyk', 'kykyywyyykyk', '.kkyywyyykk.', '..kkyyyykk..', '....kyyk....', '.....kk.....', '....kyyk....', '...kkkkkk...', '..kNNNNNNk..', '..kkkkkkkk..'] },
+    { n: "JOHN'S HAND", d: 'it waves sometimes', from: 'do not knock three times', ok: () => !!featHas('john'), g: ['...k.k.k....', '..kokokok...', '..kokokokk..', '..kokokokok.', '..koooookok.', '..kooooook..', '...kooook...', '....kook....', '....krrk....', '...kSSSSk...', '...kkkkkk...'], wave: true },
+    { n: 'THE GOLD DUMBBELLS', d: 'one hidden on every floor', from: 'break things that glint', of: 4, num: () => (FEAT.secrets || []).filter(q => q >= 1 && q <= 4).length, g: ['............', '............', '.kk......kk.', 'kyyk....kyyk', 'kywkkkkkkywk', 'kyyyyyyyyyyk', 'kyykkkkkkyyk', 'kyyk....kyyk', '.kk......kk.', '............'] },
+    { n: 'THE KEY', d: 'signed with an x', from: 'read the chalkboards', of: 4, num: () => keys().length, key: true }];
+  const got = q => q.num ? q.num() > 0 : q.ok(), found = () => T.filter(q => q.num ? q.num() >= q.of : q.ok()).length, any = () => T.some(got);
+  function keyArt(x, y, k, dim) { let j = 0; for (const f of [1, 2, 3, 4]) { pix(PIECE[f], x, y + j * k, k, have(f) ? null : dim || '#2a2344'); j += PIECE[f].length; } }
+  const wob = (q, t) => q.wave && t % 260 < 40 ? Math.sin(t * 0.5) * 0.18 : 0;
+  function shelfSmall(t) { if (!any()) return; const x0 = 146, y0 = 141, R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }; R('rgba(10,6,20,.35)', x0, y0 + 3, 58, 2); R('#5a3d2b', x0, y0, 58, 3); R('#a5795a', x0, y0, 58, 1); T.forEach((q, i) => { if (!got(q)) return; const k = 0.5, x = x0 + 1 + i * 6.3; if (q.key) keyArt(x + 1, y0 - 11.5, k, 'rgba(0,0,0,0)'); else pix(q.g, x, y0 - q.g.length * k, k); }); }
+  let sel = -1, mt = 0;
+  const cell = i => i === 8 ? { x: 376, y: 52, w: 78, h: 138 } : { x: 26 + (i % 4) * 86, y: 52 + (i / 4 | 0) * 72, w: 80, h: 66 };
+  function drawShelf() {
+    mt++; FR('#2a1c2e', 0, 0, LW, LH); for (let x = 0; x < LW; x += 24) { FR('#33233a', x, 0, 12, LH); } ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3; ctx.drawImage(glowOf([255, 176, 92]), 40, -90, 400, 300); ctx.restore(); ctx.textAlign = 'center'; bigText('THE SHELF', LW / 2, 32, 24, '#ffd23f', { grad: '#fff6c8' }); ctx.textAlign = 'left';
+    [118, 190].forEach(y => { FR('rgba(0,0,0,.35)', 20, y + 7, 440, 4); FR('#3c281e', 18, y - 1, 444, 9); FR('#8a6247', 19, y, 442, 7); FR('#c79a74', 19, y, 442, 2); });
+    T.forEach((q, i) => { const r = cell(i), g = got(q); if (sel === i) { FR('rgba(255,210,63,.13)', r.x, r.y, r.w, r.h); FR('#ffd23f', r.x, r.y + r.h - 1, r.w, 1); } if (q.key) { keyArt(r.x + 15, 74, 5); } else { const k = 4, x = r.x + r.w / 2 - 24, y = r.y + r.h - q.g.length * k, a = g ? wob(q, mt) : 0; if (a) { ctx.save(); ctx.translate(x + 24, y + q.g.length * k); ctx.rotate(a); ctx.translate(-x - 24, -y - q.g.length * k); } pix(q.g, x, y, k, g ? null : '#1a1226'); if (a) ctx.restore(); } if (q.of) { ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.fillText(q.num() + ' / ' + q.of, r.x + r.w / 2, q.key ? 66 : r.y + 24); ctx.textAlign = 'left'; } });
+    const q = T[sel], g = q && got(q) && (!q.num || q.num() >= q.of); plate(40, 206, LW - 80, 42, 'rgba(14,9,28,.95)', g ? '#8bc34a' : '#ffd23f'); ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = g ? '#8bc34a' : '#ffd23f'; ctx.fillText(q ? (got(q) || q.num ? q.n : '? ? ?') : found() + ' OF ' + T.length + ' FOUND', LW / 2, 222); ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText(q ? (g ? q.d : 'how: ' + q.from) : isTouch() && !GP.active ? 'tap something to see what it is' : 'arrows: look   esc: back', LW / 2, 238);
+    ctx.fillStyle = '#b8aedd'; if (isTouch() && !GP.active) { plate(LW - 62, 8, 52, 24, 'rgba(22,16,40,.95)', '#6b6388'); ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#fff'; ctx.fillText('BACK', LW - 36, 24); } ctx.textAlign = 'left';
+  }
+  function shelfTap(x, y) { const i = T.findIndex((_, k) => inR(x, y, cell(k), 2)); if (i >= 0) { sel = i; A.tele(); } else closeMenu(); }
+  function shelfKey(k) { const d = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowup: -4, w: -4, arrowdown: 4, s: 4 }[k]; if (d) { sel = sel < 0 ? 0 : cl(sel + d, 0, T.length - 1); A.tele(); } else if (['escape', 'p', 'l', 'k', 'enter', ' ', 'j'].includes(k)) closeMenu(); }
+  /* ---- the other ending ---- */
+  const KEYWAKE = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [474, 560, 'you', 'i had a KEY. it was in four pieces.'], [565, 650, 'wife', '...you found it? that was for sunday.'], [690, 760, 'you', 'found what?'], [765, 830, 'wife', 'look in your bag, love.']];
+  const wakeSay = () => whole() ? KEYWAKE : WAKE_SAY;
+  const CLASS = { open: true, you: { x: -20, y: 214, face: 1 }, cast: [{ id: 'reg', type: 'flower', x: 236, y: 196, face: -1 }, { id: 'wife', spr: 'wife', frame: 'idle', x: 268, y: 226, face: -1 }, { id: 'boss', type: 'manager', x: 306, y: 194, face: -1 }, { id: 'pete', type: 'pete', x: 342, y: 222, face: -1 }, { id: 'max', type: 'maxine', x: 372, y: 196, face: -1 }, { id: 'croc', type: 'binCroc', x: 410, y: 226, face: -1 }, { id: 'eom', type: 'bulkerBoss', x: 432, y: 198, face: -1 }],
+    steps: [{ wait: 50 }, { move: 'you', x: 150 }, { say: 'think', s: '(the key fits. she bought me the GYM.)' }, { pose: 'you', f: 'frontIdle' }, { say: 'you', s: 'good morning. welcome to MY gym.' }, { pose: 'you', f: null },
+      { say: 'reg', s: 'i have been outside since four.' }, { say: 'boss', s: 'is there a discount for managers?' }, { say: 'you', s: 'no.' }, { say: 'pete', s: 'which day is legs?' }, { say: 'you', s: 'every day, pete.' }, { hop: 'pete' }, { say: 'max', s: 'one more class. ONE more. go on.' }, { emo: 'croc', icon: '...' }, { wait: 40 }, { say: 'you', s: '...the crocodile can stay.' }, { hop: 'croc' },
+      { say: 'wife', s: 'so. couples yoga?' }, { emo: 'you', icon: 'sweat' }, { wait: 50 }, { say: 'you', s: '...fine. couples yoga.' }, { cam: 'wide' }, { party: 520 }] };
+  function openClass() {
+    state = 'scene'; dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; enemies = []; spawnQ = []; shots = []; loot = []; pickups = []; parts = []; wifeOn = false; banner = null; player.dead = false; player.airY = 0; player.setState('idle'); layoutProps(); props = props.filter(o => o.y < 186 || o.flat); clearBlood(); FEAT.open = 1; saveJSON('lastclass.feats', FEAT);
+    [...new Set(CLASS.cast.map(c => c.spr || TYPES[c.type].spr))].forEach(s => FS[s] && warmSheet(s)); startScene(Object.assign({}, CLASS, { steps: CLASS.steps.slice() }), () => { player.pose = null; featDone('openclass'); credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }); scene.open = true; M.muffle(false);
+  }
+  function party(sc, press) {                               // everybody, on the beat. -> true when it's over
+    const t = sc.t, b = Math.floor(t / 26), hit = t % 26 === 0; if (hit) { sc.cast.forEach((c, i) => { if ((i + b) % 2 === 0) c.hop = 14; c.face = b % 8 < 4 ? -1 : 1; }); player.pose = ['taunt0', 'taunt1', 'frontIdle', 'taunt1'][b % 4]; A.tone(b % 4 ? 660 : 880, 0, 0.05, 'square', 0.03); ring(player.x, player.y - 4, ['#ff4fa3', '#4fc3f7', '#ffd23f', '#8bc34a'][b % 4], 4, 40); }
+    if (t % 5 === 0) parts.push({ x: rnd(30, LW - 30), y: 40, vx: rnd(-0.5, 0.5), vy: rnd(0.6, 1.2), g: 0.004, life: 150, col: pick(['#ff4fa3', '#4fc3f7', '#ffd23f', '#8bc34a', '#fff']), s: 2 }); return t >= sc.steps[sc.i].party || (press && t > 90);
+  }
+  function drawOver() { const sc = scene; if (!sc || !sc.open) return; const st = sc.steps[sc.i]; if (!st || !st.party) return; const k = Math.min(1, sc.t / 20); ctx.textAlign = 'center'; ctx.globalAlpha = k; bigText('THE OPEN CLASS', LW / 2, LH - 32, Math.round(34 + (1 - k) * 20), '#ffd23f', { grad: '#fff6c8' }); ctx.font = DESC_F; ctx.fillStyle = '#e8e0ff'; ctx.fillText('six in the morning, every morning', LW / 2, LH - 14); ctx.globalAlpha = 1; ctx.textAlign = 'left'; }
+  return { step, drawBack, zones, take, have, whole, keys, riddle, any, shelfSmall, drawShelf, shelfTap, shelfKey, wakeSay, openClass, toParty: () => { while (!scene.steps[scene.i].party) nextBeat(); }, party, drawOver, CLASS, KEYWAKE, st: () => ({ P, O }), found, T };
+})();
+
 function covered() {
   if (COVER.st !== state) { COVER.st = state; COVER.n = 0; } if (COVER.n < 4) { COVER.n++; return false; }
   return state === 'select' || state === 'fp' || state === 'mini' || state === 'stage' || (state === 'eve' && !!eve) || (state === 'wake' && !!wake) || ((state === 'over' || state === 'win' || (state === 'dgend' && !!dungeon)) && stateT > 40);
@@ -19244,6 +19342,7 @@ const FEATS = [
   { id: 'showoff',   n: 'SHOW-OFF',          d: 'taunt with three enemies close by' },
   { id: 'arcade',    n: 'HIGH SCORE',        d: 'beat the record on all four arcade machines' },
   { id: 'john',      n: 'NEVER CANCEL',      d: 'knock three times, and walk back out',      item: 'johnarm' },
+  { id: 'openclass', n: 'THE OPEN CLASS',    d: 'find the key in four pieces, and wake up' },
   { id: 'secrets',   n: 'SECRET MEMBER',     d: 'find every hidden gold dumbbell' }
 ];
 const MODS_DEF = [
@@ -19324,7 +19423,7 @@ function drawToasts() {                                // a challenge pops down 
   if (t.b) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText(t.b, x + 24, y + 26); }
 }
 /* the CHALLENGES screen (from the title): every challenge, and the modifiers they unlock */
-const featCell = i => ({ x: 14 + (i % 2) * 230, y: 35 + (i >> 1) * 17, w: 222, h: 15 });
+const featCell = i => ({ x: 14 + (i % 2) * 230, y: 35 + (i >> 1) * 16, w: 222, h: 15 });
 const modCell = i => ({ x: 14 + i * 152, y: 236, w: 144, h: 18 });
 function featsKey(k) {
   const N = FEATS.length + MODS_DEF.length;
@@ -19634,7 +19733,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612241511', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612241523', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -20191,11 +20290,11 @@ function boot() {
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
     talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
     bannerNow: () => banner ? banner.a : null, stagFoeN: (i, t) => { const e = enemies.filter(z => !z.dead)[i]; if (e) e.setState('stagger', t || 120); },
-    pad: v => { if (v) { SET.pad = v; padLabels(); } return padTap() ? 'tap' : 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
+    quest: () => QUEST, pad: v => { if (v) { SET.pad = v; padLabels(); } return padTap() ? 'tap' : 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
     cool: v => { if (v !== undefined) COOL.off = !v; return COOL.drawn; },
     redraw: () => { render(); return DLG.n; },
     stageNo: i => stageOf(i), sceneRound: k => ROUNDS.findIndex(r => r.scene === k),
-    stageWalk: r => { scene = null; round = r; state = 'stage'; stateT = 0; }, storyLines: () => ({ eve: EVE_ALL.map(l => l[3]), wake: WAKE_SAY.map(l => l[3]), stage: STAGE_SAY, scenes: Object.fromEntries(Object.keys(SCENES).map(k => [k, SCENES[k].steps ? SCENES[k].steps.filter(q => q.say).map(q => q.s) : null])) }),
+    stageWalk: r => { scene = null; round = r; state = 'stage'; stateT = 0; }, storyLines: () => ({ eve: EVE_ALL.map(l => l[3]), wake: WAKE_SAY.map(l => l[3]), key: QUEST.KEYWAKE.map(l => l[3]), open: QUEST.CLASS.steps.filter(q => q.say).map(q => q.s), stage: STAGE_SAY, scenes: Object.fromEntries(Object.keys(SCENES).map(k => [k, SCENES[k].steps ? SCENES[k].steps.filter(q => q.say).map(q => q.s) : null])) }),
     lessonReset: () => { SET.lessonDone = false; },
     lessonNext: () => { if (lesson && lesson.i >= 0) lesson.force = true; },
     fcam: () => ({ z: +FCAM.z.toFixed(3), x: Math.round(FCAM.x), y: Math.round(FCAM.y), on: FCAM.on, hold: FCAM.hold }),
