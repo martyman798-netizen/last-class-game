@@ -710,7 +710,7 @@ function keyDown(k, rep) {
   if (state === 'levelup' && (k === 'p' || k === 'escape')) { menuQ.push('k'); return; }
   if (k === 't' && state === 'play' && !paused) treeReq = true;
   if (k === 'i' && state === 'play' && !paused) { bagNow(); return; }
-  if (mapOpen) { if (['tab', 'escape', 'p', 'enter', ' ', 'j', 'l', 'map'].includes(k)) closeMap(); return; }
+  if (mapOpen) { mapKey(k); return; }
   if ((k === 'tab' || k === 'map') && state === 'play' && !paused && dungeon) { openMap(); return; }
   if (k === 'p' || k === 'escape') togglePause();
   if (paused) { pauseKey(k); return; }
@@ -762,7 +762,7 @@ function pollPad() {
   const dir = Math.abs(x) > Math.abs(y) ? (x > 0.6 ? 'arrowright' : x < -0.6 ? 'arrowleft' : null)
                                         : (y > 0.6 ? 'arrowdown' : y < -0.6 ? 'arrowup' : null);
   if (GP.menuT > 0) GP.menuT--;
-  if (dir && (state !== 'play' || paused || menu) && (dir !== GP.menuDir || GP.menuT <= 0)) {
+  if (dir && (state !== 'play' || paused || menu || mapOpen) && (dir !== GP.menuDir || GP.menuT <= 0)) {
     keyDown(dir, false); keyUp(dir); GP.menuT = dir !== GP.menuDir ? 18 : 8;
   }
   GP.menuDir = dir;
@@ -1014,7 +1014,7 @@ cv.addEventListener('pointerdown', e => {
   else if (paused) pauseTap(x, y);
   else if (state === 'title' && ((newerBuild && x > UPDATE_BOX.x && y > UPDATE_BOX.y && y < UPDATE_BOX.y + UPDATE_BOX.h) || (canUpdate() && x >= UPD_BTN.x - 4 && y >= UPD_BTN.y - 6))) runUpdate();
   else if (state === 'title') titleTap(x, y);
-  else if (mapOpen) closeMap();
+  else if (mapOpen) mapTap(x, y);
   else if (state === 'play' && dungeon && miniMapAt(x, y)) openMap();
   else if (state === 'play' && hudButtonAt(x, y)) { const b = hudButtonAt(x, y); if (b === 'bag') bagNow(); else togglePause(); }
   else if (state === 'play' && e.pointerType !== 'mouse' && portraitTouch(e)) { /* taunt */ }
@@ -2065,6 +2065,7 @@ function ragDrape(e, r, rig) {                          // hanging over the edge
   if (!u && !l && Math.abs(G.u) + Math.abs(G.l) < 0.04) e.fold = null;
 }
 function ragWall(e, r) {
+  if (dungeon) dgKnock(e.x, e.y, 2);
   const d = e.x < LW / 2 ? 1 : -1, z = r.sk ? r.sk.cz : r.z + 10; wallBreak(e.x, e.y - z, clamp(Math.abs(r.vx) / 5, 0.3, 1)); if (gore) for (let i = 0; i < 6; i++) wallDrop(e.x, e.y - z + rnd(-9, 9), 1.4);
   if (e.dead && r.sk && !r.sit && !(e.fold && !e.fold.drape) && !(e.missing && e.missing.has('legN') && e.missing.has('legF')) && Math.random() < 0.6) { r.sit = { d, t: 0 }; r.vx = 0; r.vz = 0; r.rotV *= 0.3; }
 }
@@ -2954,6 +2955,7 @@ function boom(x, y, pw, o) {
   boomHit(x, y, pw, o, R);
 }
 function boomFX(x, y, pw) {
+  if (dungeon && pw > 0.8) dgKnock(x < LW / 2 ? Math.min(x, x < 110 ? WALL_L : x) : Math.max(x, x > LW - 110 ? WALL_R : x), y, 3);
   const R = 26 + pw * 18;
   shake = Math.max(shake, 7 + pw * 3); hitStop = Math.max(hitStop, 3 + pw * 2); flashScreen = Math.max(flashScreen, 2 + pw * 2);
   A.from(x, () => A.boom(pw)); jolt(x, 0.4 + pw * 0.2);
@@ -3190,7 +3192,7 @@ function quake(x, amt) {
     debrisGlass(p.x + p.w / 2, FLOOR_TOP + 6, 24);
   }
 }
-function crackWall(x, y, k) { wallBreak(x, y, k || 0.7); wallCracks.push({ x: x < LW / 2 ? WALL_L + rnd(0, 14) : WALL_R - rnd(0, 14), y: FLOOR_TOP - rnd(8, 34), seed: (Math.random() * 1e6) | 0 }); }
+function crackWall(x, y, k) { wallBreak(x, y, k || 0.7); if (dungeon) dgKnock(x, y, 2); wallCracks.push({ x: x < LW / 2 ? WALL_L + rnd(0, 14) : WALL_R - rnd(0, 14), y: FLOOR_TOP - rnd(8, 34), seed: (Math.random() * 1e6) | 0 }); }
 function srand(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 function crackLines(x, y, n, len, rngSeed) {
   const r = srand(rngSeed + 1);
@@ -3240,7 +3242,7 @@ function stepProps() {
     if (o.held) return;
     if (o.hitT > 0) o.hitT--;
     if (o.wob || o.wobV) { o.wobV = ((o.wobV || 0) - (o.wob || 0) * 0.35) * 0.84; o.wob = (o.wob || 0) + o.wobV; if (Math.abs(o.wob) < 0.003 && Math.abs(o.wobV) < 0.003) o.wob = o.wobV = 0; }     // still rattling from the last hit
-    if (o.heavy < 9 && Math.abs(o.vx) > 4.5 && (o.x + o.vx < WALL_L + o.w || o.x + o.vx > WALL_R - o.w)) { dentProp(o, -sgn(o.vx), o.h * rnd(0.3, 0.8), 0.45); A.from(o.x, () => A.smash(matOf(o), 0.4)); }
+    if (o.heavy < 9 && Math.abs(o.vx) > 4.5 && (o.x + o.vx < WALL_L + o.w || o.x + o.vx > WALL_R - o.w)) { dentProp(o, -sgn(o.vx), o.h * rnd(0.3, 0.8), 0.45); A.from(o.x, () => A.smash(matOf(o), 0.4)); if (dungeon) dgKnock(o.x, o.y, 1.5); }
 
     o.x += o.vx; o.y += o.vy; o.z += o.vz;
     o.lastVz = o.vz;
@@ -7718,7 +7720,7 @@ function saveCheckpoint() {
   if (dungeon && !dungeon.story) return;               // AFTER HOURS runs aren't saved
   if ((round <= 0 && !dungeon) || endlessMode || tutorial || !player) return;
   const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared,
-                         rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items })) } : null;
+                         rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items, lay: r.lay, bg: r.bg, sec: r.sec, secHp: r.secHp, hid: r.hid, tag: r.tag })) } : null;
   putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
                               skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 4, bag: bag.map(b => Object.assign({}, b)) });
@@ -9610,6 +9612,7 @@ function startChain(kind, threat, air) {
 
 function resolvePlayerAttack(mv) {
   const p = player; { const t = strikeTip(p); HITZ = t ? p.y - t[1] : null; }
+  if (dungeon && mv.dmg && !p.hitSet.has('wall') && (p.face < 0 ? p.x < WALL_L + 40 : p.x > WALL_R - 40) && Math.abs(p.y - (DEPTH_TOP + FLOOR_BOT) / 2) < 30) { p.hitSet.add('wall'); dgKnock(p.face < 0 ? WALL_L : WALL_R, p.y, mv.dmg >= 12 ? 1.5 : 0.8); }
   props.forEach(o => {
     if (o.gone || o.flat || p.hitSet.has(o) || (o.heavy > 9 && !o.hp)) return;
     const dx = (o.x - p.x) * p.face;
@@ -11333,16 +11336,16 @@ let dungeon = null, dgWant = false;
 const storyDG = () => !cardsOff;                        // the story is the crawl; the old straight line is only the test mode's
 const DG_FLOORS = [
   { area: 1, name: 'THE GYM', sub: 'after closing', music: 'gym', moods: [0, 1, 2, 3], boss: 'flower', bossRoom: 'gym',
-    rooms: { gym: ['THE GYM FLOOR', 'THE WEIGHT ROOM', 'THE CARDIO DECK', 'THE STRETCH AREA'], locker: ['THE LOCKER ROOM', 'THE SHOWERS', 'THE SAUNA CORRIDOR'], spin: ['THE SPIN STUDIO', 'THE RPM ROOM'], pool: ['THE POOL', 'THE POOLSIDE'] },
+    rooms: { gym: ['THE GYM FLOOR', 'THE WEIGHT ROOM', 'THE CARDIO DECK', 'THE STRETCH AREA', 'THE SQUAT CORNER'], locker: ['THE LOCKER ROOM', 'THE SHOWERS', 'THE SAUNA CORRIDOR', 'STAFF CHANGING'], spin: ['THE SPIN STUDIO', 'THE RPM ROOM', 'THE HILL CLIMB', 'STUDIO TWO'], pool: ['THE POOL', 'THE POOLSIDE', 'THE DEEP END', 'THE KIDS POOL'] },
     pool: [['shades', 'dino', 'blonde'], ['spotter', 'physio', 'shadesX', 'dinoX', 'influ'], ['blondeX', 'shadesX', 'dinoX', 'physio', 'influ']], fresh: 'influ' },
   { area: 2, name: 'THE BURGER JOINT', sub: 'the fryers are still on', music: 'diner', moods: [5, 6, 7], boss: 'manager', bossRoom: 'kitchen',
-    rooms: { diner: ['THE DINING ROOM', 'THE DRIVE-THRU WINDOW', 'THE SODA BAR', 'THE BOOTHS'], kitchen: ['THE KITCHEN', 'THE DISH PIT', 'THE GRILL LINE'], freezer: ['THE FREEZER', 'THE WALK-IN', 'THE STOCK ROOM'], play: ['THE PLAY CORNER', 'THE PARTY ROOM'] },
+    rooms: { diner: ['THE DINING ROOM', 'THE DRIVE-THRU WINDOW', 'THE SODA BAR', 'THE BOOTHS', 'THE QUEUE'], kitchen: ['THE KITCHEN', 'THE DISH PIT', 'THE GRILL LINE', 'THE FRYER ROW', 'THE PREP ROOM'], freezer: ['THE FREEZER', 'THE WALK-IN', 'THE STOCK ROOM', 'THE PATTY VAULT'], play: ['THE PLAY CORNER', 'THE PARTY ROOM', 'THE BALL PIT', 'BIRTHDAY CENTRAL'] },
     pool: [['bulker', 'heckler', 'cashier'], ['cook', 'chef', 'spotter', 'cashier', 'mascot'], ['bulkerX', 'chef', 'cook', 'heckler', 'mascot']], fresh: 'mascot' },
   { area: 3, name: 'THE STREET', sub: 'nobody out here is friendly', music: 'street', moods: [8, 9, 10], boss: 'pete', bossRoom: 'street',
-    rooms: { street: ['THE HIGH STREET', 'THE BUS STOP', 'THE CORNER SHOP', 'THE CROSSING'], alley: ['THE ALLEY', 'THE BACK LOT', 'THE BIN STORE'], park: ['THE PARK', 'THE DUCK POND PATH'], carpark: ['THE CAR PARK', 'LEVEL 2'] },
+    rooms: { street: ['THE HIGH STREET', 'THE BUS STOP', 'THE CORNER SHOP', 'THE CROSSING', 'THE ROADWORKS', 'THE TAXI RANK'], alley: ['THE ALLEY', 'THE BACK LOT', 'THE BIN STORE', 'THE SHORT CUT', 'THE FIRE ESCAPE'], park: ['THE PARK', 'THE DUCK POND PATH', 'THE BANDSTAND', 'THE DOG WALK'], carpark: ['THE CAR PARK', 'LEVEL 2', 'THE PAY MACHINE', 'THE LAST FREE SPACE'] },
     pool: [['jamal', 'heckler', 'shadesX', 'parkour'], ['clark', 'jamal', 'dinoX', 'blondeX', 'parkour'], ['clark', 'blondeX', 'bulkerX', 'jamal', 'parkour']], fresh: 'parkour' },
   { area: 4, name: 'THE HOUSE', sub: 'the lights are on upstairs', music: 'home', moods: [11, 12], boss: 'yoga', bossRoom: 'living',
-    rooms: { hall: ['THE HALLWAY', 'THE STAIRS', 'THE UTILITY ROOM'], living: ['THE LIVING ROOM', 'THE DEN', 'THE CONSERVATORY'], homekit: ['THE KITCHEN', 'THE KITCHEN DINER'], landing: ['THE LANDING', 'UPSTAIRS'] },
+    rooms: { hall: ['THE HALLWAY', 'THE STAIRS', 'THE UTILITY ROOM', 'THE COAT RACK', 'THE LONG HALL'], living: ['THE LIVING ROOM', 'THE DEN', 'THE CONSERVATORY', 'THE GOOD ROOM', 'THE TV ROOM'], homekit: ['THE KITCHEN', 'THE KITCHEN DINER', 'THE PANTRY', 'THE BREAKFAST BAR'], landing: ['THE LANDING', 'UPSTAIRS', 'THE SPARE ROOM', 'THE LOFT LADDER', 'THE BIG BEDROOM'] },
     pool: [['shadesX', 'dinoX', 'heckler', 'neigh'], ['blondeX', 'bulkerX', 'clark', 'chef', 'neigh'], ['jamal', 'clark', 'bulkerX', 'blondeX', 'chef', 'neigh']], fresh: 'neigh' }
 ];
 const DG_DIRS = { w: [-1, 0], e: [1, 0], n: [0, -1], s: [0, 1] }, DG_BACK = { w: 'e', e: 'w', n: 's', s: 'n' };
@@ -11355,42 +11358,87 @@ function dgNewRun(story) {
   dgGenFloor(1);
   return dungeon;
 }
-/* the map: rooms grow out from the start one cell at a time, never next to two others (so it branches
-   into corridors and dead ends); the dead ends furthest away become the boss, the closet and the shop */
-function dgGenFloor(f) {
-  const F = DG_FLOORS[f - 1], story = dungeon.story && dgStory(f);
-  for (let attempt = 0; attempt < 80; attempt++) {
-    const N = (story ? Math.max(6 + f * 2, 4 + story.fights.length + story.minis.length) : 6 + f * 2) + DG_EXTRA(f), rooms = [], cells = {};
-    const at = (x, y) => cells[x + ',' + y];
-    const add = (x, y) => { const r = { id: rooms.length, x, y, type: 'fight', cleared: false, seen: false, visited: false, n: {} }; rooms.push(r); cells[x + ',' + y] = r; return r; };
-    add(0, 0).type = 'start';
-    for (let tries = 0; rooms.length < N && tries < 3000; tries++) {
-      const b = pick(rooms), d = pick(Object.values(DG_DIRS)), x = b.x + d[0], y = b.y + d[1];
-      if (at(x, y) || Math.abs(x) > 4 || Math.abs(y) > 2) continue;
-      if (Object.values(DG_DIRS).filter(([a, c]) => at(x + a, y + c)).length > 1) continue;
-      add(x, y);
-    }
-    rooms.forEach(r => { for (const k in DG_DIRS) { const o = at(r.x + DG_DIRS[k][0], r.y + DG_DIRS[k][1]); if (o) r.n[k] = o.id; } });
-    // how far each room is from the start
-    const dist = { 0: 0 }, q = [0];
-    while (q.length) { const i = q.shift(); Object.values(rooms[i].n).forEach(j => { if (dist[j] == null) { dist[j] = dist[i] + 1; q.push(j); } }); }
-    const ends = rooms.filter(r => r.type !== 'start' && Object.keys(r.n).length === 1).sort((a, b) => dist[b.id] - dist[a.id]);
-    if (ends.length < 3 || rooms.length < N) continue;
-    ends[0].type = 'boss'; ends[1].type = 'treasure'; ends[2].type = 'shop';
-    if (ends.length > 3 && f >= 2 && Math.random() < 0.6) ends[3].type = 'treasure';
-    dgExtraRooms(rooms, dist, f);
-    dungeon.floor = f; dungeon.rooms = rooms; dungeon.cur = null; dungeon.F = F;
-    if (story) {
-      // the campaign's own rounds, in order, nearest the start first; its mid-bosses on the furthest plain rooms
-      const plain = rooms.filter(r => r.type === 'fight').sort((a, b) => dist[a.id] - dist[b.id]);
-      story.minis.forEach(m => { const r = plain.pop(); if (r) { r.type = 'mini'; r.def = m; } });
-      plain.forEach((r, i) => { if (story.fights[i]) r.def = story.fights[i]; });
-      rooms[0].def = story.start; ends[0].def = story.boss;
-    }
-    dungeon.rounds = rooms.map(r => r.def ? dgStoryRound(r, F) : dgRoundFor(r, F, f));
-    return;
+/* ======================= WHERE THE ROOMS ARE =======================
+   Every floor has a shape of its own: THE GYM is a block of a building with rooms you can walk round, THE BURGER JOINT is a front of house and a back of house with
+   one or two ways between, THE STREET is one long street with yards and alleys off it, THE HOUSE is three storeys joined by stairs. `dgCells` lays the rooms and the doors
+   (two rooms side by side aren't joined unless there's a door: `r.n`), `dgPlace` gives them their jobs: the boss behind one door at the far end, the room before it is the
+   gatekeeper (a mid-boss, if the floor has one), and nothing you may skip (closet, shop, challenge, arcade, break room) ever stands in the only way there. */
+function dgCells(f, N) {
+  const cells = {}, rooms = [], at = (x, y) => cells[x + ',' + y], D4 = Object.entries(DG_DIRS), fits = (x, y) => Math.abs(x) <= 4 && Math.abs(y) <= 2 && !at(x, y);
+  const add = (x, y, tag) => { const r = { id: rooms.length, x, y, tag, type: 'fight', cleared: false, seen: false, visited: false, n: {} }; rooms.push(r); cells[x + ',' + y] = r; return r; };
+  const link = (a, b) => { for (const [k, [dx, dy]] of D4) if (a.x + dx === b.x && a.y + dy === b.y) { a.n[k] = b.id; b.n[DG_BACK[k]] = a.id; } return b; };
+  const next = r => D4.map(([, [dx, dy]]) => at(r.x + dx, r.y + dy)).filter(q => q && !Object.values(r.n).includes(q.id));
+  const grow = (n, tag, ok, tight) => {                  // rooms added onto the ones with this tag; tight = it likes to fill in corners
+    for (let t = 0; n > 0 && t < 900; t++) {
+      const b = pick(rooms.filter(r => r.tag === tag)), [dx, dy] = pick(D4)[1], x = b.x + dx, y = b.y + dy; if (!fits(x, y) || !ok(x, y)) continue;
+      const near = D4.filter(([, [a, c]]) => at(x + a, y + c)).length; if (Math.random() > (near > 1 ? tight : 1 - tight * 0.4)) continue;
+      link(b, add(x, y, tag)); n--;
+    } };
+  const loops = (p, ok) => rooms.forEach(a => next(a).forEach(b => { if (a.id < b.id && ok(a, b) && Math.random() < p) link(a, b); }));
+  if (f === 1) { add(-3, 1, 'in'); grow(N - 1, 'in', (x, y) => x >= -3 && x <= 2 && y >= -2 && y <= 1, 0.75); loops(0.34, () => true); }
+  else if (f === 2) {
+    const n1 = Math.round(N * 0.45); add(-4, 1, 'front'); for (let x = -3; x < 0; x++) link(rooms[rooms.length - 1], add(x, x === -3 ? 1 : rooms[rooms.length - 1].y, 'front'));
+    grow(n1 - rooms.length, 'front', (x, y) => x < 0 && y >= -1, 0.7); const gate = pick(rooms.filter(r => r.x === -1)); link(gate, add(0, gate.y, 'back')); grow(N - rooms.length, 'back', x => x >= 0 && x <= 4, 0.7);
+    loops(0.4, (a, b) => a.tag === b.tag); const ways = rooms.filter(r => r.x === -1 && r !== gate && at(0, r.y)); if (ways.length && Math.random() < 0.6) { const w = pick(ways); link(w, at(0, w.y)); }
+  } else if (f === 3) {
+    const L = Math.min(9, Math.max(7, Math.round(N * 0.56))), kink = 2 + (Math.random() * (L - 4) | 0), dy = pick([-1, 1]); let y = 0, r = add(-4, 0, 'road');
+    for (let i = 1, x = -3; i < L; i++) { if (i === kink) y += dy; else x += r.x === x ? 1 : 0; if (x > 4) break; r = link(r, add(x, y, 'road')); }
+    const last = r.id; for (let t = 0; rooms.length < N && t < 400; t++) { const b = pick(rooms), v = pick([-1, 1]), side = Math.random() < 0.25 && b.tag === 'yard', x = b.x + (side ? v : 0), Y = b.y + (side ? 0 : v); if (b.id === last || !fits(x, Y)) continue; const e = at(last ? rooms[last].x : 4, Y); if (e && e.id === last) continue; link(b, add(x, Y, 'yard')); }
+    loops(0.55, (a, b) => a.tag === 'yard' && b.tag === 'yard' || (a.tag !== b.tag && Math.random() < 0.3 && a.id !== last && b.id !== last));
+  } else {
+    const n0 = Math.ceil(N * 0.38), n1 = Math.ceil((N - n0) * 0.55), run = (x, y, n, d, tag) => { const L = []; for (let i = 0; i < n; i++, x += d) { if (!fits(x, y)) return L; const r = add(x, y, tag); if (L.length) link(L[L.length - 1], r); L.push(r); } return L; };
+    const d = pick([1, -1]), G = run(d > 0 ? -4 : 4, 1, n0, d, 'down'), top = G[G.length - 1], U = run(clamp(top.x + (Math.random() < 0.5 ? d : 0), -4, 4), 0, n1, -d, 'up'), under = U.filter(r => at(r.x, 1)), first = under[0]; link(at(first.x, 1), first);
+    if (under.length > 2 && Math.random() < 0.7) { const r = under[under.length - 1 - (Math.random() * 1.5 | 0)]; if (r.x !== first.x) link(at(r.x, 1), r); }
+    const A = run(U[U.length - 1].x - (Math.random() < 0.4 ? d : 0), -1, N - rooms.length, d, 'loft'), over = A.filter(r => at(r.x, 0)); if (over.length) link(over[0], at(over[0].x, 0));
   }
-  throw new Error('no map');
+  return rooms;
+}
+function dgDist(rooms, from, without) { const d = { [from]: 0 }, q = [from]; while (q.length) { const i = q.shift(); Object.values(rooms[i].n).forEach(j => { if (j !== without && d[j] === undefined) { d[j] = d[i] + 1; q.push(j); } }); } return d; }
+function dgPlace(rooms, f, story) {                      // -> null if this layout can't carry it
+  const dist = dgDist(rooms, 0), deg = r => Object.keys(r.n).length, far = [5, 5, 6, 6][f - 1]; if (Object.keys(dist).length < rooms.length) return null;
+  const boss = rooms.filter(r => r.id && deg(r) === 1 && dist[r.id] >= far).sort((a, b) => dist[b.id] - dist[a.id])[0]; if (!boss) return null;
+  const gate = rooms[Object.values(boss.n)[0]], must = r => dgDist(rooms, 0, r.id)[boss.id] === undefined, spare = rooms.filter(r => r.id && r !== boss && r !== gate && !must(r)); if (gate.id === 0) return null;
+  const minis = story ? story.minis.slice() : [], need = 4 + (f >= 2 && !story && Math.random() < 0.6 ? 1 : 0); if (spare.length < need) return null;
+  rooms[0].type = 'start'; boss.type = 'boss'; const take = (type, score) => { const r = spare.sort((a, b) => score(a) - score(b)).shift(); r.type = type; return r; };
+  take('treasure', r => deg(r) * 3 - dist[r.id] * 0.8); const mid = dist[boss.id] * 0.5; take('shop', r => Math.abs(dist[r.id] - mid) + deg(r)); if (need > 4) take('treasure', r => deg(r) * 3 + Math.random());
+  const kinds = ['challenge', 'arcade', 'rest'].sort(() => Math.random() - 0.5).slice(0, 2);
+  const gd = dgDist(rooms, gate.id); kinds.sort((a, b) => (b === 'rest') - (a === 'rest')).forEach(k => take(k, r => k === 'rest' ? gd[r.id] : k === 'challenge' ? deg(r) * 2 - dist[r.id] * 0.3 : Math.random() * 3 + (dist[r.id] < 2 ? 3 : 0)));
+  if (minis.length) { gate.type = 'mini'; gate.def = minis.pop(); }
+  const plain = rooms.filter(r => r.type === 'fight').sort((a, b) => dist[a.id] - dist[b.id]); while (minis.length) { const r = plain.pop(); if (!r) return null; r.type = 'mini'; r.def = minis.pop(); }
+  if (story) { if (plain.length < story.fights.length) return null; plain.forEach((r, i) => { if (story.fights[i]) r.def = story.fights[i]; }); rooms[0].def = story.start; boss.def = story.boss; }      // the campaign's own rounds, nearest the start first
+  return dist;
+}
+/* what each room is: neighbours differ, every kind gets its turn, and it makes sense where it is (the hall by the stairs, the freezer out the back) */
+const DG_WHERE = { in: ['gym', 'locker', 'spin', 'pool'], front: ['diner', 'play'], back: ['kitchen', 'freezer'], road: ['street', 'street', 'park', 'carpark'], yard: ['alley', 'carpark', 'park'], down: ['living', 'homekit', 'hall'], up: ['landing', 'living', 'hall'], loft: ['landing', 'living', 'hall'] };
+function dgThemes(rooms, F) {
+  const used = {}, keys = Object.keys(F.rooms), names = {}, near = r => Object.values(r.n).map(j => rooms[j].bg), stairs = r => F.area === 4 && (r.n.n !== undefined || r.n.s !== undefined);
+  const set = (r, bg) => { r.bg = bg; used[bg] = (used[bg] || 0) + 1; };
+  rooms.forEach(r => { if (r.hid) return; const fix = r.def && r.def.room || (r.type === 'start' ? keys[0] : r.type === 'boss' ? F.bossRoom : 0); if (fix) set(r, fix); });
+  rooms.forEach(r => { if (r.bg) return; if (r.hid) { set(r, { 1: 'locker', 2: 'freezer', 3: 'alley', 4: 'hall' }[F.area]); return; }
+    const L = near(r), c = DG_WHERE[r.tag] || keys; set(r, c.map(bg => [bg, L.filter(q => q === bg).length * 4 + (used[bg] || 0) * 0.8 + Math.random() - (stairs(r) && bg === (r.tag === 'down' ? 'hall' : 'landing') ? 3 : 0)]).sort((a, b) => a[1] - b[1])[0][0]); });
+  rooms.forEach(r => { const L = F.rooms[r.bg]; if (!L) return; const bagOf = names[r.bg] || (names[r.bg] = []); if (!bagOf.length) bagOf.push(...L.slice().sort(() => Math.random() - 0.5)); r.nm = bagOf.pop(); });
+  const nth = {}; rooms.forEach(r => { const L = DG_LAYOUTS[r.bg]; if (L) { if (nth[r.bg] === undefined) nth[r.bg] = Math.random() * L.length | 0; r.lay = nth[r.bg]++ % L.length; } });      // two kitchens on a floor are never furnished the same
+}
+/* one room on each floor isn't on any plan: it lies behind a cracked side wall (`r.sec`: which side, which room). Hit the wall hard, or throw someone at it (dgKnock) */
+const DG_SECRET = { 1: ['THE LOST PROPERTY', 'three years of single gloves'], 2: ['THE SECRET MENU', 'you did not see this'], 3: ["SOMEONE'S STASH", 'they will want it back'], 4: ['THE PANIC ROOM', 'nobody panicked in time'] };
+function dgHide(rooms) {
+  const at = (x, y) => rooms.find(r => r.x === x && r.y === y), ok = r => r && ['fight', 'start', 'arcade', 'rest'].includes(r.type), L = [];
+  for (let y = -2; y <= 2; y++) for (let x = -4; x <= 4; x++) { if (at(x, y)) continue; const w = at(x - 1, y), e = at(x + 1, y), n = +!!ok(w) + +!!ok(e); if (n) L.push([x, y, w, e, n + Math.random()]); }
+  if (!L.length) return false; const [x, y, w, e] = L.sort((a, b) => b[4] - a[4])[0], S = { id: rooms.length, x, y, type: 'secret', hid: true, cleared: false, seen: false, visited: false, n: {}, sec: {} }; rooms.push(S);
+  if (ok(w)) { (w.sec = w.sec || {}).e = S.id; S.sec.w = w.id; } if (ok(e)) { (e.sec = e.sec || {}).w = S.id; S.sec.e = e.id; }
+  return true;
+}
+function dgGenFloor(f) {
+  const F = DG_FLOORS[f - 1], story = dungeon.story && dgStory(f), N = (story ? Math.max(6 + f * 2, 4 + story.fights.length + story.minis.length) : 6 + f * 2) + 2; let best = null;
+  for (let t = 0; t < 400 && !(best && t > 40); t++) {
+    const rooms = dgCells(f, N); if (rooms.length !== N) continue; const dist = dgPlace(rooms, f, story); if (!dist || !dgHide(rooms)) continue;
+    const doors = rooms.reduce((a, r) => a + Object.keys(r.n).length, 0) / 2, loops = doors - N + 1, score = Math.min(2, loops) * 2 - Math.max(0, loops - 4) + rooms.filter(r => Object.keys(r.n).length === 1).length * 0.4 + Math.random();
+    if (!best || score > best.score) best = { rooms, score };
+  }
+  if (!best) throw new Error('no map');
+  const rooms = best.rooms; dgThemes(rooms, F);
+  dungeon.floor = f; dungeon.rooms = rooms; dungeon.cur = null; dungeon.F = F;
+  dungeon.rounds = rooms.map(r => r.def ? dgStoryRound(r, F) : dgRoundFor(r, F, f));
 }
 /* the story: each floor carries its part of the campaign - the opening fight in the first room (with its
    scene), the named classes in the rooms nearest the start, the bosses at the far end */
@@ -11407,15 +11455,14 @@ function dgStory(f) {
 }
 function dgStoryRound(r, F) {
   const d = r.def, keys = Object.keys(F.rooms);
-  const bg = d.room || (r.type === 'start' ? keys[0] : r.type === 'boss' ? F.bossRoom : pick(keys));
-  const rn = F.rooms[bg] ? pick(F.rooms[bg]) : (ROOMS[bg] ? ROOMS[bg].name : d.name);
+  const bg = r.bg || d.room || keys[0], rn = r.nm || (ROOMS[bg] ? ROOMS[bg].name : d.name);
   const wave = d.wave.slice();
   if (r.type === 'fight' && F.fresh && wave.length && Math.random() < 0.5) wave.splice(1 + ((Math.random() * wave.length) | 0), 0, F.fresh);
   return Object.assign({}, d, { room: bg, wave, dg: r.type, title: rn, ko: d.ko });
 }
 function dgRoundFor(r, F, f) {
-  const keys = Object.keys(F.rooms), bg = r.type === 'boss' ? F.bossRoom : r.type === 'start' ? keys[0] : pick(keys);
-  const name = r.type === 'boss' ? 'THE BOSS' : r.type === 'treasure' ? 'THE SUPPLY CLOSET' : r.type === 'shop' ? 'GAINZ SUPPLEMENTS' : r.type === 'challenge' ? 'THE CHALLENGE' : r.type === 'arcade' ? 'THE ARCADE' : r.type === 'rest' ? 'THE BREAK ROOM' : pick(F.rooms[bg]);
+  const keys = Object.keys(F.rooms), bg = r.bg || keys[0];
+  const name = r.type === 'secret' ? DG_SECRET[f][0] : r.type === 'boss' ? 'THE BOSS' : r.type === 'treasure' ? 'THE SUPPLY CLOSET' : r.type === 'shop' ? 'GAINZ SUPPLEMENTS' : r.type === 'challenge' ? 'THE CHALLENGE' : r.type === 'arcade' ? 'THE ARCADE' : r.type === 'rest' ? 'THE BREAK ROOM' : r.nm;
   let wave = [];
   if (r.type === 'fight') {
     const tier = Math.min(2, Math.floor(Math.random() * 3 * (0.5 + f * 0.2)));
@@ -11424,7 +11471,7 @@ function dgRoundFor(r, F, f) {
   }
   if (r.type === 'boss') wave = [F.boss].concat(f >= 3 ? [pick(F.pool[1])] : []);
   if (r.type === 'challenge') for (let i = 0; i < 3 + Math.floor(f / 2); i++) wave.push(pick(F.pool[Math.min(2, 1 + (i % 2))]));
-  return { name, sub: r.type === 'boss' ? 'the boss of ' + F.name.toLowerCase() : r.type === 'shop' ? 'everything must go' : r.type === 'treasure' ? 'something left behind' : r.type === 'challenge' ? 'the doors lock. champions. a prize.' : r.type === 'arcade' ? 'insert coin' : r.type === 'rest' ? 'five minutes, coach' : F.sub,
+  return { name, sub: r.type === 'secret' ? DG_SECRET[f][1] : r.type === 'boss' ? 'the boss of ' + F.name.toLowerCase() : r.type === 'shop' ? 'everything must go' : r.type === 'treasure' ? 'something left behind' : r.type === 'challenge' ? 'the doors lock. champions. a prize.' : r.type === 'arcade' ? 'insert coin' : r.type === 'rest' ? 'five minutes, coach' : F.sub,
            wave, tokens: 2, music: r.type === 'boss' ? 'boss' : F.music, mood: pick(F.moods), stage: F.area, room: bg, dg: r.type };
 }
 
@@ -11481,7 +11528,8 @@ function dgEnterRoom(id, dir) {
                                                  { kind: 'heal', name: 'PROTEIN BAR', desc: 'heals 45', price: 8 + D.floor * 2, x: LW / 2 + 70, y: 216 }];
   if (R.type === 'arcade' && !R.items) R.items = [{ kind: 'gamble', id: 'gamble', name: 'CLAW MACHINE', desc: '$' + (4 + D.floor) + ' a go. anything could come out.', price: 4 + D.floor, x: LW / 2, y: 214, reuse: true }];
   if (R.type === 'rest' && !R.items) R.items = [{ kind: 'rest', id: 'rest', name: 'WATER COOLER', desc: 'drink up: half your health back, once', free: true, x: LW / 2, y: 214, reuse: true }];
-  if (R.type === 'treasure' || R.type === 'shop' || R.type === 'arcade' || R.type === 'rest' || (R.type === 'start' && !ROUNDS[id].wave.length)) R.cleared = true;
+  if (R.type === 'secret' && !R.items) { R.items = [Object.assign(dgRollItem(false), { x: LW / 2, y: 214, free: true })]; for (let i = 0; i < 9 + D.floor * 2; i++) pickups.push({ x: LW / 2 + rnd(-90, 90), y: 214 + rnd(-24, 28), t: -i, cash: 1, vx: 0, vz: 1, z: 2 }); dropLoot(LW / 2 + 60, 222, 3); }
+  if (R.type === 'secret' || R.type === 'treasure' || R.type === 'shop' || R.type === 'arcade' || R.type === 'rest' || (R.type === 'start' && !ROUNDS[id].wave.length)) R.cleared = true;
   const RR = ROUNDS[id];
   if (first) banner = D.story && RR.title ? { a: RR.title, b: RR.name + '  -  ' + RR.sub, t: 140 } : { a: RR.name, b: 'FLOOR ' + D.floor + '  -  ' + D.F.name + '  -  ' + RR.sub, t: 120 };
   if (D.story) {
@@ -11682,6 +11730,23 @@ function dgShuffle() {
   if (decor) decor.forEach(d => { if (flip) d.x = LW - d.x; if (Math.abs(d.x - LW / 2) < 20) d.x += 30; });
 }
 
+/* the hollow wall: anything hard enough against it opens it up (bodies, thrown things, explosions, or your own fists) */
+function dgKnock(x, y, pw) {
+  const R = dgRoom(), side = x < LW / 2 ? 'w' : 'e', id = R && R.sec && !dungeon.trans ? R.sec[side] : undefined; if (id === undefined || state !== 'play') return;
+  const wx = side === 'w' ? WALL_L : WALL_R, my = (DEPTH_TOP + FLOOR_BOT) / 2, d = side === 'w' ? 1 : -1; if (Math.abs(x - wx) > 46) return;
+  R.secHp = (R.secHp === undefined ? 3 : R.secHp) - pw; shake = Math.max(shake, 4); A.from(wx, () => A.smash('stone', 0.8)); wallBreak(wx, my - 26 + rnd(-10, 10), 0.5); dust(wx + d * 4, my, 6, d);
+  if (R.secHp > 0) { say(wx + d * 34, my - 60, 'HOLLOW...', '#7cf5ff'); return; }
+  const S = dungeon.rooms[id]; R.n[side] = id; S.n[DG_BACK[side]] = R.id; delete R.sec[side]; if (S.sec) delete S.sec[DG_BACK[side]]; S.seen = true; S.hid = false; dungeon.found = (dungeon.found || 0) + 1;
+  boomFX(wx + d * 6, my, 0.6); for (let i = 0; i < 16; i++) ofx.push({ k: 'chunk', mat: 'stone', x: wx + d * rnd(0, 10), y: my + rnd(-8, 8), z: rnd(6, 44), vx: d * rnd(0.8, 4), vy: rnd(-0.5, 0.5), vz: rnd(0.5, 3), w: pick([2, 3, 5]), h: pick([2, 3]), col: pick(['#e6dcc8', '#8a4a38', '#a25a45', '#6f3a2c']), rot: rnd(0, 6), vr: rnd(-0.4, 0.4), b: 0.25, life: 400, max: 400, M: MAT_FX.stone });
+  banner = { a: 'A SECRET ROOM', b: "that wasn't on the plan", t: 170, T: 170, neon: true }; A.sting('clear'); logEv('secret'); haptic([[30, 40, 60], 0.8]);
+}
+function drawHollow(side, open) {                        // the crack in the side wall with light behind it, or the hole once it's through
+  const d = side === 'w' ? 1 : -1, X = side === 'w' ? WALL_L - 13 : WALL_R + 13, y = (DEPTH_TOP + FLOOR_BOT) / 2 + 4, r = srand(77 + dungeon.cur * 13 + (d > 0 ? 1 : 5)), D = (a, b, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(a), Math.round(b), w, h); };
+  if (open) { for (let i = -46; i <= 0; i++) { const w = 7 + Math.round((r() - 0.5) * 3 - Math.max(0, -i - 36) * 0.6); if (w < 1) continue; D(X - w - 1, y + i, w * 2 + 2, 1, '#8a4a38'); D(X - w, y + i, w * 2, 1, '#120c1c'); D(X - w + 3, y + i, Math.max(1, w * 2 - 6), 1, 'rgba(124,245,255,' + (0.12 + (i + 46) * 0.004) + ')'); } return; }
+  const glow = 0.45 + 0.3 * Math.sin(classTime * 0.07); let x = X; for (let i = -44; i < -4; i++) { x += Math.round((r() - 0.5) * 2.4); x = clamp(x, X - 7, X + 7); D(x - 1, y + i, 3, 1, 'rgba(10,6,12,.8)'); ctx.globalAlpha = glow; D(x, y + i, 1, 1, '#7cf5ff'); ctx.globalAlpha = 1; if (r() < 0.16) { const s = r() < 0.5 ? -1 : 1, n = 3 + r() * 5; for (let j = 0; j < n; j++) D(x + s * j, y + i + j * 0.6, 1, 1, 'rgba(10,6,12,.7)'); } }
+  if (classTime % 70 === 0 && !paused) parts.push({ x: X + d * 3, y: y - rnd(10, 36), vx: d * 0.2, vy: 0, g: 0.05, life: 40, col: '#cfc4ae', s: 1 });
+}
+
 /* ---------- every frame of a dungeon room ---------- */
 function stepDungeon(alive) {
   const D = dungeon, R = dgRoom(), p = player;
@@ -11741,10 +11806,17 @@ function dgStoryNext() {
   state = 'stage'; stateT = 0; M.play('title');
 }
 function dgGo(dir, down) { dungeon.trans = { t: 0, dir, down: !!down }; state = 'dgdoor'; stateT = 0; A.tone(300, 200, 0.12, 'triangle', 0.1); }
+/* the way from here to there through rooms that are done; the map uses it to show the way, and to take you (every door on it is open anyway) */
+function dgPath(to) {
+  const D = dungeon, prev = { [D.cur]: -1 }, q = [D.cur], done = r => r.visited && r.cleared; while (q.length) { const i = q.shift(); if (i === to) break; for (const [k, j] of Object.entries(D.rooms[i].n)) if (prev[j] === undefined && (done(D.rooms[j]) || (j === to && D.rooms[j].seen))) { prev[j] = [i, k]; q.push(j); } }
+  if (prev[to] === undefined) return null; const L = []; for (let i = to; i !== D.cur; i = prev[i][0]) L.unshift([i, prev[i][1]]); return L;      // [room, the door you took into it]
+}
+function canTravel(id) { const D = dungeon, R = D.rooms[D.cur], r = D.rooms[id]; return id !== D.cur && R.cleared && r.visited && r.cleared && !D.trans && !(D.next > 0) && !lesson && !enemies.some(e => !e.dead && !e.crowd) && !!dgPath(id); }
+function dgTravel(id) { if (!canTravel(id)) return false; const L = dgPath(id); if (mapOpen) closeMap(); dungeon.trans = { t: 0, dir: L[0][1], to: id, in: L[L.length - 1][1] }; state = 'dgdoor'; stateT = 0; for (let i = 0; i < Math.min(4, L.length); i++) A.tone(300 + i * 60, 200 + i * 60, 0.1, 'triangle', 0.09, i * 0.07); return true; }
 function updateDgDoor() {
   const D = dungeon, tr = D.trans; tr.t++; stepParts();
   const p = player, len = tr.down ? 34 : 16;
-  if (!tr.down && tr.t < len) { const d = DG_DIRS[tr.dir]; p.x += d[0] * 2; p.y += d[1] * 1.2; p.face = d[0] || p.face; }
+  if (!tr.down && tr.to === undefined && tr.t < len) { const d = DG_DIRS[tr.dir]; p.x += d[0] * 2; p.y += d[1] * 1.2; p.face = d[0] || p.face; }
   if (tr.down && tr.t < len) p.airY = -tr.t * 1.5;
   if (tr.t === len) {
     if (tr.down) {
@@ -11752,7 +11824,7 @@ function updateDgDoor() {
       loot = []; dgGenFloor(D.floor + 1); ROUNDS = D.rounds;
       dgEnterRoom(0, null); p.airY = 0;
       banner = { a: 'FLOOR ' + D.floor + ': ' + D.F.name, b: D.F.sub, t: 200 };
-    } else { dgEnterRoom(D.rooms[D.cur].n[tr.dir], tr.dir); A.tone(150, 90, 0.08, 'square', 0.08); A.noise(0.16, 0.18, 1800); dust(p.x, p.y, 6, DG_DIRS[tr.dir][0] || 1); }
+    } else { dgEnterRoom(tr.to !== undefined ? tr.to : D.rooms[D.cur].n[tr.dir], tr.in || tr.dir); A.tone(150, 90, 0.08, 'square', 0.08); A.noise(0.16, 0.18, 1800); dust(p.x, p.y, 6, DG_DIRS[tr.dir][0] || 1); }
     if (state !== 'dgdoor') { D.trans = null; clearEdges(); return; }   // the room opened on a story scene: the walk-in is over (or the room would never wake up)
   }
   clearEdges();
@@ -11810,6 +11882,7 @@ function dgDrawWorld() {
     const ic = icon(j); if (ic && open) roomGlyph(D.rooms[j], dx * -10 - 3, (dy ? dy * -10 : -10) - 5, 1);
     ctx.restore(); ctx.textAlign = 'left';
   };
+  for (const q of ['w', 'e']) { if (R.sec && R.sec[q] !== undefined) drawHollow(q, false); else if (R.n[q] != null && (R.type === 'secret' || D.rooms[R.n[q]].type === 'secret')) drawHollow(q, true); }
   if (R.n.w != null) arrow(WALL_L - 10, mid, -1, 0, R.n.w);
   if (R.n.e != null) arrow(WALL_R + 10, mid, 1, 0, R.n.e);
   if (R.n.n != null) {                                   // a doorway in the back wall
@@ -11850,12 +11923,12 @@ function dgDrawWorld() {
    The minimap sits top right, left of the style rank, on a solid plate; it fades back while you fight.
    TAB (pad: VIEW/SELECT, touch: tap it) opens the whole floor: every room you've seen, which are done,
    where the shop, the supply closet and the bosses are, and where you are. The fight waits. */
-let mapOpen = false, mapT = 0, simT = 0;
-function openMap() { if (!dungeon || state !== 'play') return; mapOpen = true; mapT = 0; M.muffle(true); A.tone(520, 700, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
+let mapOpen = false, mapT = 0, simT = 0, mapSel = 0, mapAt = 0;
+function openMap() { if (!dungeon || state !== 'play') return; mapOpen = true; mapT = 0; mapAt = performance.now(); mapSel = dungeon.cur; M.muffle(true); A.tone(520, 700, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
 function closeMap() { mapOpen = false; M.muffle(false); A.tone(700, 520, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
-const MINI = { cw: 9, ch: 7, y: () => isTouch() && !GP.active ? 32 : 6 };   // on a phone the SETTINGS/BAG pills own the top-right corner
+const MINI = { cw: 11, ch: 8, y: () => isTouch() && !GP.active ? 32 : 6 };   // on a phone the SETTINGS/BAG pills own the top-right corner
 function miniMapAt(x, y) { const r = HUD.miniRect; return !!r && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; }
-const ROOM_COL = { boss: '#ff5252', mini: '#ff9800', shop: '#4dd0b4', treasure: '#ffd23f', start: '#8bc34a', challenge: '#e040fb', arcade: '#ff4fa3', rest: '#4fc3f7' };
+const ROOM_COL = { boss: '#ff5252', mini: '#ff9800', shop: '#4dd0b4', treasure: '#ffd23f', start: '#8bc34a', challenge: '#e040fb', arcade: '#ff4fa3', rest: '#4fc3f7', secret: '#7cf5ff' };
 function roomGlyph(r, x, y, s) {                         // a tiny picture for the kind of room: skull, $, ?, !, flag
   ctx.fillStyle = ROOM_COL[r.type] || '#fff';
   const P = (a, b, w, h) => ctx.fillRect(x + a * s, y + b * s, w * s, h * s);
@@ -11867,12 +11940,78 @@ function roomGlyph(r, x, y, s) {                         // a tiny picture for t
   else if (r.type === 'challenge') { for (let i = 0; i < 5; i++) { P(i, i, 1, 1); P(4 - i, i, 1, 1); } }
   else if (r.type === 'arcade') { P(2, 0, 1, 3); P(1, -1, 3, 1); P(0, 3, 5, 2); }
   else if (r.type === 'rest') { P(2, 0, 1, 5); P(0, 2, 5, 1); }
+  else if (r.type === 'secret') { P(1, 0, 3, 1); P(0, 1, 2, 2); P(3, 1, 2, 2); P(1, 3, 3, 1); P(2, 4, 1, 1); P(2, 1, 1, 1); }
+}
+/* THE FLOOR PLAN. The big map is the floor seen from above: every room you've been in with its own floor and the furniture that's still standing in it (`planRoom`),
+   walls where there are walls and gaps where there are doors. Rooms you've only seen the door of are empty blueprint. Pick one (tap, or the arrow keys) and the line below
+   says what it is; a room that's done has GO THERE (`dgTravel`). The minimap is the same plan, small. */
+const PLAN = {
+  gym: ['#9c6a3c', '#87592f', 'boards'], locker: ['#5f8f94', '#527f84', 'tiles'], spin: ['#4a3a78', '#5a4690', 'lights'], pool: ['#8fc3cf', '#7fb4c1', 'pool'],
+  diner: ['#b8543f', '#d9c9ae', 'check'], kitchen: ['#8f4a34', '#7d3f2c', 'tiles'], freezer: ['#8fb3cc', '#7ea3bd', 'tiles'], play: ['#c77f3c', '#4a9a8a', 'check'],
+  street: ['#3d3f4c', '#d9b23a', 'road'], alley: ['#494250', '#3f3946', 'slabs'], park: ['#3f7040', '#8a7a5c', 'path'], carpark: ['#50525e', '#b9bcc8', 'bays'],
+  hall: ['#7a5236', '#8e2f36', 'runner'], living: ['#8a5c3a', '#a03a34', 'rug'], homekit: ['#a89a84', '#978a75', 'tiles'], landing: ['#6b4a68', '#7b5678', 'runner'] };
+const q3 = v => Math.round(v * 3) / 3, PLANC = {};
+function planCol(type) {                                 // what colour a thing is from above: the mean of its own picture
+  if (PLANC[type]) return PLANC[type]; let c = (PROPT[type] && PROPT[type].col) || '#8a8494';
+  try { const o = makeProp(type, 0, 0); if (!noSkin(o)) { const k = bakeSkin(o, 1), D = k.img.getContext('2d').getImageData(0, 0, k.W, k.H).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < D.length; i += 4) if (D[i + 3] > 90) { r += D[i]; g += D[i + 1]; b += D[i + 2]; n++; } if (n) c = 'rgb(' + [r, g, b].map(v => Math.min(255, v / n * 1.12 + 10) | 0) + ')'; } } catch (e) { /* the plain colour then */ }
+  return (PLANC[type] = c);
+}
+function planThings(r) {                                 // what's standing in it: as you left it, or as it's laid out
+  if (r.id === dungeon.cur) return props; const m = roomMemo[dgKey(r.id)]; if (m) return m.props;
+  const L = DG_LAYOUTS[ROUNDS[r.id].room], V = L && L[r.lay || 0]; return V ? V.f.map(([type, x, y]) => ({ type, x, y, w: PROPT[type].w, d: PROPT[type].d, flat: PROPT[type].flat })) : [];
+}
+function planFloor(bg, x, y, w, h, k) {                  // the floor, seen from above
+  const [a, b, kind] = PLAN[bg] || PLAN.gym, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(x + X), q3(y + Y), q3(W), q3(H)); }; F(a, 0, 0, w, h); if (k) return;
+  if (kind === 'boards') { for (let i = 3; i < h; i += 3) F(b, 0, i, w, 0.34); for (let i = 0; i * 3 < h; i++) for (let j = (i % 2) * 6 + 5; j < w; j += 12) F(b, j, i * 3, 0.34, 3); }
+  else if (kind === 'tiles') { for (let i = 4; i < w; i += 4) F(b, i, 0, 0.34, h); for (let i = 4; i < h; i += 4) F(b, 0, i, w, 0.34); }
+  else if (kind === 'check') { for (let i = 0; i * 4 < h; i++) for (let j = i % 2; j * 4 < w; j += 2) F(b, j * 4, i * 4, Math.min(4, w - j * 4), Math.min(4, h - i * 4)); }
+  else if (kind === 'lights') { for (let i = 0; i < 4; i++) F(['#e040fb', '#4fc3f7'][i % 2], 0, 3 + i * 6, w, 0.5); }
+  else if (kind === 'pool') { for (let i = 4; i < w; i += 4) F(b, i, 0, 0.34, h); F('#1f86c9', 2, 1.5, w - 4, h * 0.36); for (let i = 1; i < 3; i++) F('#bfe9ff', 3, 1.5 + i * h * 0.12, w - 6, 0.34); }
+  else if (kind === 'road') { F('#5a5b68', 0, 0, w, h * 0.42); F('#8b8c98', 0, h * 0.42, w, 0.67); for (let j = 2; j < w; j += 7) F(b, j, h * 0.72, 4, 0.67); }
+  else if (kind === 'slabs') { for (let i = 5; i < h; i += 5) F(b, 0, i, w, 0.34); for (let i = 7; i < w; i += 7) F(b, i, 0, 0.34, h); }
+  else if (kind === 'path') { F(b, 0, h * 0.42, w, h * 0.24); for (let i = 0; i < 12; i++) F('#4f8650', (i * 17) % (w - 1), (i * 7) % (h - 1), 1, 0.67); }
+  else if (kind === 'bays') { for (let j = 5; j < w; j += 7) { F(b, j, 1, 0.5, h * 0.3); F(b, j, h * 0.68, 0.5, h * 0.3); } }
+  else if (kind === 'runner') { F(b, 1, h * 0.36, w - 2, h * 0.3); F('rgba(255,220,150,.35)', 1, h * 0.36, w - 2, 0.34); F('rgba(255,220,150,.35)', 1, h * 0.66, w - 2, 0.34); }
+  else if (kind === 'rug') { for (let i = 3; i < h; i += 3) F('#7a4f30', 0, i, w, 0.34); F(b, w * 0.24, h * 0.26, w * 0.52, h * 0.5); F('#d9a441', w * 0.28, h * 0.32, w * 0.44, 0.34); F('#d9a441', w * 0.28, h * 0.69, w * 0.44, 0.34); }
+}
+function mapGeo() {                                      // where everything on the big map is: rooms (by id), the button, the close box
+  const D = dungeon, seen = D.rooms.filter(r => r.seen), xs = seen.map(r => r.x), ys = seen.map(r => r.y), x0 = Math.min(...xs), y0 = Math.min(...ys), nx = Math.max(...xs) - x0 + 1, ny = Math.max(...ys) - y0 + 1;
+  const cw = Math.floor(Math.min(66, 410 / nx, 146 / ny * 1.47)), ch = Math.round(cw / 1.47), gw = nx * cw, gh = ny * ch;                    // as big as fits: a small floor gets big rooms
+  const ox = Math.round(LW / 2 - gw / 2), oy = Math.round(125 - gh / 2), G = { x: ox, y: oy, w: gw, h: gh, rooms: {}, go: { x: 338, y: 219, w: 92, h: 32 }, close: { x: LW - 46, y: 8, w: 32, h: 28 } };
+  seen.forEach(r => { G.rooms[r.id] = { x: ox + (r.x - x0) * cw, y: oy + (r.y - y0) * ch, w: cw, h: ch }; }); return G;
+}
+function mapTap(x, y) {
+  if (performance.now() - mapAt < 180) return; const G = mapGeo(), hit = (q, m) => x >= q.x - m && x <= q.x + q.w + m && y >= q.y - m && y <= q.y + q.h + m;
+  if (hit(G.go, 3) && canTravel(mapSel)) { dgTravel(mapSel); return; }
+  for (const id in G.rooms) if (hit(G.rooms[id], 0)) { mapPick(+id); return; }
+  if (y > 210 && y < 260 && x > 44 && x < LW - 44) return;        // the words under it
+  closeMap();
+}
+function mapPick(id) { if (mapSel !== id) { mapSel = id; A.tone(620, 760, 0.04, 'square', 0.07); } }
+function mapKey(k) {
+  const v = { arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1] }[k];
+  if (v) { const D = dungeon, c = D.rooms[mapSel] || D.rooms[D.cur], L = D.rooms.filter(r => r.seen && r !== c && (r.x - c.x) * v[0] + (r.y - c.y) * v[1] > 0).sort((a, b) => { const f = r => Math.abs((r.x - c.x) * v[0] + (r.y - c.y) * v[1]) + 2.5 * Math.abs((r.x - c.x) * v[1] + (r.y - c.y) * v[0]); return f(a) - f(b); }); if (L[0]) mapPick(L[0].id); return; }
+  if (['enter', ' ', 'j'].includes(k)) { if (!dgTravel(mapSel)) { if (mapSel === dungeon.cur) closeMap(); else A.tone(200, 140, 0.1, 'square', 0.06); } return; }
+  if (['tab', 'escape', 'p', 'l', 'map'].includes(k)) closeMap();
+}
+const planLeft = r => (r.id === dungeon.cur ? loot : r.loot || []).length;
+const PLAN_IS = { boss: ['THE BOSS', 'The one who runs this place. Go in rested.'], mini: ['THE GATEKEEPER', 'Somebody big stands between you and the boss.'], shop: ['GAINZ SUPPLEMENTS', 'Items for cash.'], treasure: ['THE SUPPLY CLOSET', 'A free item. No fight.'], challenge: ['THE CHALLENGE', 'Champions behind a locked door, then a prize.'], arcade: ['THE ARCADE', 'A claw machine. Anything could come out.'], rest: ['THE BREAK ROOM', 'Half your health back, once.'], fight: ['?', 'You haven’t been in here yet.'] };
+function planWords(r) {
+  const D = dungeon, RR = ROUNDS[r.id], items = (r.items || []).filter(i => !i.taken && !i.used).length; if (!r.visited) return PLAN_IS[r.type] || PLAN_IS.fight;
+  const name = r.type === 'fight' || r.type === 'start' ? RR.title || RR.name : (PLAN_IS[r.type] || [RR.name])[0], got = planLeft(r) ? ' You left gear on the floor.' : '';
+  if (!r.cleared) return [name, 'They’re still in there.'];
+  if (r.type === 'shop') return [name, (items ? items + (items === 1 ? ' thing' : ' things') + ' left to buy.' : 'Sold out.') + got];
+  if (r.type === 'treasure' || r.type === 'secret') return [name, (items ? 'The item is still there!' : 'You took the item.') + got];
+  if (r.type === 'challenge') return [name, (items ? 'Beaten. The prize is still there!' : 'Beaten.') + got];
+  if (r.type === 'rest') return [name, items ? 'The water cooler is still full.' : 'The water cooler is empty.'];
+  if (r.type === 'arcade') return [name, 'The claw machine takes $' + (4 + D.floor) + ' a go.'];
+  return [name, 'Cleared.' + got];
 }
 function dgDrawHUD() {
   const D = dungeon; if (!D || !D.rooms.length || state === 'dgend') return;
   const { cw, ch } = MINI, R = D.rooms[D.cur], seen = D.rooms.filter(r => r.seen);   // just the part of the floor you've seen
   const x0 = Math.min(...seen.map(r => r.x)), x1 = Math.max(...seen.map(r => r.x)), y0 = Math.min(...seen.map(r => r.y)), y1 = Math.max(...seen.map(r => r.y));
-  const gw = Math.max(4, x1 - x0 + 1), gh = Math.max(3, y1 - y0 + 1), mw = Math.max(gw * cw, 62), right = LW - 72;
+  const gw = Math.max(4, x1 - x0 + 1), gh = Math.max(3, y1 - y0 + 1), mw = Math.max(gw * cw, 66), right = LW - 72;
   const ox = right - mw + Math.round((mw - (x1 - x0 + 1) * cw) / 2), oy = MINI.y() + Math.round((gh - (y1 - y0 + 1)) * ch / 2);
   const bx = right - mw - 4, by = MINI.y() - 3, bw = mw + 8, bh = gh * ch + 17;
   HUD.miniRect = { x: bx, y: by, w: bw, h: bh };
@@ -11882,73 +12021,82 @@ function dgDrawHUD() {
   ctx.fillStyle = 'rgba(13,10,24,.92)'; ctx.fillRect(bx, by, bw, bh);
   neonFrame(bx, by, bw, bh, uiAccent2(), 0.55);
   const at = r => [ox + (r.x - x0) * cw, oy + (r.y - y0) * ch];
-  D.rooms.forEach(r => {                                 // the corridors first
-    if (!r.seen) return; const [x, y] = at(r);
-    Object.values(r.n).forEach(j => { const q = D.rooms[j]; if (!q.seen || j < r.id) return; const [qx, qy] = at(q);
-      ctx.fillStyle = '#3a3150'; if (qy === y) ctx.fillRect(Math.min(x, qx) + cw - 2, y + 2, Math.abs(qx - x) - cw + 3, 2); else ctx.fillRect(x + 3, Math.min(y, qy) + ch - 2, 2, Math.abs(qy - y) - ch + 3); });
-  });
-  D.rooms.forEach(r => {
-    if (!r.seen) return;
-    const [x, y] = at(r), cur = r.id === D.cur;
-    ctx.fillStyle = cur ? '#fff' : r.cleared ? '#6b6388' : r.visited ? '#4a4266' : '#2a2340'; ctx.fillRect(x, y, cw - 1, ch - 1);
-    if (!cur && ROOM_COL[r.type] && r.type !== 'start') { ctx.fillStyle = ROOM_COL[r.type]; ctx.fillRect(x + 2, y + 2, cw - 5, ch - 5); }
+  seen.forEach(r => {
+    const [x, y] = at(r), cur = r.id === D.cur, sp = ROOM_COL[r.type] && r.type !== 'start';
+    ctx.fillStyle = cur ? '#ffffff' : !r.visited ? '#2a2342' : !r.cleared ? '#7a2a38' : (PLAN[ROUNDS[r.id].room] || PLAN.gym)[0]; ctx.fillRect(x, y, cw - 1, ch - 1);
+    if (r.visited && !cur && sp) { ctx.fillStyle = 'rgba(13,10,24,.72)'; ctx.fillRect(x + 1, y + 1, cw - 3, ch - 3); }
+    if (sp && !cur) roomGlyph(r, x + 3, y + 1, 1);
+    if (cur) { ctx.fillStyle = C().col; ctx.fillRect(x + 3, y + 2, cw - 7, ch - 5); }
+    ctx.fillStyle = r.visited ? '#d8cdf0' : '#5a4f7a';                                          // the doors between them
+    if (r.n.e != null && D.rooms[r.n.e].seen) ctx.fillRect(x + cw - 1, y + 2, 1, 3); if (r.n.s != null && D.rooms[r.n.s].seen) ctx.fillRect(x + 4, y + ch - 1, 3, 1);
   });
   ctx.font = 'bold 6px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, bx + 3, by + bh - 4);
   ctx.textAlign = 'right'; ctx.fillStyle = '#9fa8da';
   ctx.fillText((isTouch() && !GP.active ? 'TAP' : GP.active ? 'VIEW' : 'TAB') + ' MAP  F' + D.floor, bx + bw - 3, by + bh - 4);
   ctx.restore(); ctx.textAlign = 'left';
 }
+function planRoom(r, q) {                                // one room from above
+  const D = dungeon, { x, y, w, h } = q, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(X), q3(Y), q3(W), q3(H)); }, bg = ROUNDS[r.id].room, inX = X => x + 3 + clamp((X - WALL_L) / (WALL_R - WALL_L), 0, 1) * (w - 6), inY = Y => y + 3 + clamp((Y - DEPTH_TOP) / (FLOOR_BOT - DEPTH_TOP), 0, 1) * (h - 6);
+  if (!r.visited) {
+    F('#15112a', x, y, w, h); ctx.save(); ctx.beginPath(); ctx.rect(x + 2, y + 2, w - 4, h - 4); ctx.clip(); ctx.fillStyle = 'rgba(110,130,220,.13)'; for (let i = -h; i < w; i += 6) for (let j = 0; j < h; j += 1) ctx.fillRect(x + i + j, y + j, 1, 1); ctx.restore();
+    if (ROOM_COL[r.type]) roomGlyph(r, x + w / 2 - 7, y + h / 2 - 7, 3); else { ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#7f78b8'; ctx.fillText('?', x + w / 2, y + h / 2 + 4); ctx.textAlign = 'left'; }
+    return;
+  }
+  planFloor(bg, x, y, w, h);
+  const T = planThings(r).filter(o => !o.gone && !o.held && !o.type.startsWith('w_') && o.type !== 'limb').sort((a, b) => a.y - b.y);
+  T.forEach(o => { const W = Math.max(1.67, o.w * 0.24 * w / 44), H = Math.max(1.34, (o.flat ? 2 : (o.d || 5) * 0.46) * w / 44), X = clamp(inX(o.x), x + 2 + W / 2, x + w - 2 - W / 2), Y = clamp(inY(o.y), y + 2 + H / 2, y + h - 2 - H / 2); if (!o.flat) F('rgba(0,0,0,.35)', X - W / 2 + 0.34, Y - H / 2 + 0.67, W, H); F(planCol(o.type), X - W / 2, Y - H / 2, W, H); if (!o.flat && W > 2) F('rgba(255,255,255,.28)', X - W / 2, Y - H / 2, W, 0.34); });
+  if (gore) { const B = r.id === D.cur ? enemies.filter(e => e.dead && e.rag && !e.flee) : (roomMemo[dgKey(r.id)] || { bodies: [] }).bodies || []; B.slice(0, 10).forEach(e => { F('#8e1c22', inX(e.x) - 1, inY(e.y) - 0.34, 2, 1); F('#c23a35', inX(e.x) - 0.34, inY(e.y) - 0.67, 1, 0.67); }); }
+  if (ROOM_COL[r.type] && r.type !== 'start') { F('rgba(12,8,24,.86)', x + 3, y + 3, 9, 9); roomGlyph(r, x + 5, y + 5, 1); }
+}
+function planLive(r, q) {                                // what blinks: a fight waiting, something left behind
+  if (!r.visited) return; const { x, y, w, h } = q, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(X), q3(Y), q3(W), q3(H)); };
+  if (!r.cleared) F('rgba(170,20,40,' + (0.26 + 0.14 * Math.sin(mapT * 0.12)).toFixed(3) + ')', x + 1, y + 1, w - 2, h - 2);
+  const left = (['treasure', 'secret', 'challenge', 'shop'].includes(r.type) && (r.items || []).some(i => !i.taken)) || planLeft(r) > 0;       // something of yours is still in there
+  if (left && r.cleared) { const b = Math.sin(mapT * 0.14) > 0 ? 1 : 0, X = x + w - 9, Y = y + 5 - b * 0.34; F('rgba(12,8,24,.86)', X - 2, y + 3, 8, 8); F('#ffd23f', X + 1.33, Y, 1.34, 4); F('#ffd23f', X, Y + 1.33, 4, 1.34); F('#fff6c8', X + 1.33, Y + 1.33, 1.34, 1.34); }
+}
+let PLANB = null;                                        // the plan itself is drawn once when the map opens; only what blinks is drawn every time
+function planBake(G, seen) {                              // (drawn on the screen itself, then photographed: canvas to canvas, so nothing comes back from the graphics chip)
+  const key = [dungeon.floor, dungeon.cur, seen.length, RES, cv.width, dungeon.t0].join();
+  if (!PLANB || PLANB.key !== key || mapT === 1) { ctx.fillStyle = '#080512'; ctx.fillRect(0, 0, LW, LH); planDraw(G, seen); PLANB = copyCanvas(cv, PLANB); PLANB.key = key; return; }
+  ctx.drawImage(PLANB, 0, 0, LW, LH);
+}
+function planDraw(G, seen) {
+  const D = dungeon, line = '#d6cbf2', wall = '#0a0714';
+  const px = Math.min(G.x - 12, LW / 2 - 110), py = Math.min(G.y - 10, 82), W = LW - px * 2, H = Math.max(G.y + G.h + 10, 162) - py;
+  glass(px, py, W, H); ctx.fillStyle = 'rgba(120,140,240,.07)'; for (let x = px + 8; x < px + W; x += 11) ctx.fillRect(x, py, 1, H); for (let y = py + 8; y < py + H; y += 10) ctx.fillRect(px, y, W, 1); neonFrame(px - 1, py - 1, W + 2, H + 2, uiAccent2(), 0.8);
+  seen.forEach(r => planRoom(r, G.rooms[r.id]));
+  // the walls, then the gaps where the doors are
+  const Q = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(q3(x), q3(y), q3(w), q3(h)); };
+  seen.forEach(r => { const q = G.rooms[r.id], c = r.visited ? line : '#544a80'; Q(wall, q.x - 1.67, q.y - 1.67, q.w + 3.34, 3.34); Q(wall, q.x - 1.67, q.y + q.h - 1.67, q.w + 3.34, 3.34); Q(wall, q.x - 1.67, q.y, 3.34, q.h); Q(wall, q.x + q.w - 1.67, q.y, 3.34, q.h); });
+  seen.slice().sort((a, b) => !!a.visited - !!b.visited).forEach(r => { const q = G.rooms[r.id], c = r.visited ? line : '#544a80'; Q(c, q.x - 0.67, q.y - 0.67, q.w + 1.34, 1.34); Q(c, q.x - 0.67, q.y + q.h - 0.67, q.w + 1.34, 1.34); Q(c, q.x - 0.67, q.y, 1.34, q.h); Q(c, q.x + q.w - 0.67, q.y, 1.34, q.h); });
+  seen.forEach(r => ['e', 's'].forEach(k => { const j = r.n[k]; if (j == null || !D.rooms[j].seen) return; const b = D.rooms[j], q = G.rooms[r.id], both = r.visited && b.visited, road = r.tag === 'road' && b.tag === 'road' && k === 'e', L = road ? 18 : 9, c = both ? (r.cleared && b.cleared ? '#ffd98a' : '#c9483f') : '#8f86c4', X = k === 'e' ? q.x + q.w : q.x + q.w / 2, Y = k === 'e' ? q.y + q.h / 2 : q.y + q.h;
+    if (k === 'e') { Q(both ? '#6b5a48' : '#2a2342', X - 1.67, Y - L / 2, 3.34, L); Q(c, X - 1.67, Y - L / 2 - 1, 3.34, 1); Q(c, X - 1.67, Y + L / 2, 3.34, 1); } else { Q(both ? '#6b5a48' : '#2a2342', X - L / 2, Y - 1.67, L, 3.34); Q(c, X - L / 2 - 1, Y - 1.67, 1, 3.34); Q(c, X + L / 2, Y - 1.67, 1, 3.34); } }));
+}
 function drawFloorMap() {
   const D = dungeon; if (!D) { mapOpen = false; return; }
-  mapT++;
-  ctx.fillStyle = 'rgba(8,5,18,' + Math.min(0.93, mapT / 7) + ')'; ctx.fillRect(0, 0, LW, LH);
-  const cw = 34, ch = 22, gx = 10, gy = 8, seen = D.rooms.filter(r => r.seen);   // the panel fits what you've seen
-  const x0 = Math.min(...seen.map(r => r.x)), x1 = Math.max(...seen.map(r => r.x)), y0 = Math.min(...seen.map(r => r.y)), y1 = Math.max(...seen.map(r => r.y));
-  const cols = x1 - x0 + 1, rows = y1 - y0 + 1, gw = cols * cw + (cols - 1) * gx, gh = rows * ch + (rows - 1) * gy;
-  const W = Math.max(gw, 200), H = Math.max(gh, 92), px = Math.round(LW / 2 - W / 2), py = Math.round(131 - H / 2);
-  const ox = px + Math.round((W - gw) / 2) - (x0 + 4) * (cw + gx), oy = py + Math.round((H - gh) / 2) - (y0 + 2) * (ch + gy);
-  glass(px - 12, py - 10, W + 24, H + 20); neonFrame(px - 13, py - 11, W + 26, H + 22, uiAccent2(), 0.8);
-  ctx.textAlign = 'center'; bigText('FLOOR ' + D.floor + ':  ' + D.F.name, LW / 2, 30, 20, '#ffd23f', { grad: '#fff6c8' });
-  ctx.font = '7px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText(D.F.sub + (D.story ? '' : '   -   AFTER HOURS'), LW / 2, 44);
-  const at = r => [ox + (r.x + 4) * (cw + gx), oy + (r.y + 2) * (ch + gy)];
-  D.rooms.forEach(r => {                                 // corridors
-    if (!r.seen) return; const [x, y] = at(r);
-    Object.values(r.n).forEach(j => { const q = D.rooms[j]; if (!q.seen || j < r.id) return; const [qx, qy] = at(q);
-      ctx.fillStyle = r.visited && q.visited ? '#6b6388' : '#3a3150';
-      if (qy === y) ctx.fillRect(Math.min(x, qx) + cw, y + ch / 2 - 2, gx, 4); else ctx.fillRect(x + cw / 2 - 2, Math.min(y, qy) + ch, 4, gy); });
-  });
-  const NAME = { boss: 'BOSS', mini: 'MID-BOSS', shop: 'SHOP', treasure: 'CLOSET', start: 'START' };
-  D.rooms.forEach(r => {
-    if (!r.seen) return;
-    const [x, y] = at(r), cur = r.id === D.cur, col = ROOM_COL[r.type];
-    ctx.fillStyle = r.visited ? (r.cleared ? '#2e2748' : '#3a1e2e') : '#17122a'; ctx.fillRect(x, y, cw, ch);
-    ctx.fillStyle = cur ? '#ffffff' : col || (r.visited ? '#6b6388' : '#3a3150'); ctx.fillRect(x, y, cw, 1); ctx.fillRect(x, y + ch - 1, cw, 1); ctx.fillRect(x, y, 1, ch); ctx.fillRect(x + cw - 1, y, 1, ch);
-    if (col) roomGlyph(r, x + 4, y + 3, 2);
-    ctx.font = '5px monospace'; ctx.textAlign = 'center';
-    if (NAME[r.type]) { ctx.fillStyle = col; ctx.fillText(NAME[r.type], x + cw / 2 + (col ? 4 : 0), y + ch - 4); }
-    else if (!r.visited) { ctx.fillStyle = '#6b6388'; ctx.fillText('?', x + cw / 2, y + ch / 2 + 2); }
-    if (r.cleared && r.visited && r.type !== 'start') { ctx.fillStyle = '#8bc34a'; ctx.fillRect(x + cw - 8, y + 4, 1, 2); ctx.fillRect(x + cw - 7, y + 6, 1, 1); ctx.fillRect(x + cw - 6, y + 3, 1, 3); ctx.fillRect(x + cw - 5, y + 2, 1, 2); }
-    if (r.type === 'shop' || r.type === 'treasure') { const left = (r.items || []).filter(i => !i.taken).length; if (r.items && !left) { ctx.fillStyle = '#6b6388'; ctx.fillText('empty', x + cw / 2 + 4, y + ch - 4 - 6); } }
-    if (cur) {                                           // you are here
-      const b = (mapT >> 4) % 2;
-      const mx = x + cw / 2 + 2, my = y + 4 - b;
-      ctx.fillStyle = '#fff'; ctx.fillRect(mx - 3, my, 7, 7); ctx.fillStyle = C().col; ctx.fillRect(mx - 2, my + 1, 5, 5);
-    }
-  });
-  // the key, and what you're carrying
-  const ky = Math.max(py + H + 24, 214), lx = LW / 2 - 186; ctx.textAlign = 'left'; ctx.font = '6px monospace';
-  const kinds = [['boss', 'BOSS'], ['mini', 'MID-BOSS'], ['shop', 'SHOP'], ['treasure', 'CLOSET'], ['challenge', 'CHALLENGE'], ['arcade', 'ARCADE'], ['rest', 'BREAK ROOM'], ['start', 'START']]
-    .filter(([t]) => D.rooms.some(r => r.type === t));                       // only the kinds this floor has
-  const wOf = n => 8 + Math.ceil(ctx.measureText(n).width) + 10;
-  let kx = Math.round(LW / 2 - (kinds.reduce((a, [, n]) => a + wOf(n), 0) + ctx.measureText('v = cleared').width) / 2);
-  kinds.forEach(([t, n]) => { roomGlyph({ type: t }, kx, ky - 5, 1); ctx.fillStyle = '#b8aed0'; ctx.fillText(n, kx + 8, ky); kx += wOf(n); });
-  ctx.fillStyle = '#8bc34a'; ctx.fillText('v = cleared', kx, ky);
-  ctx.textAlign = 'center'; ctx.font = 'bold 7px monospace';
-  const left = D.rooms.filter(r => (r.type === 'fight' || r.type === 'mini') && !r.cleared).length;
-  ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash + '     ' + (left ? left + (left === 1 ? ' FIGHT' : ' FIGHTS') + ' LEFT' : 'EVERY FIGHT DONE') + '     ' + D.items.length + (D.items.length === 1 ? ' ITEM' : ' ITEMS'), LW / 2, ky + 14);
-  ctx.font = '6px monospace'; ctx.fillStyle = '#6b6388';
-  ctx.fillText(isTouch() && !GP.active ? 'tap to close' : GP.active ? 'VIEW or B to close' : 'TAB or ESC to close', LW / 2, LH - 8);
-  ctx.textAlign = 'left';
+  mapT++; if (!D.rooms[mapSel] || !D.rooms[mapSel].seen) mapSel = D.cur;
+  const G = mapGeo(), seen = D.rooms.filter(r => r.seen), touch = isTouch() && !GP.active, wall = '#0a0714';
+  planBake(G, seen);
+  ctx.textAlign = 'center'; bigText('FLOOR ' + D.floor + ':  ' + D.F.name, LW / 2, 25, 18, '#ffd23f', { grad: '#fff6c8' });
+  const fights = D.rooms.filter(r => (r.type === 'fight' || r.type === 'mini') && !r.cleared).length; ctx.font = DESC_F; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, 16, 24); ctx.fillStyle = '#fff'; ctx.fillText(fights ? fights + (fights === 1 ? ' fight left' : ' fights left') : 'every fight done', 16, 36);
+  const Q = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(q3(x), q3(y), q3(w), q3(h)); };
+  seen.forEach(r => planLive(r, G.rooms[r.id]));
+  // the way there
+  const S = D.rooms[mapSel], P = mapSel !== D.cur ? dgPath(mapSel) : null, mid = id => { const q = G.rooms[id]; return [q.x + q.w / 2, q.y + q.h / 2]; };
+  if (P) { const pts = [D.cur].concat(P.map(q => q[0])).filter(i => G.rooms[i]).map(mid); let n = 0; for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.abs(bx - ax) + Math.abs(by - ay); for (let t = 0; t < L; t++, n++) { const u = (n - (mapT >> 1) % 8 + 800) % 8; if (u < 4) { Q(wall, ax + (bx - ax) * t / L - 1, ay + (by - ay) * t / L - 1, 3, 3); } } n -= L; for (let t = 0; t < L; t++, n++) { const u = (n - (mapT >> 1) % 8 + 800) % 8; if (u < 4) Q('#ffd23f', ax + (bx - ax) * t / L - 0.34, ay + (by - ay) * t / L - 0.34, 1.67, 1.67); } } }
+  // you, where you're standing
+  { const q = G.rooms[D.cur], x = q.x + 5 + clamp((player.x - WALL_L) / (WALL_R - WALL_L), 0, 1) * (q.w - 10), y = q.y + 7 + clamp((player.y - DEPTH_TOP) / (FLOOR_BOT - DEPTH_TOP), 0, 1) * (q.h - 11), u = (mapT % 50) / 50; ctx.strokeStyle = C().col; ctx.globalAlpha = 1 - u; ctx.lineWidth = 1; ctx.strokeRect(q3(x - 3 - u * 7), q3(y - 3 - u * 6), q3(6 + u * 14), q3(6 + u * 12)); ctx.globalAlpha = 1;
+    Q(wall, x - 4, y - 7.67, 8, 9); Q('#fff', x - 3.34, y - 7, 6.67, 7.67); Q('#ffb27a', x - 2.34, y - 6, 4.67, 5.67); Q('#3a2418', x - 2.34, y - 6, 4.67, 1.34); Q(C().col, x - 2.34, y - 4.67, 4.67, 1.34); Q('#1b1210', x - 1.34, y - 2.67, 0.67, 1); Q('#1b1210', x + 0.67, y - 2.67, 0.67, 1); Q('#fff', x - 1, y + 0.67, 2, 1.34); }
+  // the room you've picked
+  { const q = G.rooms[mapSel], o = Math.sin(mapT * 0.15) > 0 ? 1 : 0, c = '#fff'; [[q.x - 2 - o, q.y - 2 - o, 1, 1], [q.x + q.w + 2 + o, q.y - 2 - o, -1, 1], [q.x - 2 - o, q.y + q.h + 2 + o, 1, -1], [q.x + q.w + 2 + o, q.y + q.h + 2 + o, -1, -1]].forEach(([x, y, a, b]) => { Q(c, a > 0 ? x : x - 8, b > 0 ? y : y - 2, 8, 2); Q(c, a > 0 ? x : x - 2, b > 0 ? y : y - 8, 2, 8); }); }
+  const [name, words] = planWords(S), here = mapSel === D.cur, go = canTravel(mapSel); plate(44, 212, LW - 88, 46, 'rgba(18,12,34,.95)', ROOM_COL[S.type] || '#6b6388');
+  ctx.textAlign = 'left'; let tx = 54; if (ROOM_COL[S.type] && S.type !== 'start') { roomGlyph(S, 54, 219, 2); tx = 70; }
+  ctx.font = 'bold 12px monospace'; ctx.fillStyle = ROOM_COL[S.type] || '#fff'; ctx.fillText(name === '?' ? 'UNKNOWN ROOM' : name, tx, 229);
+  const hint = here && !fights && !D.found && D.rooms.some(r => r.hid) ? 'One wall on this floor sounds hollow...' : !go && !here && S.visited && S.cleared && !D.rooms[D.cur].cleared ? words + ' Finish your fight first, then you can go there.' : words; ctx.font = DESC_F; ctx.fillStyle = hint.startsWith(words) ? '#e8e0ff' : '#7cf5ff'; wrapLines(hint, go || here ? 270 : 360).slice(0, 2).forEach((l, i) => ctx.fillText(l, 54, 242 + i * 11));
+  if (go) { const b = G.go; pixGlow(b.x, b.y, b.w, b.h, '#ffd23f', 0.5 + 0.25 * Math.sin(mapT * 0.12)); plate(b.x, b.y, b.w, b.h, '#ffd23f', '#fff'); ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#1b1210'; ctx.fillText('GO THERE', b.x + b.w / 2, b.y + 20); }
+  else if (here) { ctx.textAlign = 'right'; ctx.font = 'bold 10px monospace'; ctx.fillStyle = C().col; ctx.fillText('YOU ARE HERE', LW - 54, 229); }
+  { const b = G.close; plate(b.x, b.y, b.w, b.h, 'rgba(22,16,40,.95)', '#6b6388'); for (let i = 0; i < 10; i++) { Q('#fff', b.x + b.w / 2 - 5 + i, b.y + b.h / 2 - 5 + i, 1.67, 1.67); Q('#fff', b.x + b.w / 2 + 4 - i, b.y + b.h / 2 - 5 + i, 1.67, 1.67); } }
+  ctx.textAlign = 'center'; ctx.font = '8px monospace'; ctx.fillStyle = '#b8aedd'; ctx.fillText(touch ? 'tap a room to pick it' : GP.active ? 'stick: pick a room   A: go there   VIEW: close' : 'ARROWS: pick a room    ENTER: go there    TAB: close', LW / 2, LH - 3); ctx.textAlign = 'left';
 }
 
 /* ---------- the title menu ---------- */
@@ -15056,14 +15204,6 @@ function drawSmears() {
    THE CHALLENGE locks you in with champions and pays out an item; THE ARCADE is a claw machine ($5 a go: cash,
    health, an item, nothing - or an ambush); THE BREAK ROOM heals you once. Champions are regulars with a twist
    (BRUISER, SPEEDY, VOLATILE, BLAZING, REGEN), a coloured ring and their name over their head; they pay extra. */
-const DG_EXTRA = f => 2;
-const DG_EXTRA_KINDS = ['challenge', 'arcade', 'rest'];
-function dgExtraRooms(rooms, dist, f) {
-  const pool = rooms.filter(r => r.type === 'fight' && dist[r.id] >= 2).sort((a, b) => Object.keys(a.n).length - Object.keys(b.n).length || dist[b.id] - dist[a.id]);
-  const kinds = DG_EXTRA_KINDS.slice().sort(() => Math.random() - 0.5);
-  if (f < 2 && kinds[0] === 'rest') kinds.push(kinds.shift());     // the first floor gets the fun ones first
-  for (let i = 0; i < DG_EXTRA(f) && pool.length; i++) pool.shift().type = kinds[i];
-}
 const CHAMPS = {
   BRUISER:  { c: '#ff5252', hp: 1.8, desc: 'twice the meat' },
   SPEEDY:   { c: '#76ff03', hp: 1.2, desc: 'fast feet' },
@@ -17933,7 +18073,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612240209', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612241138', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -18168,8 +18308,8 @@ function syncControls() {
       fb.textContent = v >= 3 ? 'SIGNATURE' : 'FINISH';
       if (v >= 3 && !sigTold) { sigTold = true; TOASTS.push({ a: 'SIGNATURE READY', b: 'full bar: FINISH next to anyone', t0: 0 }); } fb.style.opacity = v ? '1' : (TL.op || ''); if (v === 2) haptic([20, 40, 20], true); }
   }
-  const fight = (state === 'play' || state === 'door') && !paused && !menu && !scene;
-  const pause = (state === 'play' || state === 'door') && !menu && !scene;
+  const fight = (state === 'play' || state === 'door') && !paused && !menu && !scene && !mapOpen;
+  const pause = (state === 'play' || state === 'door') && !menu && !scene && !mapOpen;
   const key = (fight ? 1 : 0) + (pause ? 2 : 0);
   if (key === ctlShown) return;
   ctlShown = key;
@@ -18468,6 +18608,7 @@ function boot() {
       return out; },
     dgBlocked: () => props.filter(o => dgBlocks(o, DG_CLEAR)).map(o => o.type + '@' + Math.round(o.x) + ',' + Math.round(o.y)),
     trash: () => { props.filter(o => o.solid && o.heavy >= 9 && !o.gone).forEach((o, i) => { if (i % 3) { dentProp(o, i % 2 ? 1 : -1, o.h * 0.6, 0.8); dentProp(o, 1, o.h * 0.3, 0.6); } else if (o.hp) damageProp(o, 9999, 1); }); floorBreak(200, 230, 1); wallBreak(20, 150, 1); return props.filter(o => o.dents).length; },      // (tests: the room after a bad evening)
+    mapGeo: () => dungeon && Object.assign(mapGeo(), { sel: mapSel, can: canTravel(mapSel), cur: dungeon.cur }), knockWall: (side, pw) => dgKnock(side === 'w' ? WALL_L : WALL_R, 214, pw || 3), dgSec: () => dungeon && dungeon.rooms.map(r => r.sec || null),
     dgRoomAs: (k, stage, mood) => { if (!dungeon) return; const R = dungeon.rooms[dungeon.cur]; ROUNDS[dungeon.cur].room = k; if (stage) { ROUNDS[dungeon.cur].stage = stage; ROUNDS[dungeon.cur].mood = DG_FLOORS[stage - 1].moods[mood || 0]; } roomMemo = {}; dungeon.cur = null; dgEnterRoom(R.id, null); },
     unlocks: on => { if (on === true) CLASS_KEYS.forEach(k => { UNLOCKS[k] = true; }); else if (on === false) UNLOCKS = {}; saveJSON('lastclass.unlocks', UNLOCKS); return Object.assign({}, UNLOCKS); },
     setCls: k => { CLS = k; },
