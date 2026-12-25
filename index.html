@@ -2457,7 +2457,7 @@ function layoutPropsBase() {
       ['chair', 72, 227], ['chair', 120, 227], ['chair', 360, 227], ['chair', 408, 227]
     ] : [
       ['bag', 26, 184],                                                         // the punchbag hangs in the corner
-      ['cooler', 98, 184], ['plant', 118, 184],                                 // the water cooler by the wall, a plant beside it
+      ['cooler', 98, 184], ['plant', 78, 184],                                  // the water cooler by the wall, a plant beside it
       ['mirror', 140, 177], ['mirror', 160, 177], ['mirror', 180, 177], ['rack', 160, 188],   // the mirror wall, dumbbells in front
       ['plyo', 268, 181], ['plyoHi', 290, 181], ['rig', 326, 181],               // the functional corner: box, big box, the rig
       ['tread', 416, 181],                                                     // the treadmill: clear of the rig (so you can climb it) and of the doorway
@@ -7779,7 +7779,7 @@ function fmtTime(s) { s = Math.round(s); return (s / 60 | 0) + ':' + String(s % 
 function saveCheckpoint() {
   if (dungeon && (!dungeon.story || dungeon.wrong)) return;               // AFTER HOURS runs aren't saved, and nothing is behind the mirror
   if ((round <= 0 && !dungeon) || endlessMode || tutorial || !player) return;
-  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow,
+  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, late: dungeon.late, glass: dungeon.glass, glassF: dungeon.glassF, dared: dungeon.dared,
                          rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items, lay: r.lay, bg: r.bg, sec: r.sec, secHp: r.secHp, hid: r.hid, tag: r.tag, lv: r.lv, lead: r.lead, nm: r.nm })) } : null;
   putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
@@ -7831,7 +7831,7 @@ function continueRun() {
   enemies = []; spawnQ = []; shots = []; pickups = []; clearBlood(); clearScene();
   if (dungeon) {                                        // the story crawl: back into the room you were in (an old save: the start of its area)
     scene = null; lesson = null;
-    if (cp.dg) { Object.assign(dungeon, { floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
+    if (cp.dg) { Object.assign(dungeon, { floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, late: cp.dg.late, glass: cp.dg.glass, glassF: cp.dg.glassF, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
     else { dgGenFloor(Math.max(1, Math.min(4, cp.stage || stageOf(cp.round)))); dungeon.rooms[0].visited = true; }
     ROUNDS = dungeon.rounds; roomMemo = {};
     dgQuiet = true; startRound(); dgQuiet = false;
@@ -8170,7 +8170,7 @@ function togglePause() {
   if (state === 'mini' && !paused && !GAMES4.playing()) { GAMES4.back(); return; }          // a card on the machine: Esc walks away
   if (state !== 'play' && state !== 'fp' && state !== 'mini' && !paused) return;
   paused = !paused; pauseSel = 0;
-  if (state === 'fp') PAUSE_ITEMS.splice(0, 99, 'RESUME', 'SETTINGS', 'QUIT TO TITLE'); else if (state === 'mini') PAUSE_ITEMS.splice(0, 99, 'RESUME', 'STOP PLAYING', 'SETTINGS', 'QUIT TO TITLE'); else if (!PAUSE_ITEMS.includes('BACKPACK')) PAUSE_ITEMS.splice(0, 99, 'RESUME', 'BACKPACK', 'SKILL TREE', 'SETTINGS', 'CONTROLS', 'RESTART', 'QUIT TO TITLE');      // (on the train there's only the train)
+  if (state === 'fp') PAUSE_ITEMS.splice(0, 99, 'RESUME', 'SETTINGS', 'QUIT TO TITLE'); else if (state === 'mini') PAUSE_ITEMS.splice(0, 99, 'RESUME', ...(GAMES4.stay() ? [] : ['STOP PLAYING']), 'SETTINGS', 'QUIT TO TITLE'); else if (!PAUSE_ITEMS.includes('BACKPACK')) PAUSE_ITEMS.splice(0, 99, 'RESUME', 'BACKPACK', 'SKILL TREE', 'SETTINGS', 'CONTROLS', 'RESTART', 'QUIT TO TITLE');      // (on the train there's only the train)
   const mi = PAUSE_ITEMS.indexOf('MAP');                 // the crawl's pause menu has the floor map
   if (state === 'fp' || state === 'mini') { /* no floor map in here */ } else if (dungeon && mi < 0) PAUSE_ITEMS.splice(1, 0, 'MAP'); else if (!dungeon && mi >= 0) PAUSE_ITEMS.splice(mi, 1);
   M.muffle(paused);
@@ -11015,7 +11015,7 @@ function update() {
   if (WRONG.hold()) return;                            // he has you by the ankle (wrong.js)
   if (stepMoments()) return;                           // a boss's entrance holds the fight
   WRONG.step();
-  if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); SECT.step(); POWER.step(); }
+  if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); GAMES4.dare(); SECT.step(); POWER.step(); }
   simT++;
   if (flashScreen > 0) flashScreen--;
   if (hurtVig > 0) hurtVig--;
@@ -11648,7 +11648,7 @@ function dgTake(it) {
 function dgEnterRoom(id, dir) {
   const D = dungeon, p = player;
   if (D.cur != null) { saveRoom(dgKey(D.cur)); D.rooms[D.cur].loot = loot; }
-  D.cur = id; round = id;
+  D.cur = id; round = id; D.visits = (D.visits || 0) + 1;
   const R = D.rooms[id], first = !R.visited;
   R.visited = true; R.seen = true; Object.values(R.n).forEach(j => { D.rooms[j].seen = true; });
   enemies = []; shots = []; pickups = []; parts = []; floats = []; loot = R.loot || [];
@@ -11718,7 +11718,7 @@ const DG_LAYOUTS = {
     { f: [['dbed', 150, 190], ['lamp', 188, 190], ['tv', 330, 184], ['armchair', 350, 236], ['laundry', 400, 192], ['bookcase', 440, 182], ['plant', 30, 246]], s: [['suitcase', 130, 238], ['box', 300, 246], ['sball', 190, 240]], w: [['w_guitar', 380, 216], ['w_pan', 160, 250]] },
     { f: [['dbed', 330, 242], ['lamp', 292, 244], ['shoecab', 160, 184], ['sideboard', 330, 184], ['tv', 380, 184], ['laundry', 120, 190], ['plant', 456, 250]], s: [['suitcase', 150, 236], ['suitcase', 172, 242], ['box', 60, 250]], w: [['w_guitar', 130, 214], ['w_mop', 190, 250]] }],
   gym: [
-    { f: [['bag', 30, 184], ['cooler', 90, 184], ['plant', 110, 186], ['mirror', 136, 177], ['mirror', 156, 177], ['mirror', 176, 177], ['rack', 156, 190],
+    { f: [['bag', 30, 184], ['cooler', 90, 184], ['plant', 70, 186], ['mirror', 136, 177], ['mirror', 156, 177], ['mirror', 176, 177], ['rack', 156, 190],
           ['plyo', 290, 181], ['rig', 334, 181], ['plates', 382, 183], ['tread', 420, 181], ['mat', 120, 250], ['mat', 176, 250], ['mat', 330, 250], ['sball', 300, 250]],
       s: [['bench', 140, 214], ['bench', 346, 214], ['roller', 140, 238], ['box', 440, 250], ['box', 418, 254], ['ball', 300, 232], ['bell', 196, 198]], w: [['w_barbell', 200, 206], ['w_mop', 70, 240]] },
     { f: [['tread', 80, 181], ['tread', 128, 181], ['tread', 176, 181], ['plyo', 292, 181], ['plyoHi', 314, 181], ['rig', 362, 181], ['cooler', 414, 184], ['plant', 440, 186],
@@ -11857,7 +11857,7 @@ function dgLayoutProps(R) {
   if (R.lay === undefined || R.lay >= L.length) R.lay = (Math.random() * L.length) | 0;
   const V = L[R.lay], out = [];
   const zones = DG_CLEAR.slice();
-  if (R.type === 'shop' || R.type === 'treasure') zones.push([140, 196, 340, 236]); if (R.type === 'arcade') zones.push(...ARC_CLEAR); zones.push(...QUEST.zones(R));
+  if (R.type === 'shop' || R.type === 'treasure') zones.push([140, 196, 340, 236]); if (R.type === 'arcade') zones.push(...ARC_CLEAR); zones.push(...QUEST.zones(R), ...WRONG.zones(R));
   const boss = R.type === 'boss' || R.type === 'mini';
   const put = (t, x, y) => {
     const o = makeProp(t, x, y);
@@ -11896,7 +11896,7 @@ function dgShuffle() {
       o.y = clamp(o.y + rnd(-5, 5), DEPTH_TOP + 4, FLOOR_BOT - 2);
     });
     props = props.filter((o, i) => i < 2 || Math.random() > 0.15);
-    props = props.filter(o => !dgBlocks(o, dgRoom() && dgRoom().type === 'arcade' ? DG_CLEAR.concat(ARC_CLEAR) : dgRoom() ? DG_CLEAR.concat(QUEST.zones(dgRoom())) : DG_CLEAR));
+    props = props.filter(o => !dgBlocks(o, dgRoom() && dgRoom().type === 'arcade' ? DG_CLEAR.concat(ARC_CLEAR) : dgRoom() ? DG_CLEAR.concat(QUEST.zones(dgRoom()), WRONG.zones(dgRoom())) : DG_CLEAR));
   }
   if (decor) decor.forEach(d => { if (flip) d.x = LW - d.x; if (Math.abs(d.x - LW / 2) < 20) d.x += 30; });
 }
@@ -11925,6 +11925,7 @@ function stepDungeon(alive) {
   if (D.next > 0 && --D.next === 0) { dgStoryNext(); return; }
   if (!R.cleared) {
     const cap = R.type === 'boss' ? 2 : 3;
+    if (GAMES4.dareDue()) return;                        // (first their game, then the fight)
     if (spawnQ.length) { if (--spawnDelay <= 0 && alive < cap) { spawnEnemy(spawnQ.shift()); spawnDelay = 60; } }
     else if (!alive && slowMo <= 0) dgCleared(R);
     return;
@@ -11947,6 +11948,7 @@ function stepDungeon(alive) {
   else if (R.n.e != null && p.x > WALL_R - 12 && ix > 0.3) go = 'e';
   else if (R.n.n != null && p.y < DEPTH_TOP + 7 && Math.abs(p.x - LW / 2) < 20 && iy < -0.3) go = 'n';
   else if (R.n.s != null && p.y > FLOOR_BOT - 7 && Math.abs(p.x - LW / 2) < 24 && iy > 0.3) go = 's';
+  if (go && D.rooms[R.n[go]].type === 'boss') { if (WRONG.due()) { D.dueT = Math.max(D.dueT || 0, 119); go = null; } else if (SECT.barDue()) go = null; }      // not before the story has had its moment
   if (go && dgLocked(R.n[go]) && D.floor === 3) { if (!(D.lockAt > classTime)) { D.lockAt = classTime + 90; D.rooms.forEach(q => { if (q.bg === 'metro') q.seen = true; }); say(p.x, p.y - 62, 'ROAD CLOSED', '#ffb74d', true); banner = { a: 'ROAD CLOSED', b: 'the last train still runs: take the stairs down to the platform', t: 170, T: 170, neon: true }; A.from(p.x, () => A.smash('metal', 0.5)); } go = null; }
   if (go && dgLocked(R.n[go])) { if (!(D.lockAt > classTime)) { D.lockAt = classTime + 90; const n = leadsLeft(); say(p.x, p.y - 62, 'BOARDED UP', '#ffb74d', true); banner = { a: 'THE LIVING ROOM IS BOARDED UP', b: n === 1 ? 'one ringleader still in your house' : n + ' ringleaders still in your house', t: 130, T: 130, neon: true }; A.from(p.x, () => A.smash('wood', 0.5)); shake = Math.max(shake, 3); } go = null; }
   if (go && ['idle', 'walk', 'run'].includes(p.st)) dgGo(go);
@@ -12200,6 +12202,7 @@ function planWords(r) {
   const name = r.type === 'fight' || r.type === 'start' ? RR.title || RR.name : (PLAN_IS[r.type] || [RR.name])[0], got = planLeft(r) ? ' You left gear on the floor.' : '';
   if (D.pow === 1 && POWER.fuse(r)) return ['THE FUSE BOX', 'It is on the wall in here. ' + (r.cleared ? 'Stand next to it until the lights come back.' : 'Clear the room first.')];
   if (!r.cleared) return [name, 'They’re still in there.'];
+  if (r.id === WRONG.glassRoom() && D.john !== 2 && !WRONG.on()) return ['THE MIRROR', 'Somebody knocks from the inside. Hit the glass three times.'];
   if (r.type === 'start' && D.story && !QUEST.have(D.floor)) return [name, QUEST.riddle(D.floor)];
   if (r.type === 'shop') return [name, (items ? items + (items === 1 ? ' thing' : ' things') + ' left to buy.' : 'Sold out.') + got];
   if (r.type === 'treasure' || r.type === 'secret') return [name, (items ? 'The item is still there!' : 'You took the item.') + got];
@@ -12252,11 +12255,13 @@ function planRoom(r, q) {                                // one room from above
   if (ROOM_COL[r.type] && r.type !== 'start') { F('rgba(12,8,24,.86)', x + 3, y + 3, 9, 9); roomGlyph(r, x + 5, y + 5, 1); }
 }
 function planTrain(x, y) { const F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(x + X), q3(y + Y), q3(W), q3(H)); }, b = Math.sin(mapT * 0.13) > 0 ? 1 : 0; F('#0a0714', -8, -5 - b, 16, 11); F('#ffd23f', -7, -4 - b, 14, 8); for (let i = 0; i < 3; i++) F('#1b1630', -5 + i * 4, -2.5 - b, 2.67, 3); F('#c62828', -7, 2 - b, 14, 1.34); F('#0a0714', -5, 4 - b, 3, 2); F('#0a0714', 2, 4 - b, 3, 2); }
+const D0J = () => dungeon && dungeon.john;
 function planLive(r, q) {                                // what blinks: a fight waiting, something left behind
   if (trainHere(r)) planTrain(q.x + q.w / 2, q.y + q.h / 2);
   if (!r.visited) return; const { x, y, w, h } = q, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(X), q3(Y), q3(W), q3(H)); };
   if (!r.cleared) F('rgba(170,20,40,' + (0.26 + 0.14 * Math.sin(mapT * 0.12)).toFixed(3) + ')', x + 1, y + 1, w - 2, h - 2);
   const left = (['treasure', 'secret', 'challenge', 'shop'].includes(r.type) && (r.items || []).some(i => !i.taken)) || planLeft(r) > 0;       // something of yours is still in there
+  if (r.cleared && D0J() !== 2 && r.id === WRONG.glassRoom()) { const b = Math.sin(mapT * 0.2) > 0 ? 1 : 0, X = x + w / 2 + 6, Y = y + 2; F('#0a0714', X - 1, Y - 1, 8, 11); F('#c9a24a', X, Y, 6, 9); F(b ? '#ffffff' : '#7fa9d0', X + 1, Y + 1, 4, 7); F('#0a0714', X + 1.67, Y + 3, 1, 1); F('#0a0714', X + 3.33, Y + 3, 1, 1); }      // the mirror that knocks
   if (left && r.cleared) { const b = Math.sin(mapT * 0.14) > 0 ? 1 : 0, X = x + w - 9, Y = y + 5 - b * 0.34; F('rgba(12,8,24,.86)', X - 2, y + 3, 8, 8); F('#ffd23f', X + 1.33, Y, 1.34, 4); F('#ffd23f', X, Y + 1.33, 4, 1.34); F('#fff6c8', X + 1.33, Y + 1.33, 1.34, 1.34); }
 }
 let PLANB = null;                                        // the plan itself is drawn once when the map opens; only what blinks is drawn every time
@@ -12320,7 +12325,7 @@ let titleSel = 0, titlePage = null;        // titlePage: null = the main list, o
 function titleItems() {
   if (titlePage) return ['SLOT 1', 'SLOT 2', 'SLOT 3', 'BACK'];
   return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME'], anySave() ? ['LOAD GAME'] : [], loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : [],
-                                                ['ENDLESS', 'AFTER HOURS'].concat(SECT.met() ? ['BIG MOMENTS'] : [], SET.johnMet ? ['DEMON JOHN'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'], QUEST.any() ? ['THE SHELF'] : []).concat(DESKTOP ? ['QUIT'] : []));
+                                                ['ENDLESS', 'AFTER HOURS'].concat(SECT.met() ? ['BIG MOMENTS'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'], QUEST.any() ? ['THE SHELF'] : []).concat(DESKTOP ? ['QUIT'] : []));
 }
 function startNewIn(i) {
   curSlot = i; putSlot(i, null);
@@ -14199,7 +14204,6 @@ function drawHall() {
   { const sw = 14; for (let i = 0; i < sw; i++) { const q = i / sw; RF(i % 6 < 1 ? '#4a332b' : '#5d4037', 74 + i, 52 - Math.round(q * 3), 1, FLOOR_TOP - 52 + Math.round(q * 9)); } RF('#ffd23f', 84, 108, 2, 3); }
   { const [x, y, w, h] = box3(206, 124, 44, 24, 0.06, '#eceff1', '#90a4ae', '#fff'); for (let k = 0; k < 8; k++) { RF('#cfd8dc', x + 2 + k * (w - 4) / 8 | 0, y + 2, 1, h - 4); RF('#fff', x + 4 + k * (w - 4) / 8 | 0, y + 2, 1, h - 4); } }
   { const [x, y] = box3(150, 90, 30, 4, 0.04, '#6d4c41', '#3e2723'); RF('#ffd23f', x + 4, y + 4, 2, 5); RF('#90a4ae', x + 14, y + 4, 2, 6); RF('#e4572e', x + 22, y + 4, 2, 8); }
-  RF('#c9a24a', 250, 48, 30, 40); RF('#e6c878', 250, 48, 30, 1); RF('#33404c', 252, 50, 26, 36);              // the mirror
   for (let k = 8; k >= 0; k--) { const x = 348 + k * 13, y = FLOOR_TOP - 8 - k * 13; const [a, b, w, h] = box3(x, y, 13, FLOOR_TOP - y - 1, 0.1, '#6d4c41', '#4a332b', '#b5988b'); RF('#c4a899', a, b, w, 3); RF('#8e1c2b', a + 2, b, Math.max(1, w - 5), 2); RF('#5a3d33', a + w - 1, b + 3, 1, h - 3); }          // the stairs
   RC.lineWidth = 1; RC.strokeStyle = '#4e342e'; { const ex = eyeX(), X = a => ex + (a - ex) * 1.16, Y = b => EYE + (b - EYE) * 1.16; for (let k = 0; k < 9; k++) { const x = Math.round(X(354 + k * 13)) + 0.5; RC.beginPath(); RC.moveTo(x, Y(FLOOR_TOP - 36 - k * 13)); RC.lineTo(x, Y(FLOOR_TOP - 8 - k * 13)); RC.stroke(); } RC.lineWidth = 3; RC.strokeStyle = '#5d4037'; RC.beginPath(); RC.moveTo(X(350), Y(FLOOR_TOP - 32)); RC.lineTo(X(470), Y(FLOOR_TOP - 152)); RC.stroke(); const px = Math.round(X(346)); RF('#6d4c41', px, Math.round(Y(FLOOR_TOP - 40)), 5, 46); RF('#8d6e63', px - 1, Math.round(Y(FLOOR_TOP - 43)), 7, 4); }
   dimRoom3();
@@ -14412,7 +14416,7 @@ function drawStairway(up, name, open) {
   const x0 = LW / 2 - 17, y0 = FLOOR_TOP - 46;
   recess3(x0, y0, 34, 46, 0.12, '#4a4454', (x, y, w, h) => { FR(up ? '#6d5f55' : '#120e1c', x, y, w, h); const n = 8; for (let i = 0; i < n; i++) { const q = up ? i : n - 1 - i, k = up ? 1 - i * 0.055 : 0.62 + i * 0.045, sw = w * k, yy = up ? y + h - 4 - i * 4.4 : y + h - 2 - (n - 1 - i) * 2.6, l = up ? 0.62 + i * 0.06 : 0.22 + i * 0.07; FR(shadeHex('#b9a78f', l), Math.round(x + (w - sw) / 2 + farX(0.1) * (up ? i / n : 1 - i / n)), Math.round(yy), Math.round(sw), up ? 2 : 1); FR(shadeHex('#7d6b58', l), Math.round(x + (w - sw) / 2 + farX(0.1) * (up ? i / n : 1 - i / n)), Math.round(yy) + (up ? 2 : 1), Math.round(sw), up ? 3 : 2); }
     if (up) { FR('rgba(255,236,190,.55)', x, y, w, 5); FR('rgba(255,236,190,.22)', x, y + 5, w, 8); } else FR('rgba(6,4,14,.6)', x, y + 8, w, 12); });
-  ctx.fillStyle = open ? '#8a7a6a' : '#4a3f3a'; ctx.fillRect(x0 - 2, y0 - 2, 38, 3); ctx.fillRect(x0 - 2, y0 - 2, 3, 48); ctx.fillRect(x0 + 33, y0 - 2, 3, 48); stairSign(LW / 2, y0 - 6, up, name, open);
+  ctx.fillStyle = open ? '#8a7a6a' : '#4a3f3a'; ctx.fillRect(x0 - 2, y0 - 2, 38, 3); ctx.fillRect(x0 - 2, y0 - 2, 3, 48); ctx.fillRect(x0 + 33, y0 - 2, 3, 48); stairSign(LW / 2 - (WRONG.rects().includes(WRONG.GL) ? 34 : 0), y0 - 6, up, name, open);
 }
 function stairSign(x, y, up, name, open) {               // a little enamel sign: an arrow and the storey
   ctx.font = 'bold 8px monospace'; const w = Math.ceil(ctx.measureText(name).width) + 18, X = Math.round(x - w / 2); FR('#0d0a18', X - 1, y - 12, w + 2, 13); FR(open ? '#1f4e8c' : '#3a3f4a', X, y - 11, w, 11); const c = open ? '#ffd23f' : '#8a8494'; for (let i = 0; i < 4; i++) FR(c, X + 7 - i, up ? y - 9 + i : y - 3 - i, 1 + i * 2, 1); FR(c, X + 6, up ? y - 5 : y - 9, 3, 3); ctx.textAlign = 'left'; ctx.fillStyle = open ? '#fff' : '#b8aed0'; ctx.fillText(name, X + 14, y - 3);
@@ -14514,10 +14518,10 @@ function castShadows(actors) {
 }
 // on a phone, AUTO leaves the thrown shadows out (they cost a tenth of a frame); SHARP has them
 const noShadows = () => isTouch() && (SET.perf || 'auto') === 'auto' && SET.light !== 'on';
-const MIRRORS = { spin: [[22, 42, LW - 44, 76]], locker: [[34, 48, 50, 42], [94, 48, 50, 42]], hall: [[252, 50, 26, 36]] };
+const MIRRORS = { spin: [[22, 42, LW - 44, 76]], locker: [[34, 48, 50, 42], [94, 48, 50, 42]] };      // (and the standing one, on every floor: WRONG.rects)
 // (painted into the room's own picture, right after the room: RC and DC are ROOMG here)
 function drawMirrors() {
-  const R = MIRRORS[curRoom()]; if (!R || WRONG.on() || DEPTH_OFF || ATM_OFF || ATQ.low || !player || !['play', 'dgdoor', 'intro', 'scene'].includes(state)) return;
+  WRONG.frame(); const R = WRONG.rects(); if (!R.length || WRONG.on() || DEPTH_OFF || ATM_OFF || ATQ.low || !player || !['play', 'dgdoor', 'intro', 'scene'].includes(state)) return;
   const ps = scenePanes().filter(p => p.dmg >= 3); RC.save(); RC.beginPath(); R.forEach(([x, y, w, h]) => { if (!ps.some(p => p.x === x && p.y === y)) RC.rect(x, y, w, h); }); RC.clip();
   const ink = INKME, ex = eyeX(), who = [player, ...enemies].filter(a => !a.dead && a.y >= FLOOR_TOP).sort((a, b) => b.y - a.y);      // whoever is furthest from the glass is deepest in it
   INKME = false;
@@ -17730,8 +17734,45 @@ const WRONG = (() => {
 
   /* ---------- the mirror ---------- */
   const PHRASE = ['nobody. just you.', 'the glass is cold.', 'your reflection looks away first.', 'something moved. no. nothing.'];
+  /* THE STANDING MIRROR: one on every floor, tall, next to the back door where the health bar can't hide it (`dungeon.glass` = its room, picked once a floor, on the way to the boss if it can be). Once its room is yours somebody
+     knocks from the inside (`calls`): a shape in the glass, three knocks, a line on what to do when you stand at it. In the house he doesn't wait: with the ringleaders out he comes and gets you (`due`), so nobody finishes the story without meeting him.
+     `dungeon.john`: undefined = not met in this run, 1 = he won (he calls again), 2 = beaten (the glass is quiet) */
+  const GL = [262, 82, 28, 68], C = { t: 0, key: '' };
+  function glassRoom() {
+    const D = dungeon; if (!D || on() || !D.rooms || !D.rooms.length) return -1; if (D.glass !== undefined && D.glassF === D.floor && D.rooms[D.glass]) return D.glass; D.glassF = D.floor;
+    const boss = D.rooms.find(r => r.type === 'boss'), must = r => !!boss && dgDist(D.rooms, 0, r.id)[boss.id] === undefined, like = { 1: ['locker', 'gym', 'pool'], 2: ['diner', 'play', 'kitchen'], 3: ['ticket', 'carpark', 'alley'] }[D.floor] || [];
+    const L = D.floor === 4 ? [] : D.rooms.filter(r => r.type === 'fight' && r.id && !r.hid && r.tag !== 'platform' && r.bg !== 'spin'), S = r => (must(r) ? 3 : 0) + (r.bg === 'ticket' ? 6 : like.includes(r.bg) ? 2 : 0) + (r.id % 5) * 0.1; L.sort((a, b) => S(b) - S(a)); return D.glass = L.length ? L[0].id : D.rooms.find(r => r.type === 'start').id;
+  }
+  const here = () => !!dungeon && !on() && dungeon.cur !== null && dungeon.cur !== undefined && !!dungeon.rooms.length && glassRoom() === dungeon.cur, rects = () => (on() ? [] : MIRRORS[curRoom()] || []).concat(here() ? [GL] : []);
+  const zones = R => !on() && !!R && glassRoom() === R.id ? [[GL[0] - 8, 160, GL[0] + GL[2] + 8, 198]] : [];      // nothing stands in front of it
+  const alone = () => state === 'play' && !lesson && !tutorial && !enemies.some(e => !e.dead && !e.crowd), calls = () => here() && !cardsOff && alone() && dgRoom().cleared && dungeon.john !== 2 && !K.grab && !K.wait && dungeon.knocked !== dungeon.cur + ':' + dungeon.visits;
+  const due = () => here() && !cardsOff && !!dungeon.story && dungeon.floor === 4 && !dungeon.late && dungeon.john !== 2 && dgRoom().cleared && leadsLeft() === 0;
+  function call() {                                        // once a tick
+    if (due() && alone() && !K.wait && !K.grab) {          // the house: he has waited long enough
+      const t = dungeon.dueT = (dungeon.dueT || 0) + 1, x = GL[0] + GL[2] / 2; C.t = 60; if (t === 50) banner = { a: 'KNOCK KNOCK KNOCK', b: 'that was not the front door', t: 150, T: 150, neon: true }; if ([50, 66, 82, 120, 130, 140].includes(t)) { S.knock(x, t > 100 ? 1.4 : 1); jolt(x, 0.4); if (t > 100) shake = Math.max(shake, 3); }
+      if (t > 160) { dungeon.late = 1; K.n = 0; K.rect = GL; K.x = x; reach(); } return;
+    }
+    if (!calls()) { if (C.t && !here()) C.t = 0; return; } const k = dungeon.floor + ':' + dungeon.cur + ':' + dungeon.visits; if (C.key !== k) { C.key = k; C.t = 0; } const t = ++C.t % 300, x = GL[0] + GL[2] / 2;
+    if ([100, 114, 128].includes(t)) { S.knock(x, 0.9); jolt(x, 0.25); for (let i = 0; i < 3; i++) parts.push({ x: x + rnd(-10, 10), y: GL[1] + rnd(10, 40), vx: rnd(-0.6, 0.6), vy: rnd(-0.2, 0.5), g: 0.05, life: 20, col: '#cfe8ff', s: 1 }); ring(x, GL[1] + 30, '#cfe8ff', 2, 14); }
+    if (C.t === 100) { banner = { a: 'KNOCK KNOCK KNOCK', b: 'somebody is in the mirror', t: 150, T: 150, neon: true }; dgRoom().seen = true; }
+  }
+  function frame() {                                       // painted with the room (RC), before whoever stands in front of it shows up in it
+    if (!here()) return; const [x, y, w, h] = GL, F = (c, a, b, W, H) => { RC.fillStyle = c; RC.fillRect(a, b, W, H); }; F('rgba(0,0,0,.35)', x - 7, y + h + 6, w + 18, 3);
+    F('#120c0a', x - 6, y - 6, w + 12, h + 14); F('#120c0a', x + 3, y - 11, w - 6, 6); F('#120c0a', x + 9, y - 14, w - 18, 4); F('#a8812f', x - 5, y - 5, w + 10, h + 11); F('#a8812f', x + 4, y - 10, w - 8, 6); F('#e6c878', x + 10, y - 13, w - 20, 4); F('#e6c878', x - 5, y - 5, w + 10, 1); F('#e6c878', x - 5, y - 5, 1, h + 11); F('#6e5218', x + w + 4, y - 4, 1, h + 10); F('#6e5218', x - 4, y + h + 5, w + 8, 1);
+    for (let i = 0; i < 7; i++) { F(i & 1 ? '#c9a24a' : '#7d5e20', x - 4, y + 4 + i * 9, 2, 5); F(i & 1 ? '#c9a24a' : '#7d5e20', x + w + 2, y + 4 + i * 9, 2, 5); } F('#c62828', x + w / 2 - 2, y - 9, 4, 3); F('#120c0a', x - 1, y - 1, w + 2, h + 2); F('#120c0a', x - 8, y + h + 6, 8, 4); F('#120c0a', x + w, y + h + 6, 8, 4); F('#a8812f', x - 7, y + h + 6, 6, 3); F('#a8812f', x + w + 1, y + h + 6, 6, 3);
+    for (let i = 0; i < h; i += 2) F('rgb(' + (34 + i * 0.35 | 0) + ',' + (48 + i * 0.4 | 0) + ',' + (62 + i * 0.4 | 0) + ')', x, y + i, w, 2); RC.fillStyle = 'rgba(200,230,255,.10)'; for (const q of [3, 13]) { RC.beginPath(); RC.moveTo(x + q + 9, y); RC.lineTo(x + q + 14, y); RC.lineTo(x + q - 2, y + h); RC.lineTo(x + q - 7 < x ? x : x + q - 7, y + h); RC.fill(); }
+  }
+  function inside() {                                      // over the room, under everyone: what stands behind the glass
+    if (!here()) return; const [x, y, w, h] = GL, cx = x + w / 2, p = player, on1 = calls() || due(), t = C.t % 300, k = on1 ? clamp((t - 30) / 40, 0, 1) * clamp((230 - t) / 40, 0, 1) : 0, hit = [100, 114, 128].findIndex(q => t >= q && t < q + 5);
+    if (k > 0.02 || K.wait > 0 || due()) { const q = K.wait > 0 || due() ? 1 : k; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.fillStyle = 'rgba(6,4,14,' + (0.7 * q).toFixed(2) + ')'; ctx.fillRect(x, y, w, h); const c = cx + (hit >= 0 ? (hit & 1 ? 2 : -2) : Math.sin(classTime * 0.03) * 1.5), top = y + 12 + (1 - q) * 18; ctx.globalAlpha = q; ctx.fillStyle = '#04030a'; ctx.beginPath(); ctx.ellipse(c, top + 9, 7, 10, 0, 0, 7); ctx.fill(); ctx.fillRect(c - 3, top + 16, 6, 9); ctx.beginPath(); ctx.moveTo(c - 13, y + h); ctx.lineTo(c - 10, top + 25); ctx.lineTo(c + 10, top + 25); ctx.lineTo(c + 13, y + h); ctx.fill();
+      ctx.fillStyle = 'rgba(214,206,206,.28)'; ctx.fillRect(c - 8, top + 26, 16, h); ctx.fillStyle = gore ? 'rgba(150,20,30,.5)' : 'rgba(60,50,44,.5)'; ctx.fillRect(c - 3, top + 25, 7, 12); ctx.fillRect(c - 1, top + 37, 3, 8); if (classTime % 170 > 7) { const g = clamp((p.x - cx) / 60, -1, 1) * 1.5; ctx.fillStyle = '#fff'; ctx.fillRect(c - 5 + g, top + 7, 3, 3); ctx.fillRect(c + 2 + g, top + 7, 3, 3); }
+      if (t > 92 && t < 170 || K.wait > 0) { const hx1 = cx - 5, hy = y + 40; ctx.fillStyle = 'rgba(222,214,210,' + (t < 135 || K.wait > 0 ? 0.85 : clamp((170 - t) / 35, 0, 0.85)).toFixed(2) + ')'; ctx.fillRect(hx1, hy, 8, 8); for (let i = 0; i < 4; i++) ctx.fillRect(hx1 - 1 + i * 2.6, hy - 8 + (i === 0 || i === 3 ? 2 : 0), 1.6, 9); ctx.fillRect(hx1 + 8, hy + 2, 3, 2); } ctx.restore(); }
+    if (hit >= 0 && !ATQ.low) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3; ctx.drawImage(glowOf([150, 200, 255]), x - 26, y - 14, w + 52, h + 28); ctx.restore(); }
+    if (K.n > 0 && classTime - K.t < 130) { ctx.strokeStyle = 'rgba(235,248,255,.8)'; ctx.lineWidth = 1; for (let i = 0; i < 4 + K.n * 3; i++) { const a = i * 2.4 + 0.5, r = 7 + (i * 5 % 11); ctx.beginPath(); ctx.moveTo(cx, y + 28); ctx.lineTo(cx + Math.cos(a) * Math.min(r, 13), y + 28 + Math.sin(a) * r * 1.4); ctx.stroke(); } }
+    if (on1 && !due() && p && Math.abs(p.x - cx) < 56 && p.y < DEPTH_TOP + 46) PLATE = () => infoPlate(cx + 92, y + 26, 'THE MIRROR', K.n && classTime - K.t < 130 ? (K.n === 1 ? 'Again. Twice more.' : 'Once more.') : p.y > DEPTH_TOP + 26 ? 'Somebody knocks from the inside. Step up to it.' : 'Somebody knocks from the inside. Hit the glass three times.', '#cfe8ff', 130);
+  }
   function mirrorBy(p) {                                   // the mirror he can reach, if any
-    if (!dungeon || on() || state !== 'play' || lesson || tutorial || p.y > DEPTH_TOP + 18 || (p.airY || 0) > 4) return null; const R = dgRoom(), M = MIRRORS[curRoom()]; if (!R || !R.cleared || !M) return null;
+    if (!dungeon || on() || state !== 'play' || lesson || tutorial || p.y > DEPTH_TOP + 28 || (p.airY || 0) > 4) return null; const R = dgRoom(), M = MIRRORS[curRoom()]; if (!R || !R.cleared) return null; if (here() && Math.abs(p.x - GL[0] - GL[2] / 2) < 36) return GL; if (!M || p.y > DEPTH_TOP + 18) return null;
     if (Math.abs(p.x - LW / 2) < 16 && R.n.n != null) return null; const fx = p.x + (p.face || 1) * 8; const m = M.find(([x, , w]) => fx > x - 12 && fx < x + w + 18); return m || null;
   }
   function knock(p, mv) {                                  // from resolvePlayerAttack, once a swing
@@ -17742,25 +17783,24 @@ const WRONG = (() => {
     if (K.n >= 3) { K.n = 0; K.wait = 130; dungeon.knocked = dungeon.cur + ':' + dungeon.visits; M.muffle(true); }
     return true;
   }
-  const chance = () => [1 / 3, 2 / 3, 1][Math.min(2, SET.johnTry || 0)];
+  const chance = () => dungeon && dungeon.john !== 2 ? 1 : [1 / 3, 2 / 3, 1][Math.min(2, SET.johnTry || 0)];      // he always answers, until you've beaten him in this run
   function answer() {
     M.muffle(false); const p = player, yes = K.force === null ? Math.random() < chance() : K.force;
     if (!yes) { SET.johnTry = (SET.johnTry || 0) + 1; saveSet(); banner = { a: 'NOBODY THERE', b: PHRASE[Math.min(3, SET.johnTry - 1)], t: 130, T: 130, neon: true }; A.tone(170, 150, 0.5, 'sine', 0.05); logEv('nobody'); return; }
-    const pn = scenePanes().find(q => q.x === K.rect[0] && q.y === K.rect[1]); if (pn) pn.dmg = 0;                 // the crack closes up again
-    K.grab = { t: 0, x: K.x, m: K.rect, px: p.x, py: p.y }; p.vx = p.vy = 0; p.setState('idle'); p.blocking = false; logEv('answer');
-  }
+    const pn = scenePanes().find(q => q.x === K.rect[0] && q.y === K.rect[1]); if (pn) pn.dmg = 0; reach(); }                 // the crack closes up again
+  function reach() { const p = player; K.grab = { t: 0, x: K.x, m: K.rect, px: p.x, py: p.y }; p.vx = p.vy = 0; p.setState('idle'); p.blocking = false; logEv('answer'); }
 
   /* ---------- in, out ---------- */
   function enter(o = {}) {
     const p = player, D0 = dungeon, f = o.title ? 3 : D0.floor, from = o.title ? 'locker' : curRoom(); K.grab = null; K.wait = 0;
     if (!o.title) { saveRoom(dgKey(D0.cur)); D0.rooms[D0.cur].loot = loot; }
     const was = { D: D0, R: ROUNDS, cur: D0.cur, memo: roomMemo, x: p.x, title: !!o.title, hp: p.hp };
-    const mids = ['pool', 'spin', 'locker', 'gym'].filter(k => k !== from).sort(() => Math.random() - 0.5), kinds = [from === 'hall' ? 'locker' : from, mids[0], mids[1], mids[2], 'meat'], back = { w: 'e', e: 'w', n: 's', s: 'n' }; let came = null;
+    const mids = ['pool', 'spin', 'locker', 'gym'].filter(k => k !== from).sort(() => Math.random() - 0.5), kinds = [from === 'hall' || !(ROOMS[from] && ROOMS[from].draw || from === 'gym') || ['street', 'alley', 'park', 'carpark'].includes(from) ? 'locker' : from, mids[0], mids[1], mids[2], 'meat'], back = { w: 'e', e: 'w', n: 's', s: 'n' }; let came = null;
     const NM = { locker: ['THE LOCKER ROOM', 'was it always this way round?'], spin: ['THE SPIN STUDIO', 'one bike is still turning'], pool: ['THE POOL', 'the water is not water'], gym: ['THE GYM FLOOR', 'everybody stayed'], meat: ['THE COLD STORE', 'he never cancelled his membership'], hall: ['THE HALL', ''] };
     const rooms = kinds.map((k, i) => { const go = pick(['w', 'e', 'n'].filter(d => d !== came)); came = back[go]; const last = i === 4, n = {}; if (!last) ['w', 'e', 'n', 's'].forEach(d => { n[d] = d === go ? i + 1 : i; }); return { id: i, x: i, y: 0, lv: 0, type: last ? 'boss' : 'wrong', cleared: false, seen: true, visited: false, n, go, bg: k, seed: (Math.random() * 1e6) | 0 }; });
     dungeon = { story: D0.story, floor: f, F: Object.assign({}, D0.F || DG_FLOORS[0], { name: 'THE OTHER SIDE' }), rooms, cash: D0.cash, items: D0.items, kills: D0.kills || 0, roomsCleared: D0.roomsCleared, cur: null, trans: null, train: 2, dry: 0, best: D0.best, t0: o.title ? classTime : D0.t0,
-                wrong: { was, miss: 0, t: 0, drips: [], ghost: null, ev: null, dark: 0.82, darkTo: 0.82, lose: 0, out: 0, hung: [], sayT: 0 } };
-    ROUNDS = dungeon.rounds = kinds.map((k, i) => ({ name: NM[k][0], sub: NM[k][1], wave: [], tokens: i === 4 ? 1 : 2, music: 'none', mood: 3, stage: 1, room: k, dg: true }));
+                john: D0.john, wrong: { was, miss: 0, t: 0, drips: [], ghost: null, ev: null, dark: 0.82, darkTo: 0.82, lose: 0, out: 0, hung: [], sayT: 0 } };
+    ROUNDS = dungeon.rounds = kinds.map((k, i) => ({ name: (NM[k] || [ROOMS[k].name])[0], sub: (NM[k] || NM.locker)[1], wave: [], tokens: i === 4 ? 1 : 2, music: 'none', mood: 3, stage: 1, room: k, dg: true }));
     roomMemo = {}; SET.johnMet = true; SET.johnTry = 0; saveSet(); logEv('wronggym'); RPT.key = NIGHT.key = DP.room = '';
     dgEnterRoom(0, null); p.x = LW / 2; p.y = mid(); p.iframes = 40; K.white = 30; state = 'play'; stateT = 0;
   }
@@ -17768,7 +17808,7 @@ const WRONG = (() => {
     const p = player, W = dungeon.wrong, w = W.was, cash = dungeon.cash, D1 = dungeon; bpats = []; bhz = []; SPECIAL = null; slowMo = 0; focus = null; M.muffle(false); W.lose = W.out = 0; JOHN.DOLL.jpose = null; RPT.key = NIGHT.key = DP.room = '';
     if (w.title) { if (won) { SET.john = (SET.john || 0) + 1; saveSet(); } D1.won = won; D1.t1 = classTime; state = 'dgend'; stateT = 0; enemies = []; if (won) A.rank(); else A.ko(); return; }
     dungeon = w.D; ROUNDS = w.R; roomMemo = w.memo; dungeon.cash = cash; dungeon.roomsCleared = D1.roomsCleared; dungeon.cur = null; const q = dgQuiet; dgQuiet = true; dgEnterRoom(w.cur, null); dgQuiet = q;
-    p.x = clamp(w.x, WALL_L + 20, WALL_R - 20); p.y = DEPTH_TOP + 16; p.dead = false; p.hp = Math.min(p.maxhp, Math.max(won ? p.hp : 0, Math.round(p.maxhp * (won ? 0.7 : 0.45)))); p.iframes = 60; p.setState(won ? 'idle' : 'down', won ? 0 : 60); K.white = 40; dungeon.knocked = dungeon.cur + ':' + dungeon.visits;
+    p.x = clamp(w.x, WALL_L + 20, WALL_R - 20); p.y = DEPTH_TOP + 16; p.dead = false; p.hp = Math.min(p.maxhp, Math.max(won ? p.hp : 0, Math.round(p.maxhp * (won ? 0.7 : 0.45)))); if (dungeon.late && !won) p.hp = Math.min(p.maxhp, Math.max(p.hp, w.hp)); dungeon.john = won ? 2 : 1; p.iframes = 60; p.setState(won ? 'idle' : 'down', won ? 0 : 60); K.white = 40; dungeon.knocked = dungeon.cur + ':' + dungeon.visits;
     if (won) {
       SET.john = (SET.john || 0) + 1; saveSet(); if (!seenLoot.has('johnarm')) { seenLoot.add('johnarm'); loot.push({ id: 'johnarm', x: clamp(p.x + 34, WALL_L + 24, WALL_R - 24), y: DEPTH_TOP + 30, t: 0, vz: 4, z: 0 }); } else { dropLoot(clamp(p.x + 34, WALL_L + 24, WALL_R - 24), DEPTH_TOP + 30, 4); dungeon.cash += 20; }
       banner = { a: 'MEMBERSHIP CANCELLED', b: 'the mirror is just a mirror again. he left you something.', t: 230, T: 230, neon: true }; A.rank();
@@ -17807,7 +17847,7 @@ const WRONG = (() => {
     return !(r.dir > 0 ? x0 > WALL_R + 90 : x0 < WALL_L - 90);
   }
   function step() {                                        // once a tick, right after the clock
-    if (K.white > 0) K.white--;
+    if (K.white > 0) K.white--; call();
     if (K.wait > 0 && dungeon) { K.wait--; if (K.wait === 60) { A.osc && A.osc({ f0: 60, f1: 52, d: 1, v: 0.1 }); } if (K.wait === 0) { if (state === 'play' && !on() && dungeon.knocked === dungeon.cur + ':' + dungeon.visits) answer(); else M.muffle(false); } }
     if (!on()) return; const W = dungeon.wrong, R = dgRoom(), p = player; if (!R) return; W.t++; const t = W.t; W.dark += (W.darkTo - W.dark) * 0.06;
     if (state !== 'play') return;
@@ -17939,7 +17979,7 @@ const WRONG = (() => {
   }
   function drawArm() { const a = TR.arm, p = player; if (!a || !p) return; const k = a.t < 9 ? JOHN.ez(a.t / 9) : 1 - JOHN.ez((a.t - 9) / 16); if (k > 0.03) armTo(p.x - a.face * 5, p.y - 40 - (p.airY || 0), p.x + a.face * 92, a.y - 24, k, 5, a.t * 0.4); }
 
-  return { on, K, guard, knock, step, hold, bossIn, enter, leave, won, cleared, lost, entered, busy, skin, dark, actors, front, over, hang, lamps, hz, rush, stepArm, drawArm, S, chance, bodies };
+  return { rects, zones, frame, inside, due, calls, glassRoom, GL, C, on, K, guard, knock, step, hold, bossIn, enter, leave, won, cleared, lost, entered, busy, skin, dark, actors, front, over, hang, lamps, hz, rush, stepArm, drawArm, S, chance, bodies };
 })();
 
 /* ---------- DEMON JOHN, THE FIGHT ---------- */
@@ -18173,7 +18213,7 @@ const TRAIN = (() => {
     load(); const p = player, c = C(); if (dirty) { CAR = null; dirty = false; }
     F = Object.assign(BRAWL.blank(), { v: V, o: o || {}, t: 0, clock: 0, i: 0, wait: 0, mark: 0, tries: 0, ease: 1, max: p && !(o && o.title) ? p.maxhp : c.hp, floor: [], brk: {}, bill: 0, marks: [], ja: 0, jv: 0, pv: [0, 0], stamps: [], door: 0, doorTo: 0, speed: 1, trav: 0, dark: 0, darkTo: 0, sway: 0, banner: null, talk: null, teach: null, brake: 0, plat: 0, fade: 1, fadeTo: 0, best: 0, hits: 0, out: 0, took: 0, seen: {}, used: {}, tap: null, card: null, on: null, n: 0, read: readers() });
     F.hp = Math.max(F.max * 0.7, p && !F.o.title ? Math.min(p.hp, F.max) : F.max); F.hp0 = F.hp; BRAWL.use(F);
-    state = 'fp'; stateT = 0; COVER.st = 'fp'; COVER.n = 4; menuQ.length = 0; eat(['space', 'enter', 'j', 'k', 'h', 'l']); clearEdges(); M.muffle(false); return F;
+    state = 'fp'; stateT = 0; COVER.st = 'fp'; COVER.n = 4; menuQ.length = 0; eat(['space', 'enter', 'j', 'k', 'h', 'l']); clearEdges(); M.muffle(false); F.sign = F.o.title || cardsOff ? 0 : 1; return F;
   }
   const readers = () => [[2.35, -1, 0], [2.85, -1, 1], [2.6, 1, 1], [4.5, 1, 0]].map(q => ({ z: q[0], d: q[1], m: q[2], low: 0 }));
   function sign(a, b, t) { F.banner = { a, b: b || '', t: 0, T: t || 130 }; }
@@ -18218,6 +18258,7 @@ const TRAIN = (() => {
   /* ---- a tick ---- */
   function update() {
     if (!F) { state = 'play'; return; } BRAWL.use(F); const me = F.me;
+    if (F.sign) { const go = F.tap || startPressed(); F.tap = null; signSound(F.sign); if (F.sign < 90 || CAR && CAR.filter(Boolean).length === 4) F.sign++; warm(); if (go && F.sign > 44) F.sign = Math.max(F.sign, 90); clearEdges(); eat(['space', 'enter', 'j', 'k', 'h', 'l']); if (F.sign >= SIGN_T) F.sign = 0; return; }
     if (F.fade === 1 && F.fadeTo === 0 && !(CAR && CAR.filter(Boolean).length === 4)) { warm(); return; }                  // the carriage is painted while it's still black
     if (F.fade !== F.fadeTo) F.fade = F.fade < F.fadeTo ? Math.min(F.fadeTo, F.fade + 0.05) : Math.max(F.fadeTo, F.fade - 0.04); if (F.fadeTo === 1 && F.fade === 1) { leaveTrain(); return; }
     // a card or somebody talking: everything else holds its breath
@@ -18270,6 +18311,7 @@ const TRAIN = (() => {
     ctx.save(); ctx.beginPath(); ctx.rect(x + 2, y, 120, 13); ctx.clip(); ctx.font = 'bold 8px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffb300'; const w = ctx.measureText(tx).width + 60; ctx.fillText(tx, Math.round(x + 124 - mod(F.lt = (F.lt || 0) + 0.6, w + 60)), y + 10); ctx.restore(); if (bad) { ctx.strokeStyle = '#e1f5fe'; ctx.lineWidth = 1; ctx.beginPath(); for (const q of [[-14, -6], [16, -7], [12, 8], [-10, 9], [24, 2]]) { ctx.moveTo(x + 78, y + 6); ctx.lineTo(x + 78 + q[0], y + 6 + q[1] * 0.9); } ctx.stroke(); ctx.restore(); }
   }
   function draw() {
+    if (F && F.sign) { modeSign(F.sign, 'THE LAST TRAIN', '#4fc3f7', 'It runs once a night. So do they.', ['commut', 'busker', 'inspec']); return; }
     if (!F || !IMG || !IMG.ok || !BRAWL.people()) { R('#000', 0, 0, LW, LH); return; } BRAWL.use(F); const T0 = F.talk; if (T0) F.shake = 0;
     BRAWL.camera(); drawOutside(); ctx.drawImage(carPic(), F.sx - OX, F.sy - OY);
     F.read.forEach(r => { const s = 1 / r.z, x = CX + F.sx + (r.d * 196 - F.cam) * s, y = CY + F.sy + 178 * s; part('read' + r.m + '.' + (r.low > 0 ? 1 : 0), x, y, 0, r.d * s * 1.05, s * 1.05); });
@@ -18313,7 +18355,7 @@ const TRAIN = (() => {
   function click(x, y, b) { if (!F) return; b = b || 0; const m = F.mbs = F.mbs || {}; m[b] = 1; if (m[0] && m[2] && !F.talk && !F.card) { F.guard = true; for (const q of [0, 2]) BRAWL.drop('m' + q); } else press('m' + b, x, y); }
   function unclick(b) { if (!F || !F.mbs) return; delete F.mbs[b]; F.guard = false; BRAWL.up('m' + b); }
   function warm() { load(); if (!CAR) CAR = []; const k = [0, 3, 1, 2].find(i => !CAR[i]); if (k !== undefined) CAR[k] = bake(k); }
-  return { start, update, draw, load, warm, part, add, on: () => !!F, st: () => F, quit: () => { F = null; }, click, unclick, still: () => !!F && (!!F.card && F.card.t > 16), SCRIPT, V, harm, THING, alive, reach };
+  return { start, update, draw, load, warm, part, add, on: () => !!F, st: () => F, quit: () => { F = null; }, click, unclick, still: () => !!F && !F.sign && (!!F.card && F.card.t > 16), SCRIPT, V, harm, THING, alive, reach };
 })();
 
 /* ============================== THE MACHINES ==============================
@@ -18324,11 +18366,25 @@ const TRAIN = (() => {
      croc    WHACK-A-CROC       tap the heads, not the cat; half a minute                                            floor 3
    THEY'RE PART OF THE STORY: every record belongs to one of the floor's bosses (`holder`). Beat it and that boss is RATTLED when you meet them: a fifth less health (`dungeon.beat`, `rattle` from spawnEnemy).
    The first go is free, after that $2. The first win on a machine pays cash and a prize. Everything is a tap (or SPACE / J / click); only the crocs care where.
+   AND YOU CAN'T WALK PAST THEM (the owner: not optional, part of the story): the first time you come to a gatekeeper (Maxine, THE MANAGER, the croc) they make you play theirs before they fight (`dare`, `DARE`, once a run each: `dungeon.dared`). No way to say no,
+   nothing lost if you're bad at it. Not if you've beaten their record on the machine already.
    A game = { n, how, col, rec(floor), begin(S), step(S, tap), draw(S), bg(g) }: S = its own state, tap = null or [x, y] (x undefined = a key). `finish(score)` ends it. */
+/* the sign: the whole screen goes dark and a neon name comes on. Every other way to play in the story starts with it (the dares, the chase, the bar fight, the train). t = its own clock, done after SIGN_T */
+const SIGN_T = 118;
+function modeSign(t, name, col, line, cast = []) {           // cast = who is waiting for him in the light at the bottom
+  const q = clamp(t / 8, 0, 1), out = clamp((SIGN_T - t) / 10, 0, 1), on = flickerOn(Math.max(0, (t - 14) * 0.7)) * out, lit = t > 14 ? on : 0; FR('#05030c', 0, 0, LW, LH); for (let y = 0; y < LH; y += 3) FR('rgba(255,255,255,.018)', 0, y, LW, 1);
+  if (lit > 0) { softGlow(LW / 2 - 190, 30, 380, 130, col, 0.5 * lit); ctx.globalAlpha = 0.16 * lit; ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(LW / 2, 236, 170, 13, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.textAlign = 'center'; let sz = 46; ctx.font = sz + 'px "LC Display"'; while (sz > 24 && ctx.measureText(name).width > 420) { sz -= 2; ctx.font = sz + 'px "LC Display"'; } const w = ctx.measureText(name).width;
+  bigText(name, LW / 2, 110, sz, lit > 0.3 ? col : '#2a2340', { glow: false, grad: lit > 0.3 ? '#ffffff' : '#332a4c' }); const k = clamp((t - 22) / 16, 0, 1) * out; FR(lit > 0.3 ? col : '#2a2340', LW / 2 - w / 2 * k, 68, w * k, 2); FR(lit > 0.3 ? col : '#2a2340', LW / 2 - w / 2 * k, 124, w * k, 2);
+  if (lit > 0.3 && player) { const put = (spr, fr, x, f) => { ctx.save(); ctx.translate(x, 238); drawCharFrame(spr, fr, 0, 0, f, null, 0, null); ctx.restore(); }, in1 = 1 - Math.pow(1 - clamp((t - 18) / 22, 0, 1), 3), b = (t >> 4) & 1; put(playerSheet(), 'idle' + b, LW / 2 - 60 - (1 - in1) * 90, 1); cast.forEach((c, i) => put(TYPES[c] ? TYPES[c].spr : c, 'idle' + ((b + i) & 1), LW / 2 + 52 + i * 38 + (1 - in1) * 90, -1)); }
+  if (t > 40) { ctx.globalAlpha = clamp((t - 40) / 10, 0, 1) * out; ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText(line, LW / 2, 146); ctx.globalAlpha = 1; } ctx.textAlign = 'left'; drawStatic(t < 14 ? 0.5 * (1 - t / 14) : t > SIGN_T - 8 ? 0.3 : 0.03); if (q < 1) FR('rgba(0,0,0,' + (1 - q).toFixed(2) + ')', 0, 0, LW, LH);
+}
+function signSound(t) { if (t === 2) A.nz({ d: 0.22, v: 0.2, f: 3000, type: 'bandpass', q: 0.6 }); if (t === 17 || t === 25 || t === 32) A.nz({ d: 0.05, v: 0.2, f: 5200, type: 'bandpass', q: 5 }); if (t === 34) { A.osc({ f0: 110, f1: 110, d: 0.8, v: 0.12, type: 'sawtooth' }); A.heavy(0.9); A.sting && A.sting('boss'); haptic([[30, 30, 60], 0.8]); } }
 const GAMES4 = (() => {
   let G = null; const BG = {}, CX = LW / 2, cl = clamp, best = () => SET.miniBest || (SET.miniBest = {});
   const ORDER = ['punch', 'bench', 'burger', 'croc'], AT = { 1: [['punch', 132], ['bench', 348]], 2: [['burger', 132]], 3: [['croc', 132]], 4: [['punch', 132]] };
-  const holder = (id, f, story) => !story ? DG_FLOORS[cl(f, 1, 4) - 1].boss : id === 'punch' ? (f === 4 ? 'yoga' : 'flower') : id === 'bench' ? 'maxine' : id === 'burger' ? 'bulkerBoss' : 'binCroc';
+  const holder = (id, f, story) => !story ? DG_FLOORS[cl(f, 1, 4) - 1].boss : id === 'punch' ? (f === 4 ? 'yoga' : 'flower') : id === 'bench' ? 'maxine' : id === 'burger' ? 'manager' : 'binCroc';
+  const DARE = { maxine: ['bench', 'Nobody gets past the rack without lifting.', '"You want past me? Out-lift me first."'], manager: ['burger', 'The manager thinks you work here.', '"You are late for your shift. Apron on."'], binCroc: ['croc', 'Something in the bins wants to play.', '"Hsss." That means: catch me first.'] };
   const nameOf = w => TYPES[w].label, home = { punch: 1, bench: 1, burger: 2, croc: 3 };
   const txt2 = (t, x, y, size, col, al) => { ctx.font = 'bold ' + size + 'px monospace'; ctx.textAlign = al || 'center'; ctx.fillStyle = '#000'; ctx.fillText(t, x + 1, y + 1); ctx.fillStyle = col; ctx.fillText(t, x, y); ctx.textAlign = 'left'; };
   const him = (fr, x, y, k, face, rot) => { ctx.save(); ctx.translate(x, y); ctx.scale(k, k); drawCharFrame(playerSheet(), fr, 0, 0, face || 1, null, rot || 0, null); ctx.restore(); };
@@ -18491,7 +18547,7 @@ const GAMES4 = (() => {
   /* ---------- the shell: the card before, the bar over the game, the card after ---------- */
   function hint(t) { if (!t || G.ph !== 'play') return; ctx.font = 'bold 12px monospace'; const w = ctx.measureText(t).width + 20, x = CX, y = G.id === 'punch' ? 34 : 254; if (G.id === 'punch') { ctx.fillStyle = 'rgba(10,6,22,.85)'; ctx.fillRect(24, 208, 128, 16); txt2(t, 88, 220, 9, '#fff'); return; } ctx.fillStyle = 'rgba(10,6,22,.85)'; ctx.fillRect(x - w / 2, y - 11, w, 16); txt2(t, x, y + 1, 12, t === 'NOW' ? '#8bc34a' : '#fff'); }
   function start(id, o = {}) {
-    const p = player, f = o.title ? home[id] || 1 : cl(dungeon ? dungeon.floor : 1, 1, 4); G = { id, o, f, t: 0, pt: 0, ph: id === 'menu' ? 'menu' : 'how', S: {}, pops: [], parts: [], shake: 0, flash: 0, taps: [], sel: 0, move: null }; if (id !== 'menu') setGame(id, f);
+    const p = player, f = o.title ? home[id] || 1 : cl(dungeon ? dungeon.floor : 1, 1, 4); G = { id, o, f, t: 0, pt: 0, ph: id === 'menu' ? 'menu' : o.dare ? 'sign' : 'how', S: {}, pops: [], parts: [], shake: 0, flash: 0, taps: [], sel: 0, move: null }; if (id !== 'menu') setGame(id, f); if (o.dare) G.ph = 'sign';
     state = 'mini'; stateT = 0; COVER.st = 'mini'; COVER.n = 4; menuQ.length = 0; eat(['space', 'enter', 'j', 'k', 'h']); clearEdges(); M.muffle(false); if (p) { p.vx = p.vy = 0; p.blocking = false; } logEv('mini:' + id);
   }
   function setGame(id, f) { const g = GAMES[id], story = !dungeon || G.o.title || dungeon.story; Object.assign(G, { id, f, g, who: holder(id, f, story), S: {}, ph: 'how', pt: 0, taps: [], pops: [], parts: [] }); G.rec = g.rec(f); g.begin(G.S); if (!SET.miniMet) { SET.miniMet = {}; } if (!SET.miniMet[id]) { SET.miniMet[id] = 1; saveSet(); } warm(id); [G.who].forEach(w => warmSheet(TYPES[w].spr)); if (id === 'croc') { warmSheet(TYPES.binCroc.spr); warmSheet('dino'); } }
@@ -18500,23 +18556,31 @@ const GAMES4 = (() => {
     const g = G.g, B = best(), old = B[G.id] || 0; G.score = sc; G.rival = rival; G.win = g.live ? sc > rival : sc > G.rec; G.newBest = sc > old; G.fresh = false; if (G.newBest) { B[G.id] = sc; saveSet(); } G.ph = 'end'; G.pt = 0; G.taps.length = 0; G.sel = 0; G.gain = null;
     if (G.win) { A.rank(); A.sting && A.sting('boss'); G.flash = 6; } else A.ko && A.tone(300, 90, 0.5, 'square', 0.07);
     if (G.win) { SET.miniWon = SET.miniWon || {}; if (!SET.miniWon[G.id]) { SET.miniWon[G.id] = 1; saveSet(); } if (ORDER.every(k => SET.miniWon[k])) featDone('arcade'); }
-    if (G.win && !G.o.title && dungeon) { const D = dungeon, it = G.o.it; D.beat = D.beat || {}; const fresh = !D.beat[G.who]; D.beat[G.who] = 1; if (it && !it.paid) { it.paid = true; G.prize = true; const c = 12 + 4 * D.floor; D.cash += c; G.gain = c; } G.fresh = fresh && !bossGone(G.who); }
+    if (G.win && !G.o.title && dungeon) { const D = dungeon, it = G.o.it; D.beat = D.beat || {}; const fresh = !D.beat[G.who]; D.beat[G.who] = 1; if (it && !it.paid) { it.paid = true; G.prize = true; const c = 12 + 4 * D.floor; D.cash += c; G.gain = c; } if (G.o.dare) { const c = 12 + 4 * D.floor; D.cash += c; G.gain = c; } G.fresh = fresh && !bossGone(G.who); }
+  }
+  /* the gatekeeper's own machine, before the fight: from the game's clock, while nobody has come in yet */
+  function dareDue() {                                      // who wants to play first in this room (nobody comes in before that: stepDungeon waits)
+    const D = dungeon; if (!D || !D.story || cardsOff || G || WRONG.on()) return null; const R = dgRoom(); if (!R || R.type !== 'mini' || R.cleared) return null; const w = (ROUNDS[R.id].wave || []).find(q => DARE[q]);
+    return !w || (D.dared || {})[w] || (D.beat || {})[w] || enemies.some(e => !e.crowd && e.type === w) ? null : w;
+  }
+  function dare() {
+    const D = dungeon, w = dareDue(); if (!w || state !== 'play' || D.trans) return; if ((D.dareT = (D.dareT || 0) + 1) < 26) return; D.dareT = 0; D.dared = Object.assign({}, D.dared, { [w]: 1 }); banner = null; introCard = null; start(DARE[w][0], { dare: w });
   }
   const bossGone = w => !dungeon || !dungeon.rooms.some(r => !r.cleared && ((ROUNDS[r.id] || {}).wave || []).includes(w));
   function leave() {
     const o = G.o, gain = G.prize; if (o.title) { if (G.id === 'menu') { G = null; state = 'title'; stateT = 0; return; } G.id = 'menu'; G.ph = 'menu'; G.pt = 0; G.sel = ORDER.indexOf(G.gid) < 0 ? 0 : ORDER.indexOf(G.gid); return; }
-    G = null; state = 'play'; stateT = 0; const p = player; p.setState('idle'); p.y = cl(p.y + 14, DEPTH_TOP + 6, FLOOR_BOT - 6); clearEdges(); eat(['space', 'enter', 'j', 'k', 'h']);
+    G = null; state = 'play'; stateT = 0; const p = player; p.setState('idle'); if (!o.dare) p.y = cl(p.y + 14, DEPTH_TOP + 6, FLOOR_BOT - 6); clearEdges(); eat(['space', 'enter', 'j', 'k', 'h']); if (o.dare) { enemies.forEach(e => { if (e.type === o.dare && !e.dead && !e.rattled) rattle(e); }); spawnDelay = Math.max(spawnDelay, 30); }
     if (gain && dungeon) { const q = Object.assign(dgRollItem(false), { x: o.it.x, y: o.it.y + 20, free: true }); p.x = o.it.x + (o.it.x < CX ? 34 : -34); dgRoom().items.push(q); } saveCheckpoint();
   }
-  const met = () => SET.miniMet || {}, rows = () => G.ph === 'menu' ? ORDER.concat(['BACK']) : G.ph === 'how' ? ['START', 'NOT NOW'] : [again(), G.o.title ? 'BACK' : 'WALK AWAY'], again = () => G.o.title ? 'AGAIN' : 'AGAIN  $2';
-  const rowAt = i => G.ph === 'menu' ? (i === 4 ? { x: CX - 60, y: 236, w: 120, h: 24 } : { x: 34 + (i % 2) * 210, y: 58 + (i / 2 | 0) * 88, w: 202, h: 80 }) : { x: CX - 118 + i * 122, y: G.ph === 'how' ? 212 : 209, w: 114, h: 28 };
+  const met = () => SET.miniMet || {}, rows = () => G.ph === 'menu' ? ORDER.concat(['BACK']) : G.ph === 'how' ? (G.o.dare ? ['START'] : ['START', 'NOT NOW']) : G.o.dare ? ['NOW FIGHT'] : [again(), G.o.title ? 'BACK' : 'WALK AWAY'], again = () => G.o.title ? 'AGAIN' : 'AGAIN  $2';
+  const rowAt = i => G.ph === 'menu' ? (i === 4 ? { x: CX - 60, y: 236, w: 120, h: 24 } : { x: 34 + (i % 2) * 210, y: 58 + (i / 2 | 0) * 88, w: 202, h: 80 }) : { x: G.o.dare ? CX - 57 : CX - 118 + i * 122, y: G.ph === 'how' ? 212 : 209, w: 114, h: 28 };
   function step(tap, go) {                                  // the menu and the end card
-    const L = rows(); if (G.move) { const m = G.move; G.move = null; if (G.ph === 'menu') G.sel = G.sel === 4 ? (m[1] < 0 ? 2 : 4) : m[1] > 0 && G.sel > 1 ? 4 : cl(G.sel + m[0] + m[1] * 2, 0, 4); else G.sel ^= 1; A.tele(); }
+    const L = rows(); if (G.move) { const m = G.move; G.move = null; if (G.ph === 'menu') G.sel = G.sel === 4 ? (m[1] < 0 ? 2 : 4) : m[1] > 0 && G.sel > 1 ? 4 : cl(G.sel + m[0] + m[1] * 2, 0, 4); else if (!G.o.dare) G.sel ^= 1; A.tele(); }
     if (G.pt < (G.ph === 'end' ? 34 : 10)) return; let i = -1; if (tap && tap[0] !== undefined) i = L.findIndex((r, k) => inR(tap[0], tap[1], rowAt(k), 5)); else if (tap || go) i = G.sel; if (i < 0) return; choose(L[i]);
   }
   function choose(r) {
     if (r === 'START') { G.ph = 'play'; G.pt = 0; A.rank(); return; } if (r === 'NOT NOW') { const it = G.o.it; if (it) { if (G.paid) dungeon.cash += 2; else it.free = true; } }
-    if (r === 'BACK' || r === 'WALK AWAY' || r === 'NOT NOW') { G.gid = G.id; A.tele(); leave(); return; }
+    if (r === 'BACK' || r === 'WALK AWAY' || r === 'NOT NOW' || r === 'NOW FIGHT') { G.gid = G.id; A.tele(); leave(); return; }
     if (ORDER.includes(r)) { if (!met()[r]) { A.tone(200, 140, 0.1, 'square', 0.06); return; } A.rank(); setGame(r, home[r]); return; }
     if (!G.o.title) { if (dungeon.cash < 2) { pop('NO CASH LEFT', CX, 196, '#ff5252'); A.tone(200, 140, 0.1, 'square', 0.06); return; } dungeon.cash -= 2; } A.rank(); setGame(G.id, G.f); G.ph = 'play'; G.pt = 0;
   }
@@ -18524,11 +18588,12 @@ const GAMES4 = (() => {
     if (!G) { state = 'play'; return; } G.t++; G.pt++; G.shake *= 0.84; if (G.shake < 0.4) G.shake = 0; if (G.flash > 0) G.flash--; G.pops = G.pops.filter(p => ++p.n < 54); G.parts = G.parts.filter(p => { p.x += p.vx; p.y += p.vy; p.vy += p.g; return --p.life > 0; });
     for (const [ks, m] of [[['a', 'arrowleft'], [-1, 0]], [['d', 'arrowright'], [1, 0]], [['w', 'arrowup'], [0, -1]], [['s', 'arrowdown'], [0, 1]]]) if (ks.some(k => held(k)) || (m[0] && GP.dx * m[0] > 0.6) || (m[1] && GP.dy * m[1] > 0.6)) { if (G.held !== ks[0]) { G.held = ks[0]; G.move = m; } } else if (G.held === ks[0]) G.held = null;
     if (['space', 'enter', 'j', 'k'].some(k => buf[k] > 0)) { G.taps.push([]); eat(['space', 'enter', 'j', 'k']); } clearEdges(); if (G.taps.length > 3) G.taps.length = 3; const tap = G.taps.shift() || null;
+    if (G.ph === 'sign') { if (cardsOff) G.pt = SIGN_T; signSound(G.pt); if (tap && G.pt > 44) G.pt = Math.max(G.pt, SIGN_T - 10); if (G.pt >= SIGN_T) { G.ph = 'how'; G.pt = 0; G.taps.length = 0; } return; }
     if (G.ph !== 'play') { step(tap, false); return; }
     if (G.pt < 50) { if (G.pt === 1 || G.pt === 25) A.tone(440, 440, 0.08, 'square', 0.07); if (G.pt === 49) A.tone(880, 880, 0.16, 'square', 0.08); return; } G.g.step(G.S, tap);
   }
   function draw() {
-    if (!G) return; if (G.ph === 'menu') { drawMenuMini(); return; } const g = G.g, S = G.S; warm(G.id); ctx.save(); if (G.shake) ctx.translate(Math.round(rnd(-1, 1) * G.shake), Math.round(rnd(-1, 1) * G.shake)); ctx.drawImage(BG[G.id], 0, 0); g.draw(S);
+    if (!G) return; if (G.ph === 'menu') { drawMenuMini(); return; } if (G.ph === 'sign') { warm(G.id); modeSign(G.pt, G.g.n, G.g.col, DARE[G.o.dare][1], [G.o.dare]); return; } const g = G.g, S = G.S; warm(G.id); ctx.save(); if (G.shake) ctx.translate(Math.round(rnd(-1, 1) * G.shake), Math.round(rnd(-1, 1) * G.shake)); ctx.drawImage(BG[G.id], 0, 0); g.draw(S);
     G.parts.forEach(p => FR(p.col, p.x, p.y, p.s, p.s)); ctx.restore(); if (G.ph === 'play' || G.ph === 'end') bar(g, S); G.pops.forEach(p => { const k = p.n < 5 ? 1 + (5 - p.n) * 0.09 : 1; ctx.globalAlpha = Math.min(1, (54 - p.n) / 12); ctx.textAlign = 'center'; bigText(p.t, cl(p.x, 90, LW - 90), p.y - Math.min(10, p.n * 0.5), Math.round((p.big ? 22 : 16) * k), p.col, { glow: false }); ctx.globalAlpha = 1; ctx.textAlign = 'left'; });
     if (G.flash > 0 && SET.flash !== false) { ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(0, 0, LW, LH); } if (G.ph === 'play' && G.pt < 50) { ctx.textAlign = 'center'; bigText(G.pt < 25 ? 'READY' : 'SET', CX, 140, 34, '#ffd23f'); ctx.textAlign = 'left'; } else if (G.ph === 'play' && G.pt < 74) { ctx.globalAlpha = 1 - (G.pt - 50) / 24; ctx.textAlign = 'center'; bigText('GO', CX, 140, 44, '#8bc34a'); ctx.globalAlpha = 1; ctx.textAlign = 'left'; }
     if (G.ph === 'how') how(g); else if (G.ph === 'end' && G.pt > 8) after(g);
@@ -18541,12 +18606,12 @@ const GAMES4 = (() => {
   function how(g) {
     const q = Math.min(1, G.pt / 12); ctx.fillStyle = 'rgba(5,3,14,' + (0.6 * q).toFixed(2) + ')'; ctx.fillRect(0, 0, LW, LH); if (q < 1) return; windowFrame(52, 34, 376, 214, g.n, g.col); face(G.who, 68, 76, 96, 112, g.col);
     ctx.font = DESC_F; ctx.fillStyle = '#fff'; let y = 86; g.how.forEach(l => wrapLines(l, 238).forEach((s, i) => { if (!i) FR(g.col, 177, y - 6, 4, 4); ctx.fillStyle = '#fff'; ctx.fillText(s, 186, y); y += 15; })); y += 6; FR('rgba(255,255,255,.1)', 177, y - 8, 236, 1);
-    ctx.fillStyle = '#ffd23f'; wrapLines(g.live ? nameOf(G.who) + ' is already on the bench. Do more than her.' : 'The record: ' + G.rec + ', by ' + nameOf(G.who) + '.', 236).forEach(l => { ctx.fillText(l, 177, y + 6); y += 14; }); if (!G.o.title && !bossGone(G.who)) { ctx.fillStyle = '#d6cfee'; wrapLines('Beat it and ' + (g.live ? 'she' : 'they') + ' will be rattled when you fight.', 236).forEach(l => { ctx.fillText(l, 177, y + 6); y += 14; }); }
+    if (G.o.dare) { ctx.fillStyle = '#fff'; wrapLines(DARE[G.o.dare][2], 236).forEach(l => { ctx.fillText(l, 177, y + 6); y += 14; }); } ctx.fillStyle = '#ffd23f'; wrapLines(g.live ? nameOf(G.who) + ' is already on the bench. Do more than her.' : 'The record: ' + G.rec + ', by ' + nameOf(G.who) + '.', 236).forEach(l => { ctx.fillText(l, 177, y + 6); y += 14; }); if (!G.o.title && !bossGone(G.who)) { ctx.fillStyle = '#d6cfee'; wrapLines('Beat it and ' + (g.live ? 'she' : 'they') + ' will be rattled when you fight.', 236).forEach(l => { ctx.fillText(l, 177, y + 6); y += 14; }); }
     rows().forEach((r, i) => uiButton('mini' + i, rowAt(i), r, G.sel === i, { align: 'center', size: 11 }));
   }
   function after(g) {
     const q = Math.min(1, (G.pt - 8) / 12), c = G.win ? '#8bc34a' : '#ff8a80'; ctx.fillStyle = 'rgba(5,3,14,' + (0.62 * q).toFixed(2) + ')'; ctx.fillRect(0, 0, LW, LH); if (q < 1) return; windowFrame(84, 46, 312, 198, G.win ? 'NEW RECORD' : G.score > (g.live ? G.rival : G.rec) * 0.75 ? 'SO CLOSE' : 'NOT TODAY', c); face(G.who, 98, 84, 86, 92, g.col, G.win);
-    txt2(String(G.score), 290, 114, 30, '#fff'); ctx.font = DESC_F; ctx.textAlign = 'center'; ctx.fillStyle = '#b8aedd'; ctx.fillText(g.unit.toLowerCase() + '   ' + (g.live ? 'hers: ' + G.rival : 'to beat: ' + G.rec), 290, 130); ctx.fillStyle = '#ffd23f'; ctx.fillText(G.newBest ? 'YOUR BEST SO FAR' : 'your best: ' + (best()[G.id] || 0), 290, 146); ctx.fillStyle = c; let y = 164; const L = G.win ? (G.fresh ? nameOf(G.who) + ' heard about it. RATTLED: a fifth less health.' : 'The machine puts your name on top.') : pick2(['The machine laughs at you.', 'It says you should stretch more.', 'It would like your money again.']); wrapLines(L, 196).forEach(l => { ctx.fillText(l, 290, y); y += 14; }); if (G.gain) { ctx.fillStyle = '#ffd23f'; ctx.fillText('+$' + G.gain + ' and a prize', 290, y); } ctx.textAlign = 'left';
+    txt2(String(G.score), 290, 114, 30, '#fff'); ctx.font = DESC_F; ctx.textAlign = 'center'; ctx.fillStyle = '#b8aedd'; ctx.fillText(g.unit.toLowerCase() + '   ' + (g.live ? 'hers: ' + G.rival : 'to beat: ' + G.rec), 290, 130); ctx.fillStyle = '#ffd23f'; ctx.fillText(G.newBest ? 'YOUR BEST SO FAR' : 'your best: ' + (best()[G.id] || 0), 290, 146); ctx.fillStyle = c; let y = 164; const L = G.win ? (G.fresh ? nameOf(G.who) + ' heard about it. RATTLED: a fifth less health.' : 'The machine puts your name on top.') : G.o.dare ? 'Close only counts in yoga. Now they want to fight you as well.' : pick2(['The machine laughs at you.', 'It says you should stretch more.', 'It would like your money again.']); wrapLines(L, 196).forEach(l => { ctx.fillText(l, 290, y); y += 14; }); if (G.gain) { ctx.fillStyle = '#ffd23f'; ctx.fillText('+$' + G.gain + (G.o.dare ? '' : ' and a prize'), 290, y); } ctx.textAlign = 'left';
     if (G.pt > 34) rows().forEach((r, i) => uiButton('mini' + i, rowAt(i), r, G.sel === i, { align: 'center', size: 11, dim: !i && !G.o.title && dungeon.cash < 2 }));
   }
   const pick2 = L => L[(G.score + G.f) % L.length];
@@ -18572,7 +18637,7 @@ const GAMES4 = (() => {
   // fingers
   const toXY = t => { const r = cv.getBoundingClientRect(); return [(t.clientX - r.left) / r.width * LW, (t.clientY - r.top) / r.height * LH]; }, mine = () => state === 'mini' && G && !paused && !menu;
   addEventListener('touchstart', ev => { if (!mine()) return; for (const t of ev.changedTouches) { const el = document.elementFromPoint(t.clientX, t.clientY); if (el && el.closest && el.closest('#bPause')) continue; A.init(); A.resume(); goLandscape(); G.taps.push(toXY(t)); ev.preventDefault(); } }, { capture: true, passive: false });
-  return { start, update, draw, use, stand, stands, rattle, GAMES, on: () => !!G, st: () => G, quit: () => { G = null; }, click: (x, y) => { if (G) G.taps.push([x, y]); }, still: () => !!G && G.ph !== 'play' && G.pt > 40 && !G.parts.length && !G.pops.length, playing: () => !!G && G.ph === 'play', back: () => { if (G) { if (G.ph === 'how') choose('NOT NOW'); else { G.gid = G.id; leave(); } } }, met: () => Object.keys(met()).length > 0 };
+  return { start, update, draw, use, stand, stands, rattle, GAMES, on: () => !!G, st: () => G, quit: () => { G = null; }, click: (x, y) => { if (G) G.taps.push([x, y]); }, dare, dareDue, DARE, stay: () => !!G && !!G.o.dare, skip: () => { if (G && G.o.dare) leave(); }, still: () => !!G && G.ph !== 'play' && G.ph !== 'sign' && G.pt > 40 && !G.parts.length && !G.pops.length, playing: () => !!G && G.ph === 'play', back: () => { if (G && !G.o.dare) { if (G.ph === 'how') choose('NOT NOW'); else { G.gid = G.id; leave(); } } }, met: () => Object.keys(met()).length > 0 };
 })();
 
 /* ============================== THE KEY IN FOUR PIECES ==============================
@@ -18699,7 +18764,7 @@ const RIDE = (() => {
 
   /* ================= the start ================= */
   function begin(S) {
-    warm(); const old = S.cam === undefined ? -1700 : S.cam; Object.assign(S, { t: 0, cam: old < 0 ? old : -1700, sp: SPEED, lane: 1, y: LY[1], px: PX0, hp: 5 + (perk().hp || 0), mhp: 5 + (perk().hp || 0), z: 0, vz: 0, inv: 0, hurt: 0, ped: 0, lean: 0, wh: 0, sw: null, buf: null, rest: 40, cmb: 0, cmbT: 0, hold: 0, tb: 0, tbT: 0, ch: 0, chT: 0, stop: 0, slow: 0, tick: 0, foes: [], cars: [], obs: [], rag: [], fx: [], bits: [], proj: [], marks: [], got: 0, li: 0, ci: 0, nx: 1300, over: 0, nw: null, zk: 0, zx: 0, zy: 0, fl: 0, dr: null, cracks: [], jumped: false, sw2: 0, wait: 0, x: 0 });
+    warm(); const old = S.cam === undefined ? -1700 : S.cam; Object.assign(S, { t: 0, cam: old < 0 ? old : -1700, sp: SPEED, lane: 1, y: LY[1], px: PX0, hp: 5 + (perk().hp || 0) + (S.tries || 0), mhp: 5 + (perk().hp || 0) + (S.tries || 0), z: 0, vz: 0, inv: 0, hurt: 0, ped: 0, lean: 0, wh: 0, sw: null, buf: null, rest: 40, cmb: 0, cmbT: 0, hold: 0, tb: 0, tbT: 0, ch: 0, chT: 0, stop: 0, slow: 0, tick: 0, foes: [], cars: [], obs: [], rag: [], fx: [], bits: [], proj: [], marks: [], got: 0, li: 0, ci: 0, nx: 1300, over: 0, nw: null, zk: 0, zx: 0, zy: 0, fl: 0, dr: null, cracks: [], jumped: false, sw2: 0, wait: 0, x: 0 });
   }
   function idle(S) { S.cam += 4.2; if (S.cam > -200) S.cam -= 1916; S.ped += 0.32; S.tick++; }
 
@@ -19505,7 +19570,8 @@ const BRAWL = (() => {
    (The chase itself is in ride.js, the bar fight in brawl.js.) Two stretches of the story that play completely differently (the third is THE LAST TRAIN, train.js). One object, SECT; state 'mini', shared with the machines (arcade.js hands everything on while SECT.on()).
      ride   SPIN CLASS FROM HELL   floor 1 -> 2, before the walk: the class gets away on the spin bikes, downhill, all the way to the burger place. Three lanes: left thumb = lane up / down, right thumb = HIT
      bar    THE BAR FIGHT          floor 2, right after THE MANAGER is out: three of his people block the way out, first person, one after the other (brawl.js)
-   Both are in every story, once (`dungeon.rode1` / `dungeon.rushed`), can be turned down, and losing costs nothing but the prize. A section = { n, col, how, begin(S), step(S, tap), draw(S), won(S), score(S) }.
+   Both are in every story, once (`dungeon.rode1` / `dungeon.rushed`), and there's no way round them (the owner: not optional, something the player remembers): first the sign (modeSign, arcade.js), then the card with only START. Lost = TRY AGAIN, a bit easier every
+   time (`S.ease`, `S.tries`, fewer to catch); after two losses you may also GO ON without the prize. The bar fight can't be missed by walking straight to the boss: his door starts it (`barDue`). A section = { n, col, how, begin(S), step(S, tap), draw(S), won(S), score(S) }.
    Taps: [x, y] from a finger or the mouse; keys arrive as S.key = 'up' | 'down' | 'hit'. */
 const SECT = (() => {
   let G = null; const CX = LW / 2, cl = clamp, lp = (a, b, k) => a + (b - a) * k, touchy = () => isTouch() && !GP.active, best = () => SET.miniBest || (SET.miniBest = {});
@@ -19519,10 +19585,11 @@ const SECT = (() => {
     keys: 'W / S: lane    J: hit (hold = big)    K: turbo',
     begin(S) { RIDE.begin(S); }, idle(S) { RIDE.idle(S); },
     step(S, tap) { const act = S.key || (tap && tap[0] !== undefined ? rideTap(S, tap) : null); S.key = null; G.shake = 0; if (RIDE.step(S, act, S.held || [...(G.down || new Map()).values()].some(q => q === 'hit') || held('j'))) finish(); },
-    won: S => S.got >= ride.need && !S.lost, score: S => Math.min(RIDE.TOTAL, S.got),
+    won: S => S.got >= needOf() && !S.lost, score: S => Math.min(RIDE.TOTAL, S.got),
     draw(S) { RIDE.draw(S, G); pads([['up', 46, 104, 'up'], ['down', 46, 176, 'down'], ['hit', LW - 54, 178, 'HIT']].concat(S.tb >= 100 ? [['turbo', LW - 54, 98, 'fire']] : [])); },
     hud(S) { RIDE.hud(S, { heart, food, T2, touch: touchy() }); }
   };
+  const needOf = () => Math.max(8, ride.need - 2 * (G && G.tries || 0));
   const rideTap = (S, t) => t[0] > CX ? (S.tb >= 100 && t[1] < 138 ? 'turbo' : 'hit') : t[1] < LH * 0.52 ? 'up' : 'down';
   /* the buttons for thumbs: big, at the edges, only on touch */
   function pads(L) { if (!touchy() || G.ph !== 'play') return; L.forEach(([id, x, y, lab]) => { const on = G.press === id && G.t - G.pressT < 9; ctx.globalAlpha = on ? 0.85 : 0.42; ctx.fillStyle = on ? G.g.col : '#0c0818'; ctx.beginPath(); ctx.arc(x, y, 31, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1; ctx.globalAlpha = 1; if (lab === 'up' || lab === 'down') { const d = lab === 'up' ? -1 : 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x, y + d * 13); ctx.lineTo(x - 14, y - d * 9); ctx.lineTo(x + 14, y - d * 9); ctx.fill(); } else if (lab === 'fire') { [['#f4511e', 20], ['#ffb300', 13], ['#fff6d0', 7]].forEach(([c, r]) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y - r * 1.25 - Math.sin(G.t * 0.4) * 2); ctx.quadraticCurveTo(x + r * 1.2, y, x + r * 0.7, y + r * 0.7); ctx.quadraticCurveTo(x, y + r * 1.1, x - r * 0.7, y + r * 0.7); ctx.quadraticCurveTo(x - r * 1.2, y, x, y - r * 1.25 - Math.sin(G.t * 0.4) * 2); ctx.fill(); }); } else T2(lab, x, y + 6, 17, '#fff'); }); }
@@ -19541,18 +19608,19 @@ const SECT = (() => {
     else { R('#1a2436', -7, -8, 14, 18); R('#e53935', 1, -13, 2, 6); R('#fff', -7, -8, 14, 3); R('#f8bbd0', -6, -5, 12, 14); R('#fde2ea', -6, -5, 3, 14); R('#ec407a', -6, 0, 12, 4); } }
 
   /* ================= round both ================= */
-  const GAME = { ride, bar }, MENU = ['ride', 'bar', 'train', 'BACK'], met = () => { const m = SET.sectMet || {}; return m.rush && !m.bar ? Object.assign({ bar: 1 }, m) : m; };        // (the bar fight took the lunch rush's place)
+  const GAME = { ride, bar }, MENU = ['ride', 'bar', 'train', 'john', 'BACK'], met = () => { const m = SET.sectMet || {}; return m.rush && !m.bar ? Object.assign({ bar: 1 }, m) : m; };        // (the bar fight took the lunch rush's place)
   function start(id, o = {}) {
-    G = { id, o, g: GAME[id], S: {}, ph: id === 'menu' ? 'menu' : 'how', t: 0, pt: 0, pops: [], parts: [], shake: 0, flash: 0, taps: [], sel: 0 }; if (G.g) { SET.sectMet = Object.assign({}, met(), { [id]: 1 }); saveSet(); G.g.begin(G.S); }
+    G = { id, o, g: GAME[id], S: {}, ph: id === 'menu' ? 'menu' : o.title || cardsOff ? 'how' : 'sign', tries: 0, t: 0, pt: 0, pops: [], parts: [], shake: 0, flash: 0, taps: [], sel: 0 }; if (G.g) { SET.sectMet = Object.assign({}, met(), { [id]: 1 }); saveSet(); G.g.begin(G.S); }
     state = 'mini'; stateT = 0; COVER.st = 'mini'; COVER.n = 4; menuQ.length = 0; clearEdges(); eat(['space', 'enter', 'j', 'k', 'h']); M.muffle(false); banner = null; const p = player; if (p) { p.vx = p.vy = 0; p.blocking = false; } logEv('sect:' + id);
   }
   function finish() { const S = G.S, B = best(); G.score = G.g.score(S); G.win = G.g.won(S); G.newBest = G.score > (B[G.id] || 0); if (G.newBest) { B[G.id] = G.score; saveSet(); } if (G.id === 'bar' && G.win) { G.time = Math.round(S.clock / 60); G.record = !B.barT || G.time < B.barT; if (G.record) { B.barT = G.time; saveSet(); } } G.ph = 'end'; G.pt = 0; G.sel = 0; G.taps.length = 0; if (G.win) { A.rank(); A.sting('boss'); G.flash = 6; } else A.tone(300, 90, 0.5, 'square', 0.07); }
   function leave(res) { const o = G.o; if (o.title) { if (G.id === 'menu') { G = null; state = 'title'; stateT = 0; return; } start('menu', { title: true }); return; } const r = { win: !!res && G.win, score: res ? G.score : 0, }; G = null; state = 'play'; stateT = 0; clearEdges(); eat(['space', 'enter', 'j', 'k', 'h']); if (player) player.setState('idle'); o.done && o.done(r); }
-  const rows = () => G.ph === 'menu' ? MENU : G.ph === 'how' ? ['START', G.o.title ? 'NOT NOW' : G.id === 'ride' ? 'LET THEM GO' : 'SNEAK PAST'] : [G.win && !G.o.title ? 'GO ON' : 'AGAIN', G.o.title ? 'BACK' : 'GO ON'].filter((r, i, L) => L.indexOf(r) === i);
-  const rowAt = i => G.ph === 'menu' ? (i === 3 ? { x: CX - 60, y: 234, w: 120, h: 26 } : { x: 60, y: 54 + i * 58, w: 360, h: 50 }) : rows().length === 1 ? { x: CX - 57, y: 212, w: 114, h: 28 } : { x: CX - 118 + i * 122, y: 212, w: 114, h: 28 }, open1 = k => k === 'train' ? !!SET.rode || !!UNLOCKS.kick : !!met()[k];
-  function choose(r) { if (r === 'START' || r === 'AGAIN') { if (r === 'AGAIN') { G.S = G.id === 'ride' ? { cam: -1700 } : { pick: G.S.foes && !G.win ? G.S.foes.map(f => f.k) : null }; G.pops = []; G.parts = []; G.g.begin(G.S); } G.ph = 'play'; G.pt = 0; A.rank(); return; } if (GAME[r] || r === 'train') { if (!open1(r)) { A.tone(200, 140, 0.1, 'square', 0.06); return; } A.rank(); if (r === 'train') { G = null; TRAIN.start({ title: true }); } else start(r, { title: true }); return; } A.tele(); leave(r === 'GO ON'); }
+  const rows = () => G.ph === 'menu' ? MENU : G.ph === 'how' ? (G.o.title ? ['START', 'NOT NOW'] : ['START']) : G.o.title ? ['AGAIN', 'BACK'] : G.win ? ['GO ON'] : G.tries < 1 ? ['TRY AGAIN'] : ['TRY AGAIN', 'GO ON'];
+  const rowAt = i => G.ph === 'menu' ? (i === 4 ? { x: CX - 60, y: 238, w: 120, h: 24 } : { x: 60, y: 48 + i * 47, w: 360, h: 42 }) : rows().length === 1 ? { x: CX - 57, y: 212, w: 114, h: 28 } : { x: CX - 118 + i * 122, y: 212, w: 114, h: 28 }, open1 = k => k === 'john' ? !!SET.johnMet : k === 'train' ? !!SET.rode || !!UNLOCKS.kick : !!met()[k];
+  function choose(r) { if (r === 'START' || r === 'AGAIN' || r === 'TRY AGAIN') { if (r !== 'START') { if (r === 'TRY AGAIN') G.tries++; G.S = G.id === 'ride' ? { cam: -1700 } : { pick: G.S.foes && !G.win ? G.S.foes.map(f => f.k) : null }; G.pops = []; G.parts = []; G.S.tries = G.tries; G.S.ease = Math.min(1.36, 1 + G.tries * 0.12); G.g.begin(G.S); } G.ph = 'play'; G.pt = 0; A.rank(); return; } if (r === 'john' && open1(r)) { G = null; titleChoose('DEMON JOHN'); return; } if (GAME[r] || r === 'train' || r === 'john') { if (!open1(r)) { A.tone(200, 140, 0.1, 'square', 0.06); return; } A.rank(); if (r === 'train') { G = null; TRAIN.start({ title: true }); } else start(r, { title: true }); return; } A.tele(); leave(r === 'GO ON'); }
   function update() {
     if (!G) return; G.t++; G.pt++; G.shake *= 0.84; if (G.shake < 0.4) G.shake = 0; if (G.flash > 0) G.flash--; G.pops = G.pops.filter(p => ++p.n < 50); G.parts = G.parts.filter(p => { p.x += p.vx; p.y += p.vy; p.vy += p.g; return --p.life > 0; });
+    if (G.ph === 'sign') { signSound(G.pt); if (G.g.idle) G.g.idle(G.S); const go = G.taps.length || ['space', 'enter', 'j', 'k'].some(k => buf[k] > 0); G.taps.length = 0; eat(['space', 'enter', 'j', 'k']); clearEdges(); if (go && G.pt > 44) G.pt = Math.max(G.pt, SIGN_T - 10); if (G.pt >= SIGN_T) { G.ph = 'how'; G.pt = 0; } return; }
     let mv = null; for (const [ks, m] of [[['a', 'arrowleft'], 'left'], [['d', 'arrowright'], 'right'], [['w', 'arrowup'], 'up'], [['s', 'arrowdown'], 'down']]) { const on = ks.some(k => held(k)) || (m === 'left' && GP.dx < -0.6) || (m === 'right' && GP.dx > 0.6) || (m === 'up' && GP.dy < -0.6) || (m === 'down' && GP.dy > 0.6); if (on && G.held !== m) { G.held = m; mv = m; } else if (!on && G.held === m) G.held = null; }
     if (G.id === 'bar' && G.ph === 'play') { G.taps.length = 0; if (G.pt > 16) G.g.step(G.S); clearEdges(); return; }                      // (it reads fingers and keys itself)
     const tk = G.id === 'ride' && G.ph === 'play' && buf.k > 0; if (tk) eat(['k']); const go = ['space', 'enter', 'j', 'k'].some(k => buf[k] > 0); if (go) eat(['space', 'enter', 'j', 'k']); clearEdges(); if (G.taps.length > 3) G.taps.length = 3; const tap = G.taps.shift() || null;
@@ -19562,31 +19630,33 @@ const SECT = (() => {
     if (tk) G.S.key = 'turbo'; else if (go) G.S.key = 'hit'; else if (mv) G.S.key = mv; if (tap && G.id === 'ride') { G.press = rideTap(G.S, tap); G.pressT = G.t; } G.g.step(G.S, tap);
   }
   function draw() {
-    if (!G) return; if (G.ph === 'menu') { drawList(); return; } const g = G.g, S = G.S; ctx.save(); if (G.shake) ctx.translate(Math.round(rnd(-1, 1) * G.shake), Math.round(rnd(-1, 1) * G.shake)); g.draw(S); G.parts.forEach(p => FR(p.col, p.x, p.y, p.s, p.s)); ctx.restore(); FR('rgba(8,5,18,.9)', 0, 0, LW, 21); FR(g.col, 0, 20, LW, 1); if (G.ph !== 'how') g.hud(S);
+    if (!G) return; if (G.ph === 'menu') { drawList(); return; } if (G.ph === 'sign') { modeSign(G.pt, G.g.n, G.g.col, G.id === 'ride' ? 'They took the bikes. All of them.' : 'The manager made one last phone call.', G.id === 'ride' ? ['shades', 'blonde', 'dino'] : (G.S.foes || []).map(f => f.k).filter(k => TYPES[k])); return; } const g = G.g, S = G.S; ctx.save(); if (G.shake) ctx.translate(Math.round(rnd(-1, 1) * G.shake), Math.round(rnd(-1, 1) * G.shake)); g.draw(S); G.parts.forEach(p => FR(p.col, p.x, p.y, p.s, p.s)); ctx.restore(); FR('rgba(8,5,18,.9)', 0, 0, LW, 21); FR(g.col, 0, 20, LW, 1); if (G.ph !== 'how') g.hud(S);
     G.pops.forEach(p => { const k = p.n < 5 ? 1 + (5 - p.n) * 0.09 : 1; ctx.globalAlpha = Math.min(1, (50 - p.n) / 12); ctx.textAlign = 'center'; bigText(p.t, cl(p.x, 92, LW - 92), Math.max(38, p.y - Math.min(10, p.n * 0.5)), Math.round((p.big ? 21 : 15) * k), p.col, { glow: false }); ctx.globalAlpha = 1; ctx.textAlign = 'left'; });
     if (G.flash > 0 && SET.flash !== false) { ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(0, 0, LW, LH); } if (G.ph === 'play' && G.pt < 74 && G.id !== 'bar') { ctx.textAlign = 'center'; if (G.pt < 50) bigText(G.pt < 25 ? 'READY' : 'SET', CX, 130, 34, '#ffd23f'); else { ctx.globalAlpha = 1 - (G.pt - 50) / 24; bigText('GO', CX, 130, 44, '#8bc34a'); ctx.globalAlpha = 1; } ctx.textAlign = 'left'; }
-    if (G.ph === 'how') card(g.n, g.col, () => { let y = 86; ctx.font = DESC_F; g.how.forEach(l => { wrapLines(l, 316).forEach((s, i) => { if (!i) FR(g.col, 78, y - 6, 4, 4); ctx.fillStyle = '#fff'; ctx.fillText(s, 88, y); y += 15; }); y += 5; }); ctx.fillStyle = '#ffd23f'; ctx.fillText(G.id === 'ride' ? 'Catch ' + ride.need + ' of the ' + RIDE.TOTAL + ' before the burgers.' : 'They get stronger. Throw out all three.', 88, y + 3); if (!touchy()) { ctx.fillStyle = '#b8aedd'; ctx.fillText(g.keys, 88, y + 19); } });
-    else if (G.ph === 'end' && G.pt > 8) card(G.win ? (G.id === 'ride' ? 'CLASS CAUGHT' : 'THE WAY OUT IS OPEN') : G.S.lost ? (G.id === 'ride' ? 'FLAT TYRE' : 'THROWN OUT') : 'NOT ENOUGH', G.win ? '#8bc34a' : '#ff8a80', () => { ctx.textAlign = 'center'; T2(G.score + (G.id === 'bar' ? ' OF 3 ' : ' ') + g.unit, CX, 104, 26, '#fff'); ctx.font = DESC_F; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.fillText(G.id === 'bar' ? (G.win ? fmtTime(G.time) + (G.record ? '   your best time' : '   best ' + fmtTime(best().barT)) + '     ' : '') + 'streak ' + G.S.best + (G.S.bill ? '     damage $' + G.S.bill : '') : G.newBest ? 'your best so far' : 'your best: ' + (best()[G.id] || 0), CX, 124); ctx.fillStyle = '#e8e0ff'; const L = wrapLines(G.id === 'ride' ? (G.win ? 'They are back in class. All of them signed up for Thursday.' : 'The rest of them are at the burger place already. So is the queue.') : (G.win ? 'THE EMPLOYEE OF THE MONTH saw it through the hatch. He is rattled.' : 'They carried you back in. Hit where their hands are not, block the blue ring, and hit the spot under the red one.'), 300); L.forEach((l, i) => ctx.fillText(l, CX, 148 + i * 15)); if (!G.o.title) { ctx.fillStyle = '#8bc34a'; ctx.fillText('+$' + cash(G) + (G.win ? ' and a prize' : ''), CX, 188); } ctx.textAlign = 'left'; });
+    if (G.ph === 'how') card(g.n, g.col, () => { let y = 86; ctx.font = DESC_F; g.how.forEach(l => { wrapLines(l, 316).forEach((s, i) => { if (!i) FR(g.col, 78, y - 6, 4, 4); ctx.fillStyle = '#fff'; ctx.fillText(s, 88, y); y += 15; }); y += 5; }); ctx.fillStyle = '#ffd23f'; ctx.fillText(G.id === 'ride' ? 'Catch ' + needOf() + ' of the ' + RIDE.TOTAL + ' before the burgers.' : 'They get stronger. Throw out all three.', 88, y + 3); if (!touchy()) { ctx.fillStyle = '#b8aedd'; ctx.fillText(g.keys, 88, y + 19); } });
+    else if (G.ph === 'end' && G.pt > 8) card(G.win ? (G.id === 'ride' ? 'CLASS CAUGHT' : 'THE WAY OUT IS OPEN') : G.S.lost ? (G.id === 'ride' ? 'FLAT TYRE' : 'THROWN OUT') : 'NOT ENOUGH', G.win ? '#8bc34a' : '#ff8a80', () => { ctx.textAlign = 'center'; T2(G.score + (G.id === 'bar' ? ' OF 3 ' : ' ') + g.unit, CX, 104, 26, '#fff'); ctx.font = DESC_F; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.fillText(G.id === 'bar' ? (G.win ? fmtTime(G.time) + (G.record ? '   your best time' : '   best ' + fmtTime(best().barT)) + '     ' : '') + 'streak ' + G.S.best + (G.S.bill ? '     damage $' + G.S.bill : '') : G.newBest ? 'your best so far' : 'your best: ' + (best()[G.id] || 0), CX, 124); ctx.fillStyle = '#e8e0ff'; const L = wrapLines(G.id === 'ride' ? (G.win ? 'They are back in class. All of them signed up for Thursday.' : G.o.title ? 'The rest of them are at the burger place already. So is the queue.' : 'Too many got away. Once more, from the top of the hill: ' + Math.max(8, ride.need - 2 * (G.tries + 1)) + ' will do this time.') : (G.win ? 'THE EMPLOYEE OF THE MONTH saw it through the hatch. He is rattled.' : 'They carried you back in. Hit where their hands are not, block the blue ring, and hit the spot under the red one.' + (G.o.title ? '' : ' They are getting tired too.')), 300); L.forEach((l, i) => ctx.fillText(l, CX, 148 + i * 15)); if (!G.o.title && (G.win || G.tries)) { ctx.fillStyle = '#8bc34a'; ctx.fillText('+$' + cash(G) + (G.win ? ' and a prize' : ''), CX, 188); } ctx.textAlign = 'left'; });
   }
   const cash = q => q.score * (q.id === 'ride' ? 2 : 7);
   function card(n, col, body) { const q = Math.min(1, G.pt / 12); ctx.fillStyle = 'rgba(5,3,14,' + (0.62 * q).toFixed(2) + ')'; ctx.fillRect(0, 0, LW, LH); if (q < 1) return; windowFrame(58, 36, 364, 212, n, col); body(); if (G.ph !== 'end' || G.pt > 34) rows().forEach((r, i) => uiButton('sect' + i, rowAt(i), r, G.sel === i && !touchy(), { align: 'center', size: 11 })); }
-  function drawList() { FR('#0c0818', 0, 0, LW, LH); for (let i = 0; i < 16; i++) FR(i & 1 ? '#130d24' : '#0f0a1d', 0, i * 17, LW, 17); ctx.textAlign = 'center'; bigText('BIG MOMENTS', CX, 36, 26, '#ffd23f', { grad: '#fff6c8' }); ctx.textAlign = 'left'; const D = { ride: ['SPIN CLASS FROM HELL', '#ff9800'], bar: ['THE BAR FIGHT', '#ff5252'], train: ['THE LAST TRAIN', '#4fc3f7'] }; MENU.slice(0, 3).forEach((k, i) => { const r = rowAt(i), ok = open1(k), on = G.sel === i && !touchy(), c = ok ? D[k][1] : '#3d3460'; if (on) pixGlow(r.x, r.y, r.w, r.h, c, 0.7); plate(r.x, r.y, r.w, r.h, on ? '#2f2550' : 'rgba(24,19,40,.95)', c); bigText(ok ? D[k][0] : '? ? ?', r.x + 16, r.y + 24, 17, ok ? c : '#6b6388', { glow: false }); ctx.font = DESC_F; ctx.fillStyle = ok ? '#fff' : '#8d84a8'; ctx.fillText(!ok ? 'you will get there in the story' : k === 'train' ? (SET.fpBest ? 'you have ridden it to the end' : 'mind the gap')   : k === 'bar' && best().barT ? 'all three out in ' + fmtTime(best().barT) : 'your best: ' + (best()[k] || 0) + ' ' + GAME[k].unit.toLowerCase(), r.x + 16, r.y + 41); }); uiButton('sectback', rowAt(3), 'BACK', G.sel === 3 && !touchy(), { align: 'center', size: 11 }); }
+  function drawList() { FR('#0c0818', 0, 0, LW, LH); for (let i = 0; i < 16; i++) FR(i & 1 ? '#130d24' : '#0f0a1d', 0, i * 17, LW, 17); ctx.textAlign = 'center'; bigText('BIG MOMENTS', CX, 34, 26, '#ffd23f', { grad: '#fff6c8' }); ctx.textAlign = 'left'; const D = { ride: ['SPIN CLASS FROM HELL', '#ff9800'], bar: ['THE BAR FIGHT', '#ff5252'], train: ['THE LAST TRAIN', '#4fc3f7'], john: ['DEMON JOHN', '#e53935'] }; MENU.slice(0, 4).forEach((k, i) => { const r = rowAt(i), ok = open1(k), on = G.sel === i && !touchy(), c = ok ? D[k][1] : '#3d3460'; if (on) pixGlow(r.x, r.y, r.w, r.h, c, 0.7); plate(r.x, r.y, r.w, r.h, on ? '#2f2550' : 'rgba(24,19,40,.95)', c); bigText(ok ? D[k][0] : '? ? ?', r.x + 16, r.y + 20, 17, ok ? c : '#6b6388', { glow: false }); ctx.font = DESC_F; ctx.fillStyle = ok ? '#fff' : '#8d84a8'; ctx.fillText(!ok ? (k === 'john' ? 'somebody knocks inside a mirror. there is one on every floor.' : 'you will get there in the story') : k === 'john' ? (SET.john ? 'membership cancelled ' + SET.john + (SET.john > 1 ? ' times' : ' time') : 'he is still a member') : k === 'train' ? (SET.fpBest ? 'you have ridden it to the end' : 'mind the gap')   : k === 'bar' && best().barT ? 'all three out in ' + fmtTime(best().barT) : 'your best: ' + (best()[k] || 0) + ' ' + GAME[k].unit.toLowerCase(), r.x + 16, r.y + 35); }); uiButton('sectback', rowAt(4), 'BACK', G.sel === 4 && !touchy(), { align: 'center', size: 11 }); }
 
   /* ---- where they are in the story ---- */
+  const barLeft = () => story() && dungeon.floor === 2 && !dungeon.rushed && dungeon.rooms.some(q => q.type === 'mini' && q.cleared) && !dungeon.rooms.some(q => q.type === 'boss' && q.cleared);
+  function barDue() { if (!barLeft() || state !== 'play') return false; BRAWL.load(); if (!(dungeon.rushT < 100)) dungeon.rushT = 100; if (dungeon.rushT > 60) { dungeon.rushT = 60; banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 60, T: 60, neon: true }; } return true; }      // (at the boss's door)
   const story = () => !!dungeon && dungeon.story && !cardsOff && !WRONG.on(), prize = (R, x, y) => { R.items = (R.items || []).concat([Object.assign(dgRollItem(false), { x, y, free: true })]); };
   function rideFirst(next) { if (!story() || dungeon.floor !== 1 || dungeon.rode1) return false; dungeon.rode1 = 1; start('ride', { done: r => { const D = dungeon; D.cash += r.score * 2; next(); if (r.win) { const R = dungeon.rooms.find(q => q.type === 'start'); prize(R, 130, 214); } } }); return true; }
-  function step() { if (dungeon && dungeon.floor === 1 && dgRoom() && dgRoom().type === 'boss' && !dungeon.rode1) RIDE.load(); if (!story() || dungeon.floor !== 2 || dungeon.rushed || state !== 'play') return; const R = dgRoom(); if (!R || !R.cleared || R.type === 'boss' || dungeon.next > 0 || dungeon.trans || introCard || lootCard || !dungeon.rooms.some(q => q.type === 'mini' && q.cleared) || dungeon.rooms.some(q => q.type === 'boss' && q.cleared)) return; /* (also if you've already walked on) */ if (dungeon.rushT === undefined) { dungeon.rushT = 200; BRAWL.load(); } if (dungeon.rushT === 110) banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 105, T: 105, neon: true }; if (--dungeon.rushT > 0) return; dungeon.rushed = 1;
+  function step() { if (dungeon && dungeon.floor === 1 && dgRoom() && dgRoom().type === 'boss' && !dungeon.rode1) RIDE.load(); if (!story() || dungeon.floor !== 2 || dungeon.rushed || state !== 'play') return; const R = dgRoom(); if (!R || !R.cleared || R.type === 'boss' || dungeon.next > 0 || dungeon.trans || introCard || lootCard || !barLeft()) return; /* (also if you've already walked on) */ if (dungeon.rushT === undefined) { dungeon.rushT = 200; BRAWL.load(); } if (dungeon.rushT === 110) banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 105, T: 105, neon: true }; if (--dungeon.rushT > 0) return; dungeon.rushed = 1;
     start('bar', { done: r => { const D = dungeon; D.cash += r.score * 7; if (r.win) { D.beat = D.beat || {}; D.beat.bulkerBoss = 1; prize(dgRoom(), CX, 214); player.x = CX - 40; player.y = 224; banner = { a: 'THE WAY OUT IS OPEN', b: 'a prize on the stand', t: 130, T: 130, neon: true }; } saveCheckpoint(); } }); }
   const toXY = t => { const r = cv.getBoundingClientRect(); return [(t.clientX - r.left) / r.width * LW, (t.clientY - r.top) / r.height * LH]; };
   addEventListener('touchstart', ev => { if (state !== 'mini' || !G || paused || menu) return; for (const t of ev.changedTouches) { const el = document.elementFromPoint(t.clientX, t.clientY); if (el && el.closest && el.closest('#bPause')) continue; A.init(); A.resume(); goLandscape(); const q = toXY(t); if (G.id === 'bar' && G.ph === 'play') { BRAWL.down(t.identifier, q[0], q[1]); ev.preventDefault(); continue; } G.taps.push(q); (G.down = G.down || new Map()).set(t.identifier, q[0] > CX ? G.id === 'ride' && G.S.tb >= 100 && q[1] < 138 ? 'turbo' : 'hit' : 'left'); ev.preventDefault(); } }, { capture: true, passive: false });
   addEventListener('touchmove', ev => { if (state !== 'mini' || !G || G.id !== 'bar' || G.ph !== 'play' || paused) return; for (const t of ev.changedTouches) BRAWL.move(t.identifier, ...toXY(t)); ev.preventDefault(); }, { capture: true, passive: false });
   addEventListener('pointermove', ev => { if (ev.pointerType !== 'mouse' || !G || G.id !== 'bar' || !G.mbs || state !== 'mini' || paused) return; for (const b in G.mbs) BRAWL.move('m' + b, ...toXY(ev)); });
   for (const k of ['touchend', 'touchcancel']) addEventListener(k, ev => { if (G && G.id === 'bar') for (const t of ev.changedTouches) BRAWL.up(t.identifier); if (G && G.down) for (const t of ev.changedTouches) G.down.delete(t.identifier); }, { capture: true, passive: true });
-  return { start, update, draw, step, rideFirst, on: () => !!G, st: () => G, id: () => G && G.id, quit: () => { G = null; }, click: (x, y, b) => { if (!G) return; if (G.id === 'bar' && G.ph === 'play') { if (!G.mbs) G.mbs = {}; G.mbs[b || 0] = 1; if (G.mbs[0] && G.mbs[2]) { G.mb = 1; for (const q of [0, 2]) BRAWL.drop('m' + q); } else BRAWL.down('m' + (b || 0), x, y); return; } G.taps.push([x, y]); }, unclick: b => { if (!G || !G.mbs) return; delete G.mbs[b]; G.mb = 0; if (G.id === 'bar') BRAWL.up('m' + b); }, still: () => !!G && G.ph !== 'play' && G.pt > 40 && !G.parts.length && !G.pops.length, playing: () => !!G && G.ph === 'play', met: () => !!SET.rode || !!UNLOCKS.kick || Object.keys(met()).length > 0,
-    back: () => { if (!G) return; if (G.ph === 'play') { G.score = 0; G.win = false; leave(false); } else leave(G.ph === 'end'); }, skip: () => { if (G) { G.score = 0; G.win = false; G.ph = 'how'; leave(false); } }, };
+  return { start, update, draw, step, rideFirst, barDue, stay: () => !!G && !G.o.title, on: () => !!G, st: () => G, id: () => G && G.id, quit: () => { G = null; }, click: (x, y, b) => { if (!G) return; if (G.id === 'bar' && G.ph === 'play') { if (!G.mbs) G.mbs = {}; G.mbs[b || 0] = 1; if (G.mbs[0] && G.mbs[2]) { G.mb = 1; for (const q of [0, 2]) BRAWL.drop('m' + q); } else BRAWL.down('m' + (b || 0), x, y); return; } G.taps.push([x, y]); }, unclick: b => { if (!G || !G.mbs) return; delete G.mbs[b]; G.mb = 0; if (G.id === 'bar') BRAWL.up('m' + b); }, still: () => !!G && G.ph !== 'play' && G.ph !== 'sign' && G.pt > 40 && !G.parts.length && !G.pops.length, playing: () => !!G && G.ph === 'play', met: () => !!SET.rode || !!UNLOCKS.kick || !!SET.johnMet || Object.keys(met()).length > 0,
+    back: () => { if (!G || !G.o.title) return; if (G.ph === 'play') { G.score = 0; G.win = false; leave(false); } else leave(G.ph === 'end'); }, skip: () => { if (G) { G.score = 0; G.win = false; G.ph = 'how'; leave(false); } }, };
 })();
 
-for (const k of ['on', 'update', 'draw', 'still', 'playing', 'back', 'click']) { const f = GAMES4[k]; GAMES4[k] = (...a) => SECT.on() ? SECT[k](...a) : f(...a); } { const f = GAMES4.quit; GAMES4.quit = () => { SECT.quit(); f(); }; }      // state 'mini' is shared
+for (const k of ['on', 'update', 'draw', 'still', 'playing', 'back', 'click', 'stay']) { const f = GAMES4[k]; GAMES4[k] = (...a) => SECT.on() ? SECT[k](...a) : f(...a); } { const f = GAMES4.quit; GAMES4.quit = () => { SECT.quit(); f(); }; }      // state 'mini' is shared
 
 /* ============================== POWER CUT ==============================
    Floor 4: once the first ringleader is out somebody pulls the plug. The house is dark (not the rooms you've finished with the light on, not the living room: candles) until you find the fuse box in the garage.
@@ -19649,7 +19719,7 @@ function render() {
 
   drawWallDamage();
   drawRuin(); drawDecor(); drawRaidFX();
-  drawNight(); drawCritters(); drawTrain(); WRONG.skin();
+  drawNight(); drawCritters(); drawTrain(); WRONG.skin(); WRONG.inside();
   drawBB(debrisLayer);
   props.forEach(o => { if (o.flat && !o.gone) drawProp(o); });   // yoga mats, under everything
   wrecks.forEach(drawWreck);                                      // what's left of the furniture
@@ -20597,7 +20667,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612250202', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612251436', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -21107,9 +21177,9 @@ function boot() {
     pHP: () => player.hp,
     ragOf: () => { const e = enemies.find(z => !z.crowd && (z.held || z.st === 'thrown' || z.st === 'air' || z.st === 'down' || z.st === 'getup' || z.dead)) || enemies.find(z => !z.crowd); if (!e) return null; const r = e.lrag || (e.dead ? e.rag : null); return { st: e.st, dead: !!e.dead, held: !!e.held, holdT: e.holdT || 0, sk: !!(r && r.sk), fly: r ? r.fly || null : null, ang: r && r.sk ? +r.sk.ang.toFixed(2) : null, cz: r && r.sk ? +r.sk.cz.toFixed(1) : null, id: r && r.sk ? (r.sk.id || (r.sk.id = Math.random())) : null, limbW: r && r.sk ? +r.sk.L.reduce((t, l) => t + Math.abs(l.w), 0).toFixed(2) : 0, x: Math.round(e.x) }; },
     hitMeFoe: () => { const e = enemies.find(z => !z.dead && !z.crowd && !z.held) || { x: player.x + 20, y: player.y }; return hitPlayer(e, { dmg: 5, kind: 'white' }); },
-    wrong: () => WRONG, john: () => { const W = dungeon && dungeon.wrong; return { on: WRONG.on(), knocks: WRONG.K.n, wait: WRONG.K.wait, grab: !!WRONG.K.grab, room: W && dungeon.cur, go: W && dungeon.rooms[dungeon.cur].go, miss: W && W.miss, ev: W && W.ev, runs: W && (W.runs || []).length, lose: W && W.lose, tryN: SET.johnTry || 0, beaten: SET.john || 0 }; },
+    wrong: () => WRONG, john: v => { if (v === 'leave' && WRONG.on()) WRONG.leave(false); const W = dungeon && dungeon.wrong; return { on: WRONG.on(), knocks: WRONG.K.n, wait: WRONG.K.wait, grab: !!WRONG.K.grab, room: W && dungeon.cur, go: W && dungeon.rooms[dungeon.cur].go, miss: W && W.miss, ev: W && W.ev, runs: W && (W.runs || []).length, lose: W && W.lose, tryN: SET.johnTry || 0, beaten: SET.john || 0 }; },
     arcadeBack: () => GAMES4.back(), arcade: (id, n) => { if (id === undefined) return GAMES4.st(); GAMES4.start(id, { title: true }); for (let k = 0; k < (n || 0) && GAMES4.on(); k++) GAMES4.update(); return GAMES4.on(); },
-    train: (i, n) => { if (i === 'skip') { const F = TRAIN.st(); if (F) { F.i = TRAIN.SCRIPT.length; F.talk = F.card = null; F.fadeTo = 1; } return !!F; } if (i === 'wreck') { for (const s of 'LRBCF') while (TRAIN.harm(s, 1)); return TRAIN.st().bill; } TRAIN.warm(); TRAIN.start({ title: true }); const F = TRAIN.st(); F.fade = 0; F.i = i || 0; for (let k = 0; k < (n || 0) && TRAIN.on(); k++) { F.hp = F.max; TRAIN.update(); } return TRAIN.on(); },
+    train: (i, n) => { if (i === 'skip') { const F = TRAIN.st(); if (F) { F.sign = 0; F.i = TRAIN.SCRIPT.length; F.talk = F.card = null; F.fadeTo = 1; } return !!F; } if (i === 'wreck') { for (const s of 'LRBCF') while (TRAIN.harm(s, 1)); return TRAIN.st().bill; } TRAIN.warm(); TRAIN.start({ title: true }); const F = TRAIN.st(); F.fade = 0; F.i = i || 0; for (let k = 0; k < (n || 0) && TRAIN.on(); k++) { F.hp = F.max; TRAIN.update(); } return TRAIN.on(); },
     dg: () => dungeon ? { train: dungeon.train, floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), state, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, bg: r.bg, n: r.n, cleared: r.cleared, items: (r.items || []).map(i => ({ kind: i.kind, name: i.name, price: i.price, x: i.x, y: i.y, taken: !!i.taken })) })), room: ROUNDS[round] && ROUNDS[round].room, name: ROUNDS[round] && ROUNDS[round].name } : null,
     dgGo: (dir, down) => { if (dungeon) dgGo(dir, down); },
     dgWarp: id => { if (dungeon) dgEnterRoom(id, null); },
@@ -21154,7 +21224,7 @@ function boot() {
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
     talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
     bannerNow: () => banner ? banner.a : null, stagFoeN: (i, t) => { const e = enemies.filter(z => !z.dead)[i]; if (e) e.setState('stagger', t || 120); },
-    power: v => { if (dungeon) { if (v !== undefined) dungeon.pow = v; return dungeon.pow; } }, quest: () => QUEST, bar: () => BRAWL, sect: (id, n) => { if (id === 'skip') { SECT.skip(); return SECT.on(); } if (id === undefined) return SECT; SECT.start(id, { title: true }); for (let k = 0; k < (n || 0) && SECT.on(); k++) SECT.update(); return SECT.on(); }, pad: v => { if (v) { SET.pad = v; padLabels(); } return padTap() ? 'tap' : 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
+    power: v => { if (dungeon) { if (v !== undefined) dungeon.pow = v; return dungeon.pow; } }, quest: () => QUEST, bar: () => BRAWL, sect: (id, n) => { if (id === 'skip') { if (SECT.on()) SECT.skip(); else GAMES4.skip(); return SECT.on(); } if (id === undefined) return SECT; SECT.start(id, { title: true }); for (let k = 0; k < (n || 0) && SECT.on(); k++) SECT.update(); return SECT.on(); }, pad: v => { if (v) { SET.pad = v; padLabels(); } return padTap() ? 'tap' : 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
     cool: v => { if (v !== undefined) COOL.off = !v; return COOL.drawn; },
     redraw: () => { render(); return DLG.n; },
     stageNo: i => stageOf(i), sceneRound: k => ROUNDS.findIndex(r => r.scene === k),
