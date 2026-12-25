@@ -4927,8 +4927,21 @@ function drawClassTrait() {
 const HP_K = 3.2, BOSS_HP_K = 1.75;
 /* THE DIFFICULTY CURVE (ptbalance.js plays it: on NORMAL a player who only mashes should lose to the bosses, one who defends should win).
    Per floor: how much more health the regulars and the bosses have, and how much harder everybody hits, because the tree makes you stronger all the way. */
-const CURVE = { hp: [1.2, 1.55, 1.85, 2], boss: [2, 1.9, 1.7, 1.3], dmg: [1.3, 1.5, 1.65, 1.75], bdmg: [0.85, 0.9, 0.85, 0.82] };      // (dmg = regulars, bdmg = bosses and what they throw)
+const CURVE = { hp: [1.2, 1.55, 1.85, 2], boss: [2.7, 2.6, 2.3, 1.65], dmg: [1.3, 1.5, 1.65, 1.75], bdmg: [0.76, 0.73, 0.7, 0.62] };      // (dmg = regulars, bdmg = bosses and what they throw)
 const curveAt = k => CURVE[k][clamp((dungeon ? dungeon.floor : stageOf(round)) - 1, 0, 3)];
+/* BOSSES GROW WITH YOU (the owner: "scaling with the player"): `might()` = how much harder you hit than somebody who just walked in (stats, combos, abilities, gear, items), MIGHT0 = what's usual on
+   each floor; `dungeon.form` = how your last boss fights went (over fast = the next one has more, lost = less). Only their health: they don't hit harder for it. */
+const MIGHT0 = [1.07, 1.14, 1.24, 1.42];
+function might() {
+  let k = (1 + perk('dmg')) * (1 + perk('jab') * 0.35 + perk('kick') * 0.25 + perk('heavyK') * 0.35 + perk('quick') * 0.6 + perk('superK') * 0.1 + perk('furyK') * 0.1);
+  const T = CT[CLS]; let n = 0, m = 0; for (const id of learned) { if (ABSURD[id]) m++; else if (T.all.has(id) && !T.free.includes(id) && !BASE_SKILLS.includes(id)) n++; }
+  let tr = 0; for (const sl in gear) if (ITEMS[gear[sl]] && ITEMS[gear[sl]].tr) tr++;
+  return k * (1 + n * 0.018) * (1 + m * 0.08) * (1 + tr * 0.06);
+}
+const bossGrow = () => progression() ? clamp(might() / MIGHT0[clamp((dungeon ? dungeon.floor : stageOf(round)) - 1, 0, 3)], 0.85, 2.6) * (dungeon && dungeon.form || 1) : 1;
+function formAfter(e) {                                    // a boss is down: that took you... (secs = with them really fighting)
+  if (!dungeon || !e.fightN || !progression()) return; const want = e.t.mid ? 34 : 45, secs = Math.max(8, e.fightN / 60); dungeon.form = clamp((dungeon.form || 1) * Math.sqrt(clamp(want / secs, 0.6, 2)), 0.8, 1.5);
+}
 const maxTokens = t => Math.min(3, Math.max(1, (t || 2) + DIFF().tok + (!endlessMode && (dungeon ? dungeon.floor : stageOf(round)) >= 3 ? 1 : 0)));      // how many swing at you at once
 // how often each kind puts its guard up against a light attack (elites and bosses more)
 const GUARD = { shades: 0.12, dino: 0.1, blonde: 0.22, flower: 0.25, bulker: 0.28 };
@@ -5403,7 +5416,7 @@ function pickFinMove() {
 const FIN_BIG = ['backday', 'ripped'];                                        // everybody can do these two...
 const FIN_OWN = { yoga: ['pretzel'], cyc: ['roadrash'], dance: ['lastdance'], kick: ['headsup'], run: ['pulse'], swim: ['cannonball'] };      // ...and one is theirs alone
 let finBag = [];
-const finKills = e => !e.t.boss || e.hp <= Math.max(45, Math.round(e.maxhp * 0.08));
+const finKills = e => !e.t.boss || !(e.type === 'demon' && !e.hell) && e.hp <= Math.max(45, Math.round(e.maxhp * 0.08));
 const finGory = e => gore && !e.t.noGore && !e.t.noSever && finKills(e) && !e.missing.has('head');      // blood off, the police, the kid, a boss who gets up again: the other version
 let impactFrame = 0, speedT = 0, impE = null;         // (impE: who's in a big-hit impact frame besides you)                      // comic-book impact frame (real frames), speed lines
 /* the hit itself: shared by every finisher */
@@ -6384,7 +6397,7 @@ const MUSIC = {
   f2: { f: 'f2', n: 'Synthwave Arcade Rush', by: 'kissan4', bpm: 88, off: 0.314, key: 2, maj: 1 },     b2: { f: 'b2', n: 'Arcade Darkterror', by: 'slimeyfox', bpm: 168.2, off: 0.111, key: 10 },
   f3: { f: 'f3', n: 'Spaceship Arcade Shooter', by: 'Serhii Kliets', bpm: 155, off: 0.201, key: 0 }, b3: { f: 'b3', n: 'Gaming Stream Arcade Session', by: 'Alex Morgan', key: 4 },
   f4: { f: 'f4', n: 'Wrong House', by: 'written for Last Class', bpm: 128, off: 0, key: 9 }, final: { f: 'final', n: 'Chiptune Hard Boss Mode', by: 'nickpanek', key: 8 },
-  wrong: { f: 'wrong', n: 'The Wrong Gym', by: 'written for Last Class', key: 1 }, john: { f: 'john', n: 'Dinner Time', by: 'written for Last Class', bpm: 150, off: 0, key: 1 },
+  wrong: { f: 'wrong', n: 'The Wrong Gym', by: 'written for Last Class', key: 1 }, john: { f: 'john', n: 'Dinner Time', by: 'written for Last Class', bpm: 150, off: 0, key: 1 }, hell: { f: 'hell', n: 'Everybody Out', by: 'written for Last Class', bpm: 168, off: 0, key: 1 },
   arcade: { f: 'arcade', n: 'High Score', by: 'written for Last Class', bpm: 144, off: 0, key: 0, maj: 1 },
   train: { f: 'train', n: 'The Last Train', by: 'written for Last Class', bpm: 140, off: 0, key: 4 },
   shop: { f: 'shop', n: 'Members Only', by: 'written for Last Class', bpm: 96, off: 0, key: 5, maj: 1 }
@@ -6402,7 +6415,7 @@ function wantMusic() {
   if (state === 'scene' && scene && scene.open) return 'class';
   if (state === 'fp') return 'train'; if (state === 'mini') return SECT.id() === 'ride' ? 'b1' : SECT.id() === 'bar' ? 'b2' : 'arcade';
   if (!dungeon || ['title', 'eve', 'select', 'wake', 'credits', 'over', 'ending'].includes(state)) return null;
-  if (WRONG.on()) return state === 'dgend' || WRONG.quiet() ? null : enemies.some(e => !e.dead && e.type === 'demon') ? 'john' : 'wrong';
+  if (WRONG.on()) return state === 'dgend' || WRONG.quiet() ? null : enemies.some(e => !e.dead && e.type === 'demon') ? (enemies.some(e => e.hell && !e.dead) ? 'hell' : enemies.some(e => e.boilT > 0) ? 'wrong' : 'john') : 'wrong';
   const R = dungeon.rooms && dungeon.rooms[dungeon.cur], fl = Math.min(4, dungeon.floor || 1);
   if (state === 'scene' && dungeon.story && fl === 1 && R && R.type === 'start') return 'class';
   if (R && R.type === 'boss' && !R.cleared && enemies.some(e => !e.dead && e.t.boss)) return fl === 4 ? 'final' : 'b' + fl;
@@ -6419,7 +6432,7 @@ function stepMusic() {
   let want = SET.music > 0 && M.on && A.on ? wantMusic() : null;
   if (want && FM.bad[MUSIC[want].f]) want = null;
   const wantF = want && MUSIC[want].f;
-  { const b = wantF && enemies.find(e => e.t && e.t.boss && !e.dead), r = b ? 1 + 0.035 * ((b.phase || 1) - 1) + (b.last ? 0.04 : 0) : 1; FM.rate += (r - FM.rate) * 0.08; if (Math.abs(r - FM.rate) < 0.003) FM.rate = r; }
+  { const b = wantF && enemies.find(e => e.t && e.t.boss && !e.dead), r = b ? b.hell ? (b.last ? 1.05 : 1) : 1 + 0.035 * ((b.phase || 1) - 1) + (b.last ? 0.04 : 0) : 1; FM.rate += (r - FM.rate) * 0.08; if (Math.abs(r - FM.rate) < 0.003) FM.rate = r; }
   if (want !== FM.cur) FM.cur = want;
   const vol = (SET.music / 10) * 0.45 * FM.mix * (FM.muffled ? 0.35 : 1) * (document.hidden ? 0 : 1);
   for (const k in FM.els) {
@@ -6660,7 +6673,8 @@ function stepBossHZ() {
   const p = player, pa = p.airY || 0;
   for (const h of bhz.slice()) {
     h.t++;
-    if (h.type === 'wait') { if (h.t >= h.T) { h.dead = true; h.go(); } }
+    if (h.type === 'own') h.step(h);                          // (carries its own rules and its own drawing: hell.js)
+    else if (h.type === 'wait') { if (h.t >= h.T) { h.dead = true; h.go(); } }
     else if (h.type === 'shot') {
       h.x += h.vx; h.y += h.vy;
       if (h.wave) h.y += Math.sin(h.t * h.wave[1]) * h.wave[0];
@@ -6795,6 +6809,7 @@ const CHAKRA = ['#e53935', '#ff9800', '#ffd23f', '#43a047', '#1e88e5', '#3949ab'
 /* ---- drawing: warnings on the floor (under everyone), the things themselves (over) ---- */
 function drawBossFloor() {
   for (const h of bhz) {
+    if (h.type === 'own') { h.floor && h.floor(h); continue; }
     if (h.type === 'lane') {
       const warnK = Math.min(1, h.t / h.warn), live = h.t > h.warn, blink = !live && h.warn - h.t < 10 && (h.t >> 1) % 2;
       ctx.globalAlpha = live ? 0.55 : 0.12 + 0.18 * warnK; ctx.fillStyle = live ? (h.col || '#ff1744') : blink ? '#ffffff' : (h.col || '#ff5252');
@@ -6823,10 +6838,11 @@ function drawBossFloor() {
 function drawBossHZ() {
   const lit = [];
   for (const h of bhz) {
+    if (h.type === 'own') { h.over && h.over(h); continue; }
     const X = Math.round(h.x), Y = Math.round(h.y - (h.z || 0));
     if (h.type === 'shot' || h.type === 'lob' || h.type === 'drop') {
       const sp = h.t * (h.ground ? Math.abs(h.vx || 0) * 0.12 : 0.3), K = h.kind;
-      if (K === 'none') continue; else if (K === 'claw' || K === 'hook') WRONG.hz(h);
+      if (K === 'none') continue; else if (K === 'claw' || K === 'hook') WRONG.hz(h); else if (K === 'boil' || K === 'soul') HELL.hz(h);
       else if (K === 'kettle') { FR('#263238', X - 5, Y - 9, 10, 9); FR('#455a64', X - 4, Y - 8, 3, 3); const hx = Math.round(Math.cos(sp) * 3); FR('#263238', X - 3 + hx, Y - 13, 6, 2); FR('#263238', X - 3 + hx, Y - 12, 1, 3); FR('#263238', X + 2 + hx, Y - 12, 1, 3); }
       else if (K === 'plate') { ctx.fillStyle = '#212121'; ctx.beginPath(); ctx.ellipse(X, Y - 9, 9, 9, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#616161'; ctx.beginPath(); ctx.ellipse(X, Y - 9, 3, 3, 0, 0, 7); ctx.fill(); FR('#9e9e9e', X + Math.round(Math.cos(sp) * 6) - 1, Y - 9 + Math.round(Math.sin(sp) * 6) - 1, 2, 2); }
       else if (K === 'lid') { const w = 3 + Math.abs(Math.cos(sp * 0.6)) * 6; ctx.fillStyle = '#263238'; ctx.beginPath(); ctx.ellipse(X, Y - 8, w + 1, 9, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#90a4ae'; ctx.beginPath(); ctx.ellipse(X, Y - 8, w, 8, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#cfd8dc'; ctx.beginPath(); ctx.ellipse(X - 1, Y - 9, w * 0.62, 5.4, 0, 0, 7); ctx.fill(); FR('#546e7a', X - 1, Y - 10, 3, 4); }
@@ -7827,7 +7843,7 @@ function fmtTime(s) { s = Math.round(s); return (s / 60 | 0) + ':' + String(s % 
 function saveCheckpoint() {
   if (dungeon && (!dungeon.story || dungeon.wrong)) return;               // AFTER HOURS runs aren't saved, and nothing is behind the mirror
   if ((round <= 0 && !dungeon) || endlessMode || tutorial || !player) return;
-  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, late: dungeon.late, glass: dungeon.glass, glassF: dungeon.glassF, dared: dungeon.dared,
+  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, johnLost: dungeon.johnLost, form: dungeon.form, late: dungeon.late, glass: dungeon.glass, glassF: dungeon.glassF, dared: dungeon.dared,
                          rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items, lay: r.lay, bg: r.bg, sec: r.sec, secHp: r.secHp, hid: r.hid, tag: r.tag, lv: r.lv, lead: r.lead, nm: r.nm })) } : null;
   putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
@@ -7879,7 +7895,7 @@ function continueRun() {
   enemies = []; spawnQ = []; shots = []; pickups = []; clearBlood(); clearScene();
   if (dungeon) {                                        // the story crawl: back into the room you were in (an old save: the start of its area)
     scene = null; lesson = null;
-    if (cp.dg) { Object.assign(dungeon, { floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, wrongAt: cp.dg.wrongAt, late: cp.dg.late, glass: cp.dg.glass, glassF: cp.dg.glassF, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
+    if (cp.dg) { Object.assign(dungeon, { floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, wrongAt: cp.dg.wrongAt, johnLost: cp.dg.johnLost, form: cp.dg.form, late: cp.dg.late, glass: cp.dg.glass, glassF: cp.dg.glassF, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
     else { dgGenFloor(Math.max(1, Math.min(4, cp.stage || stageOf(cp.round)))); dungeon.rooms[0].visited = true; }
     ROUNDS = dungeon.rounds; roomMemo = {};
     dgQuiet = true; startRound(); dgQuiet = false;
@@ -8264,8 +8280,9 @@ function spawnEnemy(type) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const e = new Actor(t.spr, side < 0 ? WALL_L - 44 : WALL_R + 44, rnd(DEPTH_TOP + 4, FLOOR_BOT - 6));
   e.type = type; e.t = t;
-  const curve = endlessMode ? 1 : t.boss ? curveAt('boss') : ngPlus ? Math.max(1, curveAt('hp')) : curveAt('hp');
+  const curve = endlessMode ? 1 : t.boss ? curveAt('boss') * bossGrow() : ngPlus ? Math.max(1, curveAt('hp')) : curveAt('hp');
   e.hp = e.maxhp = Math.round(t.hp * (t.boss ? BOSS_HP_K : HP_K) * DIFF().hp * endlessK() * curve);
+  if (type === 'demon') e.hp = e.maxhp = Math.round(e.maxhp * WRONG.mercy());
   e.xpK = 1 / curve;                                      // (more health isn't more experience)
   e.limbDmg = {};
   e.missing = new Set(); e.hop = false; e.crawl = false;
@@ -8715,7 +8732,7 @@ function enemyGuard(e, mv) {
   return true;
 }
 function playerHit(e, mv) {
-  const p0 = player;
+  const p0 = player; if (e.boilT) return;
   if (e.st === 'techroll') { if (!(e.missT > classTime)) { e.missT = classTime + 20; say(e.x, e.y - 40, 'MISS', '#9fd0ff'); } return; }
   if (!e.crowd) haptic(mv.knockdown || mv.name === 'heavy' ? [16, 0.5] : [7, 0.25], true);
   if (mv.name === 'l3' && perk('kick3') && !mv.knockdown) mv = Object.assign({}, mv, { knockdown: true });
@@ -8936,6 +8953,8 @@ function knockDown(e) {
 }
 
 function killEnemy(e) {
+  if (e.type === 'demon' && !e.dead) { if (HELL.wake(e)) return; HELL.freed(e); }      // his first death isn't one (hell.js)
+  if (e.t.boss && !e.dead && !e.crowd) formAfter(e);
   if (!e.dead && !e.crowd) fxKO(e, player.face || 1);
   if (!e.dead && e.took) payBack(e);
   if (goreX && !e.dead && !e.crowd && !e.finLock && Math.random() < 0.3) spawnGibs(e, player.face || 1);   // EXTRA: sometimes, a big kill spills
@@ -10424,6 +10443,7 @@ function startEMove(e, name) {
    phase 2 (60%) she calls friends and speeds up,
    phase 3 (28%) she goes for a PR - faster again, wider volleys, chained rushes. */
 function bossPhase(e) {
+  e.fightN = (e.fightN || 0) + 1;
   const k = e.hp / e.maxhp, ph = e.t.phases;
   if (!ph) return;
   if (!e.phase) e.phase = 1;
@@ -10618,6 +10638,7 @@ function landThud(e, k) {                              // coming down off a leap
 function updateEnemy(e) {
   trackSteps(e); heavySteps(e);
   if (e.sqT > 0) e.sqT--;
+  if (e.boilT) { HELL.boil(e); return; }                             // DEMON JOHN between his two halves
   if (e.held) {
     e.animT++; e.holdT = (e.holdT || 0) + 1;
     if (e.holdT === 30 || (e.holdT > 30 && e.holdT % 70 === 0)) say(e.x, e.y - (e.baseZ || 0) - 74, pick(['PUT ME DOWN!', 'LET GO!', 'HEY HEY HEY!', 'NOT THE HAIR!', 'I CAN WALK!']), '#fff');
@@ -11064,7 +11085,7 @@ function update() {
   if (paused || mapOpen) { clearEdges(); return; }
   if (WRONG.hold()) return;                            // he has you by the ankle (wrong.js)
   if (stepMoments()) return;                           // a boss's entrance holds the fight
-  WRONG.step();
+  WRONG.step(); HELL.step();
   if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); GAMES4.dare(); SECT.step(); POWER.step(); }
   simT++;
   if (flashScreen > 0) flashScreen--;
@@ -17578,7 +17599,8 @@ const JOHN = (() => {
   const JS = 4 / 3, RW = 216, RH = 150, OX = 108, OY = 141, TAU = Math.PI * 2;
   const hex = c => { const v = parseInt(c.slice(1), 16); return (255 << 24 | (v & 255) << 16 | (v >> 8 & 255) << 8 | v >> 16) >>> 0; };
   // 0 nothing, 1 orange, 2 brown, 3 blue, 4 green, 5 red, 6 black, 7 white, 8 orange further back, 9 gum, 10 throat, 11 claw, 12 blue shade, 13 shirt, 14 its far sleeve, 15 blood on it, 16 old blood
-  const COL = ['#000000', '#ff9800', '#795548', '#2196f3', '#4caf50', '#f44336', '#000000', '#ffffff', '#e58600', '#c2185b', '#4a0410', '#0a060c', '#1976c8', '#f4f1ea', '#cfc9c4', '#c0121f', '#7d0a16'].map(hex), SHADE = ['#000000', '#c96a00', '#553a30', '#1565b0', '#357a38', '#b71c1c', '#000000', '#c9bdb0', '#b05a00', '#7a0f38', '#22020a', '#000000', '#0f4f94', '#b9b2b0', '#98918f', '#7d0a16', '#4a050d'].map(hex);
+  const COL = ['#000000', '#ff9800', '#795548', '#2196f3', '#4caf50', '#f44336', '#000000', '#ffffff', '#e58600', '#c2185b', '#4a0410', '#0a060c', '#1976c8', '#f4f1ea', '#cfc9c4', '#c0121f', '#7d0a16', '#8f2318', '#d8532c', '#ffd27a', '#4a0c10', '#ffb347'].map(hex), SHADE = ['#000000', '#c96a00', '#553a30', '#1565b0', '#357a38', '#b71c1c', '#000000', '#c9bdb0', '#b05a00', '#7a0f38', '#22020a', '#000000', '#0f4f94', '#b9b2b0', '#98918f', '#7d0a16', '#4a050d', '#4a0f0c', '#8f2318', '#d8532c', '#24060a', '#c2481f'].map(hex);
+      // 17 a blister, 18 its thin skin, 19 the light in it, 20 a hole in something that looks out of him, 21 what's inside
   const INK = hex('#140a18'), IDX = { o: 1, b: 2, u: 3, g: 4, r: 5, '#': 6, w: 7, W: 7 };
   const lin = (a, b, k) => a + (b - a) * k, cl = (v, a, b) => v < a ? a : v > b ? b : v, ez = k => k * k * (3 - 2 * k);
   let HEAD = null, HIPS = null, cv0 = null, g0 = null, im0 = null, px0 = null, pic = new Uint8Array(RW * RH), who = new Uint8Array(RW * RH), key = null;
@@ -17589,6 +17611,45 @@ const JOHN = (() => {
     A.hips.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] !== '.') HIPS.push([88 - A.px - x, 145 - A.py - y, IDX[r[x]]]); });
     cv0 = document.createElement('canvas'); cv0.width = RW; cv0.height = RH; g0 = cv0.getContext('2d', { willReadFrequently: true }); im0 = g0.createImageData(RW, RH); px0 = new Uint32Array(im0.data.buffer);
   }
+
+  /* ---------- BOILING: the second half of the fight ----------
+     His skin (`e.peelK` 0..1 = how much of it has come off) lets go in patches; what's under it seethes and shines from inside. Bulges crawl through his neck and arms (`tube`), blisters swell up and
+     burst (`b.bl`), and there are faces and hands in there that want out (`b.out`). No flames on him: the light comes from within. `tu` / `tv` = where on his skin a pixel is, so the pattern stays with the limb. */
+  const NZ = (() => {                                      // a 128 x 128 tile of soft noise, evenly spread over 0..1
+    const N = 128, A = new Float32Array(N * N); let q = 91; const rn = () => (q = (q * 16807) % 2147483647) / 2147483647;
+    for (const [c, w] of [[16, 1], [8, 0.8], [4, 0.45]]) { const m = N / c, G = Float32Array.from({ length: m * m }, rn); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = x / c | 0, j = y / c | 0, a = x / c - i, b = y / c - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), g = (I, J) => G[(J % m) * m + I % m]; A[y * N + x] += w * ((g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v); } }
+    const I = Array.from(A.keys()).sort((a, b) => A[a] - A[b]); I.forEach((k, i) => { A[k] = i / I.length; }); return A;
+  })();
+  const tu = new Uint8Array(RW * RH), tv = new Uint8Array(RW * RH); let PK = 0, BT = 0, TU = 0, NX = 0, NH = 1;
+  const MEAT = [['#2a070d', '#4d0d14', '#7d1a1c', '#a92d25', '#d8532c', '#ff9a3c', '#ffe3a0'], ['#1c1418', '#2c2024', '#40302f', '#5a4038', '#a8482a', '#ff9a3c', '#ffe3a0']].map(L => L.map(hex));      // (blood off: a crust with embers under it)
+  const FACE = ['..lllll..', '.lllllll.', 'lhhlllhhl', 'lhghlhghl', 'lhhlllhhl', '.lllllll.', '.llhhhll.', '.lhggghl.', '.lhggghl.', '..lhhhl..', '...lll...'];
+  function stepBoil(e, b) {
+    const k = e.peelK || 0, hot = e.boilT ? 2.4 : 1; b.pk = k; if (!k && !e.boilT) { b.bl = b.out = null; return; }
+    if (!b.bl) { b.bl = []; b.out = []; } b.pops = b.pops || [];
+    if (b.bl.length < 5 + k * 9 && Math.random() < 0.16 * hot) { const c = ['armN', 'armF', 'neck', 'body', 'body', 'legN', 'legF', 'neck'][Math.random() * 8 | 0]; b.bl.push({ c, s: 0.12 + Math.random() * 0.72, o: Math.random() * 2 - 1, t: 0, T: 26 + Math.random() * 46, r: 2 + Math.random() * (c === 'body' ? 3.6 : 2.4) }); }
+    b.bl = b.bl.filter(q => { if (++q.t < q.T) return true; if (q.x !== undefined) b.pops.push([q.x, q.h, q.r]); return false; });
+    if (b.out.length < (e.boilT ? 5 : 3) && Math.random() < 0.035 * hot) { const face = Math.random() < 0.5; b.out.push(face ? { f: 1, c: ['body', 'body', 'neck', 'body'][Math.random() * 4 | 0], s: 0.25 + Math.random() * 0.5, o: Math.random() - 0.5, t: 0, T: 60 + Math.random() * 70 } : { a: (Math.random() < 0.5 ? -1 : 1) * (0.2 + Math.random() * 1.1), s: 0.2 + Math.random() * 0.7, L: 13 + Math.random() * 12, w: Math.random() * 6, t: 0, T: 50 + Math.random() * 60 }); }
+    b.out = b.out.filter(q => ++q.t < q.T);
+  }
+  const spot = (b, q) => { const c = q.c === 'body' ? CL.body : b[q.c], n = c.n || c.x.length, t = q.s * (n - 1), i = Math.min(n - 2, t | 0), k = t - i, dx = c.x[i + 1] - c.x[i], dh = c.h[i + 1] - c.h[i], D = Math.hypot(dx, dh) || 1, w = (q.c === 'body' ? 7 : 4.4) * (q.o || 0); return [c.x[i] + dx * k - dh / D * w, c.h[i] + dh * k + dx / D * w]; };
+  function hands(b, T, back) {                             // somebody in there has an arm out
+    b.out.forEach((q, i) => { if (q.f || (i & 1) !== (back ? 1 : 0)) return; const k = Math.sin(Math.PI * q.t / q.T), a0 = upTo(T, q.s), n = 7, L = q.L * Math.min(1, k * 1.3); let x = a0[0], h = a0[1];
+      for (let j = 1; j <= n; j++) { const a = q.a + Math.sin(b.t * 0.21 + q.w + j * 0.6) * 0.28; x += Math.sin(a) * L / n * 1.25; h += Math.cos(a) * L / n; dot(x, h, 2.5 - j * 0.12, j > n - 1 ? 18 : 17, back ? 1 : 9); }
+      dot(x, h, 2.6, 18, back ? 1 : 9); for (let j = -2; j <= 2; j++) { const a = q.a + j * 0.42 + Math.sin(b.t * 0.3 + j + q.w) * 0.16; line(x + Math.sin(a) * 2, h + Math.cos(a) * 2, x + Math.sin(a) * (6.5 * k + 1.5), h + Math.cos(a) * (6.5 * k + 1.5), 18, back ? 1 : 9); } });
+  }
+  function boilOver(b, T, fk) {                            // on top of him: blisters, faces, hands
+    b.bl.forEach(q => { const p = spot(b, q), k = Math.sin(Math.min(1, q.t / q.T * 1.08) * Math.PI * 0.55), r = q.r * k, last = q.T - q.t < 7; q.x = p[0]; q.h = p[1]; if (r < 1) return; dot(p[0], p[1], r + 0.5, 17, 9); dot(p[0], p[1], r - 0.6, last ? 19 : 18, 9); if (r > 1.8) dot(p[0] - r * 0.3, p[1] + r * 0.35, r * 0.34, last ? 19 : 21, 9); });
+    b.out.forEach(q => { if (!q.f) return; const p = spot(b, q), k = Math.min(1, Math.sin(Math.PI * q.t / q.T) * 1.5), z = 0.5 + 0.75 * k, w = FACE[0].length, H = FACE.length, open = 1 + 0.35 * Math.sin(b.t * 0.23 + q.s * 9); if (k < 0.15) return; dot(p[0], p[1], 5.4 * z, 17, 9);
+      for (let y = -Math.ceil(H * z / 2); y <= H * z / 2; y++) for (let x = -Math.ceil(w * z / 2); x <= w * z / 2; x++) { const i = Math.round(x / z * (fk < 0 ? -1 : 1) + (w - 1) / 2), Y = y / z, j = Math.round((Y > 1 ? 1 + (Y - 1) / open : Y) + (H - 1) / 2), c = FACE[j] && FACE[j][i]; if (!c || c === '.') continue; const X = Math.round(p[0] + x - ox), V = Math.round(OY - p[1] + y); if (X < 0 || V < 0 || X >= RW || V >= RH) continue; const o = V * RW + X; pic[o] = c === 'l' ? 18 : c === 'h' ? 20 : k > 0.6 ? 19 : 21; who[o] = 9; } });
+    hands(b, T, false);
+  }
+  function under(b, o, x, y, p, M) {                       // the colour of a pixel of his when some of the skin is gone (0 = as it was)
+    const U = tu[o] & 127, V = tv[o] & 127, s = NZ[V * 128 + U], cloth = p >= 13 && p <= 16, k = cloth ? PK * 0.8 : p === 2 ? PK * 0.72 : PK; if (s > k) return s < k + 0.05 && k > 0.02 ? M[5] : 0;
+    const t = b.t, n = NZ[((V + (t >> 2)) & 127) * 128 + ((U + (t >> 4)) & 127)] * 0.62 + NZ[((V * 2 - (t >> 1)) & 127) * 128 + ((U * 2 + 37) & 127)] * 0.38 + 0.09 * Math.sin(t * 0.13 - y * 0.09) + (s > k - 0.03 ? 0.2 : 0);
+    if (cloth && gore && Math.abs(V - 64) < 22 && U % 9 < 2 && n < 0.66) return U % 9 ? BONE[1] : BONE[0];
+    return n < 0.3 ? M[0] : n < 0.46 ? M[1] : n < 0.62 ? M[2] : n < 0.75 ? M[3] : n < 0.84 ? M[4] : n < 0.92 ? M[5] : M[6];
+  }
+  const BONE = ['#e0cfae', '#a58d6c'].map(hex);
 
   /* ---------- the chains ---------- */
   const chain = n => ({ x: new Float32Array(n), h: new Float32Array(n), u: new Float32Array(n), v: new Float32Array(n), n });
@@ -17607,10 +17668,14 @@ const JOHN = (() => {
     bite(P, w, a, r) { P.kH = 0.4; const u = ez(Math.min(1, w * 1.25)); if (!a) { P.head = [lin(22, -8, u), lin(59, 70, u)]; P.ha = lin(0, -0.5, u); P.mo = u; P.neck = [lin(-5, -14, u), 34]; P.NH = [46, 38]; P.wob = 1.6; } else { const q = ez(1 - r); P.head = [lin(20, 70, q), lin(56, 20, q)]; P.neck = [lin(-5, 14, q), 32]; P.ha = 0.3 * q; P.mo = r ? 0.1 * q : 0.02; P.kH = r ? 0.16 : 0.8; P.hip = [6, 15]; } },
     run(P, w, a, r) { if (!a) { const u = ez(Math.min(1, w * 1.3)); P.hip = [lin(0, -10, u), lin(17, 12, u)]; P.neck = [-12, lin(37, 24, u)]; P.head = [lin(22, 10, u), lin(59, 38, u)]; P.ha = -0.15; P.NH = [lin(40, 6, u), 12]; P.FH = [-44, 16]; P.FS = [-24, 24]; P.NS = [10, 24]; P.wob = 2 + 3 * w; P.mo = 0.35 * u; } else { P.hip = [0, 14]; P.neck = [6, 28]; P.head = [40, lin(38, 52, r)]; P.ha = 0.1; P.mo = 0.8 * (1 - r); P.NS = [20, 30]; P.NH = r ? [44, 28] : [62, 44]; P.FS = [-10, 32]; P.FH = r ? [-37, 50] : [54, 62]; P.ca = -0.5; P.cf = 0.2; P.wob = 3; P.kN = P.kF = 0.3; P.kH = 0.3; P.gait = a ? 1 - r : 0; } },
     roar(P, w, a) { const u = a ? 1 : w; P.head = [lin(22, 4, u), lin(59, 78, u)]; P.ha = -0.75 * u; P.mo = a ? 1 : 0.2; P.NH = [50, 78]; P.FH = [-56, 78]; P.NS = [26, 42]; P.FS = [-26, 42]; P.ca = -1.4; P.cf = -0.3; P.wob = a ? 4 : 1; },
+    kneel(P) { P.hip = [0, 10]; P.neck = [4, 20]; P.head = [24, 13]; P.ha = 0.95; P.mo = 0.25; P.NH = [36, 3]; P.FH = [-30, 3]; P.NS = [18, 18]; P.FS = [-14, 18]; P.ca = 1.1; P.cf = 1.1; P.wob = 0.15; P.spread = 22; },
+    swell(P) { P.hip = [0, 13]; P.neck = [-3, 27]; P.head = [22, 27]; P.ha = 0.75; P.mo = 0.55; P.NH = [16, 21]; P.FH = [2, 24]; P.NS = [26, 24]; P.FS = [-26, 24]; P.ca = 0.5; P.cf = 0.4; P.wob = 3.6; P.spread = 28; },
+    split(P) { P.hip = [6, 20]; P.neck = [-2, 42]; P.head = [-16, 74]; P.ha = -1.15; P.mo = 1; P.NH = [56, 58]; P.FH = [-60, 60]; P.NS = [30, 42]; P.FS = [-32, 42]; P.ca = -1.7; P.cf = -0.6; P.wob = 5; P.spread = 32; P.kN = P.kF = P.kH = 0.4; },
+    pour(P) { P.hip = [-4, 14]; P.neck = [4, 26]; P.head = [38, 36]; P.ha = 0.16; P.mo = 1; P.NH = [30, 8]; P.FH = [-34, 8]; P.NS = [24, 22]; P.FS = [-22, 22]; P.ca = 0.6; P.cf = 0.6; P.wob = 3.2; P.spread = 32; P.kH = 0.35; },
     lurk(P) { P.hip = [0, 12]; P.neck = [-8, 24]; P.head = [14, 34]; P.NH = [30, 10]; P.FH = [-40, 12]; P.NS = [18, 20]; P.FS = [-22, 20]; P.wob = 0.5; },
     fall(P) { P.hip = [0, 34]; P.neck = [0, 46]; P.head = [6, 20]; P.ha = 0.9; P.mo = 1; P.NH = [34, 2]; P.FH = [-34, 4]; P.NS = [18, 40]; P.FS = [-18, 40]; P.ca = 0.9; P.cf = 1.2; P.wob = 2; }
   };
-  const ANIM = { jslice: 'slice', jquick: 'slice2', jheld: 'slice', jcross: 'cross', jbite: 'bite', jrun: 'run', dashJ: 'run', roarJ: 'roar', bbackJ: 'lurk', jdark: 'roar', jceil: 'lurk', dinner: 'roar', jlurk: 'lurk', jfall: 'fall' };
+  const ANIM = { jslice: 'slice', jquick: 'slice2', jheld: 'slice', jcross: 'cross', jbite: 'bite', jrun: 'run', dashJ: 'run', roarJ: 'roar', bbackJ: 'lurk', jdark: 'roar', jceil: 'lurk', dinner: 'roar', jboil: 'swell', jsouls: 'split', jhands: 'cross', jpour: 'pour', hellout: 'split', jlurk: 'lurk', jfall: 'fall' };
   function aim(e, b) {
     const P = rest(), t = b.t, sp = Math.hypot(e.mvx || 0, e.mvy || 0), mv = e.move, low = e.maxhp > 0 && e.hp < e.maxhp * 0.3 ? 1 : 0;
     // hanging in the water: nothing is ever still, nothing moves together
@@ -17663,6 +17728,7 @@ const JOHN = (() => {
     b.hx = X + fk * hx; b.hh = (b.hh === undefined || fr ? hh : b.hh + (hh - b.hh) * 0.4); b.hipA = P.rag || Math.sin(b.t * 0.05) * 0.05 + vx * 0.02;
     const ta = P.ha + sway * 0.02 * fk; b.hv = (b.hv + (ta - b.ha) * (P.kH + 0.05)) * 0.74; b.ha = fr ? ta : b.ha + b.hv; b.mo += (P.mo - b.mo) * (P.mo > b.mo ? 0.3 : 0.6);
     b.ca = b.ca === undefined ? P.ca : b.ca + (P.ca - b.ca) * 0.35; b.cf = b.cf === undefined ? P.cf : b.cf + (P.cf - b.cf) * 0.35;
+    if (e.peelK || e.boilT || b.pk) stepBoil(e, b);
     b.dr = (b.dr + 1) % 64;                                // the drop on the end of his neck
   }
 
@@ -17677,10 +17743,10 @@ const JOHN = (() => {
   /* ---------- the picture ---------- */
   let ox = 0;                                             // the world x (in his pixels) at the left edge of the picture
   function dot(X, H, r, c, id, c2) {
-    const x = X - ox, y = OY - H, r2 = r * r + 0.4; for (let j = Math.ceil(y - r - 0.5); j <= y + r + 0.5; j++) { if (j < 0 || j >= RH) continue; for (let i = Math.ceil(x - r - 0.5); i <= x + r + 0.5; i++) { if (i < 0 || i >= RW) continue; const a = i - x, b = j - y; if (a * a + b * b > r2) continue; const o = j * RW + i; pic[o] = c; who[o] = id; } }
+    const x = X - ox, y = OY - H, r2 = r * r + 0.4; for (let j = Math.ceil(y - r - 0.5); j <= y + r + 0.5; j++) { if (j < 0 || j >= RH) continue; for (let i = Math.ceil(x - r - 0.5); i <= x + r + 0.5; i++) { if (i < 0 || i >= RW) continue; const a = i - x, b = j - y; if (a * a + b * b > r2) continue; const o = j * RW + i; pic[o] = c; who[o] = id; if (PK) { tu[o] = TU + id * 31; tv[o] = 64 + (a * NX - b * NH) * 1.5; } } }
   }
   function tube(c, w, col, id, from) {                     // w = widths along it; from = where the second colour starts
-    for (let i = from || 0; i < c.n - 1; i++) { const dx = c.x[i + 1] - c.x[i], dh = c.h[i + 1] - c.h[i], n = Math.max(1, Math.ceil(Math.hypot(dx, dh) / 1.1)); for (let k = 0; k <= n; k++) { const s = (i + k / n) / (c.n - 1), q = s * (w.length - 1), j = Math.min(w.length - 2, q | 0); dot(c.x[i] + dx * k / n, c.h[i] + dh * k / n, lin(w[j], w[j + 1], q - j), typeof col === 'function' ? col(s) : col, id); } }
+    for (let i = from || 0; i < c.n - 1; i++) { const dx = c.x[i + 1] - c.x[i], dh = c.h[i + 1] - c.h[i], n = Math.max(1, Math.ceil(Math.hypot(dx, dh) / 1.1)), D = Math.hypot(dx, dh) || 1; NX = -dh / D; NH = dx / D; for (let k = 0; k <= n; k++) { const s = (i + k / n) / (c.n - 1), q = s * (w.length - 1), j = Math.min(w.length - 2, q | 0), z = PK ? 1 + BT * Math.max(0, Math.sin(s * 8 - tube.t * 0.15 + id * 1.7)) : 1; TU = s * 74; dot(c.x[i] + dx * k / n, c.h[i] + dh * k / n, lin(w[j], w[j + 1], q - j) * z, typeof col === 'function' ? col(s) : col, id); } }
   }
   function line(x0, h0, x1, h1, c, id) { const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(h1 - h0)))); for (let k = 0; k <= n; k++) { const x = Math.round(lin(x0, x1, k / n) - ox), y = Math.round(OY - lin(h0, h1, k / n)); if (x >= 0 && x < RW && y >= 0 && y < RH) { const o = y * RW + x; pic[o] = c; who[o] = id; } } }
   // the claws, as drawn: lines from the wrist (forward, up), long ones first
@@ -17690,7 +17756,7 @@ const JOHN = (() => {
   function head(b, fk) {
     const f = fk < 0 ? -1 : 1, N = b.neck, jx = N.x[N.n - 1], jh = N.h[N.n - 1], mo = b.mo, a0 = b.ha - mo * 0.34, a1 = b.ha + mo * 0.62, sq = Math.max(0.35, Math.abs(fk));
     const C = [[Math.cos(a0), Math.sin(a0)], [Math.cos(a1), Math.sin(a1)]], pt = (p, j) => [jx + f * sq * (p[0] * C[j][0] + p[1] * C[j][1]), jh - p[0] * C[j][1] + p[1] * C[j][0]];
-    b.eye = pt([15, 4], 0);
+    b.eye = pt([15, 4], 0); b.mouth = pt([13, -6], 0);
     if (mo > 0.06) {                                       // the inside of his mouth: a wedge from the hinge to the two rows of teeth
       const h = pt([1, 0], 0), u = pt([12, -5], 0), d = pt([10, -7], 1), n = 26; for (let i = 0; i <= n; i++) { const x = lin(u[0], d[0], i / n), y = lin(u[1], d[1], i / n), m = 14; for (let k = 0; k <= m; k++) dot(lin(h[0], x, k / m), lin(h[1], y, k / m), 0.9, i > n * 0.45 && i < n * 0.8 && k < m * 0.75 ? 9 : 10, 6); }
     }
@@ -17698,7 +17764,7 @@ const JOHN = (() => {
       const [c, s] = C[j]; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; const L = HMAP(j);
       [[L.f0, L.h0], [L.f1, L.h0], [L.f0, L.h1], [L.f1, L.h1]].forEach(p => { const q = pt(p, j); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
       for (let y = Math.max(0, Math.floor(OY - y1) - 1); y <= Math.min(RH - 1, Math.ceil(OY - y0) + 1); y++) for (let x = Math.max(0, Math.floor(x0 - ox) - 1); x <= Math.min(RW - 1, Math.ceil(x1 - ox) + 1); x++) {
-        const u = (x + ox - jx) * f / sq, v = OY - y - jh, p = Math.round(u * c - v * s), q = Math.round(u * s + v * c); if (p < L.f0 || p > L.f1 || q < L.h0 || q > L.h1) continue; const k = L.d[(q - L.h0) * L.w + p - L.f0]; if (k) { const o = y * RW + x; pic[o] = k & 15; who[o] = k > 15 ? 16 : j ? 5 : 6; } }
+        const u = (x + ox - jx) * f / sq, v = OY - y - jh, p = Math.round(u * c - v * s), q = Math.round(u * s + v * c); if (p < L.f0 || p > L.f1 || q < L.h0 || q > L.h1) continue; const k = L.d[(q - L.h0) * L.w + p - L.f0]; if (k) { const o = y * RW + x; if (PK) { tu[o] = p * 2 + 40; tv[o] = q * 2 + 70; } pic[o] = k & 15; who[o] = k > 15 ? 16 : j ? 5 : 6; } }
     }
     if (mo > 0.2) {                                        // and the long ones he keeps folded away
       const T = (p, j, l, d) => { const a = pt(p, j), q = pt([p[0] + d[0] * l, p[1] + d[1] * l], j); line(a[0], a[1], q[0], q[1], 7, 6); line(a[0] - f, a[1], (a[0] + q[0]) / 2 - f, (a[1] + q[1]) / 2, 7, 6); };
@@ -17720,33 +17786,34 @@ const JOHN = (() => {
   function sleeve(b, c, arm, T, side, col, id, L) { const a = upTo(T, 0.72), z = [arm.x[1], arm.h[1]], d = Math.hypot(z[0] - a[0], z[1] - a[1]), sag = Math.max(0, 9 - d * 0.16); a[0] += b.fk * side * 3; cloth(c, a, [(a[0] + z[0]) / 2, (a[1] + z[1]) / 2 - sag + Math.sin(b.t * 0.07 + side) * 1.2], z, side > 0 ? [5.4, 4.6, 5.4, 7.6] : [6, 5.4, 5.4, 5.6], col, id, L); }
   const HM = []; function HMAP(j) { if (HM[j]) return HM[j]; const L = HEAD.filter(p => p[3] === j), f0 = Math.min(...L.map(p => p[0])), f1 = Math.max(...L.map(p => p[0])), h0 = Math.min(...L.map(p => p[1])), h1 = Math.max(...L.map(p => p[1])), w = f1 - f0 + 1, d = new Uint8Array(w * (h1 - h0 + 1)); L.forEach(p => { d[(p[1] - h0) * w + p[0] - f0] = p[2] + (p[4] ? 16 : 0); }); return (HM[j] = { f0, f1, h0, h1, w, d }); }
   function raster(e, b) {
-    if (!HEAD) parts(); pic.fill(0); who.fill(0); const fk = b.fk; ox = Math.round(b.x) - OX;
+    if (!HEAD) parts(); pic.fill(0); who.fill(0); const fk = b.fk; ox = Math.round(b.x) - OX; PK = b.pk || 0; BT = b.bl ? 0.16 + 0.3 * (e.boilT ? 1 : PK * 0.5) : 0; tube.t = b.t; if (b.bl && !PK) PK = 0.001;
     tube(b.armF, [4.2, 5, 5.2, 4.6, 3.8, 3.2], 8, 1, 1); claws(b.armF, CF, b.cf || 0, fk, 1);
-    const T = trunk(b); sleeve(b, CL.far, b.armF, T, -1, 14, 2, STAIN.far);
+    const T = trunk(b); if (b.bl) hands(b, T, true); sleeve(b, CL.far, b.armF, T, -1, 14, 2, STAIN.far);
     const leg = (c, id, o) => { tube(c, [5, 4.8, 4.6, 5, 5.4], s => s < 0.46 ? o : 2, id); const n = c.n - 1; for (let k = 0; k < 5; k++) dot(c.x[n] + fk * k * 1.3, Math.max(2.4, c.h[n] - 1), 3 - k * 0.2, 2, id); };
     leg(b.legF, 2, 8);
     cloth(CL.body, T.w, upTo(T, 0.5), T.n, [7.2, 6.8, 7, 8.4, 7.6], 13, 3, STAIN.body);
-    { const c = Math.cos(b.hipA), s = Math.sin(b.hipA), f = fk < 0 ? -1 : 1, q = Math.max(0.4, Math.abs(fk)); for (const p of HIPS) { const x = p[0] * q, X = b.hx + f * (x * c + p[1] * s), H = b.hh - x * s + p[1] * c; for (let k = 0; k < 2; k++) { const i = Math.round(X - ox + (k ? 0.5 : 0)), j = Math.round(OY - H); if (i >= 0 && i < RW && j >= 0 && j < RH) { pic[j * RW + i] = p[2]; who[j * RW + i] = 3; } } } }
+    { const c = Math.cos(b.hipA), s = Math.sin(b.hipA), f = fk < 0 ? -1 : 1, q = Math.max(0.4, Math.abs(fk)); for (const p of HIPS) { const x = p[0] * q, X = b.hx + f * (x * c + p[1] * s), H = b.hh - x * s + p[1] * c; for (let k = 0; k < 2; k++) { const i = Math.round(X - ox + (k ? 0.5 : 0)), j = Math.round(OY - H); if (i >= 0 && i < RW && j >= 0 && j < RH) { pic[j * RW + i] = p[2]; who[j * RW + i] = 3; if (PK) { tu[j * RW + i] = p[0] * 2 + 20; tv[j * RW + i] = p[1] * 2 + 90; } } } } }
     leg(b.legN, 4, 1);
     // his collar, and what runs down from it
     { const x = b.neck.x[0], h = b.neck.h[0] - 4, l = 6 + Math.min(10, b.dr * 0.22); for (let i = -3; i <= 3; i++) line(x + i, h, x + i, h - (i === 0 || i === 2 ? l : 1), 15, 5); if (b.dr > 46) dot(x, h - l - (b.dr - 46) * (b.dr - 46) * 0.16, 1.2, 15, 5); }
     tube(b.neck, [5, 5.6, 4.8, 4.6, 4.8, 4.6, 5.2, 6], 1, 5); head(b, fk);
-    tube(b.armN, [7.4, 6.4, 5.4, 5.2, 4.2, 3.4], 1, 7, 1); claws(b.armN, CN, b.ca || 0, fk, 7); sleeve(b, CL.near, b.armN, T, 1, 13, 8, STAIN.near);
+    tube(b.armN, [7.4, 6.4, 5.4, 5.2, 4.2, 3.4], 1, 7, 1); claws(b.armN, CN, b.ca || 0, fk, 7); sleeve(b, CL.near, b.armN, T, 1, 13, 8, STAIN.near); if (b.bl) boilOver(b, T, fk);
   }
   const RED = ['#c0121f', '#7d0a16', '#a9b0a8', '#8a928c'].map(hex);      // blood, old blood; with blood off: dirt
   const RIM = {}, CLAW = hex('#5b4a58');                   // (the claws are black, and so is his room: a dull edge on one side)
-  function finish(mode) {                                  // the pieces, as colours: an ink line round them, a shadow where one lies over another, the neon on the outer edges
+  function finish(mode, b) {                                  // the pieces, as colours: an ink line round them, a shadow where one lies over another, the neon on the outer edges
     const N = RW * RH; px0.fill(0);
     if (mode && mode !== 'red') { const c = mode === 'warnB' ? hex('#4fc3f7') : mode === 'warnR' ? hex('#ff2b2b') : mode === 'ghostR' ? hex('#ff3b3b') : mode === 'sil' ? hex('#050208') : hex('#ffffff'), ring = mode[0] === 'w' && mode[1] === 'a' || mode === 'sil';
       for (let y = 2; y < RH - 2; y++) for (let x = 2; x < RW - 2; x++) { const o = y * RW + x; if (pic[o]) { px0[o] = c; continue; } if (ring && (pic[o - 1] || pic[o + 1] || pic[o - RW] || pic[o + RW] || pic[o - 2] || pic[o + 2] || pic[o - RW * 2] || pic[o + RW * 2] || pic[o - RW - 1] || pic[o - RW + 1] || pic[o + RW - 1] || pic[o + RW + 1])) px0[o] = c; }
       g0.putImageData(im0, 0, 0); return; }
     COL[15] = gore ? RED[0] : RED[2]; COL[16] = gore ? RED[1] : RED[3]; SHADE[15] = gore ? RED[1] : RED[3];
-    const NN = NIGHT.N || NEON.gym, A = RIM[NN.a] || (RIM[NN.a] = hex(NN.a)), B = RIM[NN.b] || (RIM[NN.b] = hex(NN.b));
+    const M = MEAT[gore ? 0 : 1], seethe = PK > 0 && b.bl, hot = seethe && b.t % 10 < 5; const NN = NIGHT.N || NEON.gym, A = RIM[NN.a] || (RIM[NN.a] = hex(NN.a)), B = RIM[NN.b] || (RIM[NN.b] = hex(NN.b));
     for (let y = 1; y < RH - 1; y++) { let first = -1, last = -1;
       for (let x = 1; x < RW - 1; x++) { const o = y * RW + x, p = pic[o], w = who[o];
         if (!p) { const s = q => pic[q] && who[q] < 11, c = q => pic[q] && who[q] > 10; if (c(o - 1) || c(o - RW)) { px0[o] = CLAW; continue; } if (s(o - 1) || s(o + 1) || s(o - RW) || s(o + RW)) { px0[o] = INK; if (first < 0) first = o; last = o; } continue; }
         if (w > 10) { px0[o] = COL[11]; continue; }
         const l = who[o - 1], r = who[o + 1], u = who[o - RW], d = who[o + RW], over = (l > w && l < 11) || (r > w && r < 11) || (u > w && u < 11) || (d > w && d < 11);
+        if (seethe && w < 9 && p < 17 && p !== 6 && p !== 7 && p !== 11) { if (p === 9 || p === 10) { px0[o] = p === 9 ? M[6] : hot ? M[5] : M[4]; continue; } const c = under(b, o, x, y, p, M); if (c) { px0[o] = over ? M[c === M[6] ? 4 : c === M[5] ? 3 : 0] : c; continue; } if (PK > 0.5 && p !== 1) { px0[o] = SHADE[p]; continue; } }
         px0[o] = over ? SHADE[p] : (p === 1 && !pic[o + RW]) ? COL[8] : COL[p];
       }
       if (first >= 0 && !ATQ.low) { px0[first] = A; px0[last] = B; } }
@@ -17755,7 +17822,7 @@ const JOHN = (() => {
   }
   function paint(e, x, y, mode) {
     const b = body(e); if (!b.P) stepBody(e); if (e.sil) mode = 'sil';      // (not yet: only his shape)
-    const k = b.n + (mode || '') + (NIGHT.N ? NIGHT.N.a : ''); if (key !== k || paint.b !== b) { if (paint.b !== b || paint.n !== b.n) raster(e, b); finish(mode); key = k; paint.b = b; paint.n = b.n; }
+    const k = b.n + (mode || '') + (NIGHT.N ? NIGHT.N.a : ''); if (key !== k || paint.b !== b) { if (paint.b !== b || paint.n !== b.n) raster(e, b); finish(mode, b); key = k; paint.b = b; paint.n = b.n; }
     const sx = Math.round(b.x) - OX - e.x / JS; DC.drawImage(cv0, 0, 0, RW, RH, x + sx * JS, y - OY * JS, RW * JS, RH * JS);
   }
   const DOLL = { sprName: 'demon', st: 'idle', face: 1, x: 0, y: 0, animT: 0 };
@@ -17861,15 +17928,15 @@ const WRONG = (() => {
     const at = clamp((o.title ? K.at : D0.wrongAt) | 0, 0, LAST - 1), k0 = from === 'gym' || ROOMS[from] && ROOMS[from].draw && ROOMS[from].indoor !== false && !['street', 'alley', 'park', 'carpark', 'metro'].includes(from) ? from : 'locker', kinds = ROOM.map((q, i) => i === 0 ? k0 : i === 1 && k0 === 'locker' ? 'spin' : i === 2 && k0 === 'locker' ? 'locker' : q.k);
     const rooms = kinds.map((k, i) => { const n = {}; if (i < LAST) ['w', 'e', 'n', 's'].forEach(d => { n[d] = i + 1; }); return { id: i, x: i, y: 0, lv: 0, type: i === LAST ? 'boss' : 'wrong', cleared: false, seen: true, visited: false, n, bg: k, seed: (Math.random() * 1e6) | 0 }; });
     dungeon = { story: D0.story, floor: f, F: Object.assign({}, D0.F || DG_FLOORS[0], { name: 'THE OTHER SIDE' }), rooms, cash: D0.cash, items: D0.items, kills: D0.kills || 0, roomsCleared: D0.roomsCleared, cur: null, trans: null, train: 2, dry: 0, best: D0.best, t0: o.title ? classTime : D0.t0,
-                john: D0.john, wrong: { was, t: 0, drips: [], ghost: null, ev: null, dark: 0.6, darkTo: 0.6, lose: 0, out: 0, hung: [], shut: 0, blink: 0, open: 0, pop: 0, prints: [], runs: [], back: at > 0 } };
+                john: D0.john, form: D0.form, johnLost: o.title ? K.lostN || 0 : D0.johnLost || 0, wrong: { was, t: 0, drips: [], ghost: null, ev: null, dark: 0.6, darkTo: 0.6, lose: 0, out: 0, hung: [], shut: 0, blink: 0, open: 0, pop: 0, prints: [], runs: [], back: at > 0 } };
     ROUNDS = dungeon.rounds = kinds.map((k, i) => ({ name: i === LAST ? 'THE COLD STORE' : NUM[LAST - i] + (i === LAST - 1 ? ' DOOR LEFT' : ' DOORS LEFT'), sub: ROOM[i].sub, wave: [], tokens: i === LAST ? 1 : 2, music: 'none', mood: 3, stage: 1, room: k, dg: true }));
-    if (at > 0) p.hp = Math.max(p.hp, Math.round(p.maxhp * 0.75)); dressHusks(); sickReset();
+    if (at > 0) p.hp = Math.max(p.hp, Math.round(p.maxhp * 0.75)); dressHusks(); sickReset(); HELL.reset();
     roomMemo = {}; SET.johnMet = true; SET.johnTry = 0; saveSet(); logEv('wronggym'); RPT.key = NIGHT.key = DP.room = '';
     dgEnterRoom(at, null); p.x = LW / 2; p.y = mid(); p.iframes = 40; K.white = 30; state = 'play'; stateT = 0;
   }
   function leave(won) {
     const p = player, W = dungeon.wrong, w = W.was, cash = dungeon.cash, D1 = dungeon; bpats = []; bhz = []; SPECIAL = null; slowMo = 0; focus = null; M.muffle(false); W.lose = W.out = 0; JOHN.DOLL.jpose = null; RPT.key = NIGHT.key = DP.room = '';
-    sickReset(); const back = won ? 0 : clamp(D1.cur - 1, 0, LAST - 1); if (w.title) K.at = back; else w.D.wrongAt = back;
+    sickReset(); HELL.reset(); const back = won ? 0 : clamp(D1.cur - 1, 0, LAST - 1); const lostN = won ? 0 : D1.cur === LAST ? (D1.johnLost || 0) + 1 : D1.johnLost || 0; if (w.title) { K.at = back; K.lostN = lostN; } else { w.D.wrongAt = back; w.D.johnLost = lostN; }
     if (w.title) { if (won) { SET.john = (SET.john || 0) + 1; saveSet(); } D1.won = won; D1.t1 = classTime; state = 'dgend'; stateT = 0; enemies = []; if (won) A.rank(); else A.ko(); return; }
     dungeon = w.D; ROUNDS = w.R; roomMemo = w.memo; dungeon.cash = cash; dungeon.roomsCleared = D1.roomsCleared; dungeon.cur = null; const q = dgQuiet; dgQuiet = true; dgEnterRoom(w.cur, null); dgQuiet = q;
     p.x = clamp(w.x, WALL_L + 20, WALL_R - 20); p.y = DEPTH_TOP + 16; p.dead = false; p.hp = Math.min(p.maxhp, Math.max(won ? p.hp : 0, Math.round(p.maxhp * (won ? 0.7 : 0.45)))); if (dungeon.late && !won) p.hp = Math.min(p.maxhp, Math.max(p.hp, w.hp)); dungeon.john = won ? 2 : 1; p.iframes = 60; p.setState(won ? 'idle' : 'down', won ? 0 : 60); K.white = 40; dungeon.knocked = dungeon.cur + ':' + dungeon.visits;
@@ -17913,7 +17980,8 @@ const WRONG = (() => {
   const hungFor = (id, rn) => {                            // what hangs from the ceiling: more every room (`who` = which body: 0-6 the regulars, 7 a spare, 8 = you)
     const Q = ROOM[id], X = [66, 124, 186, 296, 356, 414], L = [], nx = numAt(), far = X.map((x, i) => [x, i]).filter(([x]) => id > 7 || Math.abs(x - nx) > 40).sort(() => rn() - 0.5);
     far.slice(0, Q.body).forEach(([x], i) => L.push([x + (rn() - 0.5) * 18 | 0, 46 + rn() * 26 | 0, 'hung', Q.who[i % Q.who.length]])); const H = 2 + id; for (let i = 0; i < H; i++) { const x = 34 + (LW - 68) * (i + 0.5) / H + (rn() - 0.5) * 20 | 0; if (!L.some(l => Math.abs(l[0] - x) < 12)) L.push([x, 34 + rn() * 34 | 0, 'hook', 0]); } return L; };
-  const guard = e => e.type === 'demon' && bpats.some(P => P.e === e && !P.arena) ? 0.35 : 1;      // running through the dark or coming off the ceiling he's all arms: wait until he stands still
+  const mercy = () => Math.max(0.55, 1 - 0.15 * (dungeon && dungeon.johnLost || 0));      // every time he gets you, his first bar is a bit shorter the next time
+  const guard = e => e.type === 'demon' && bpats.some(P => P.e === e && !P.arena && !/^(jboil|jsouls|jhands|jpour)$/.test(P.name)) ? 0.35 : 1;      // running through the dark or coming off the ceiling he's all arms: wait until he stands still
   function rush(dir, y, warn, o) { const W = dungeon.wrong; W.runs = W.runs || []; const g = ghost(dir > 0 ? WALL_L - 80 : WALL_R + 80, y, dir); W.runs.push(Object.assign({ e: g, dir, t: 0, warn, hit: false, v: 6.6 }, o || {})); bLane(y, dir, warn, 'john', 0, { fire: 0, col: '#ff3b3b' }); S.breath(dir > 0 ? WALL_L : WALL_R); A.teleRed(); return g; }
   function ghost(x, y, face) { return { sprName: 'demon', x, y, face, st: 'idle', f: 0, airY: 0, mvx: 0, mvy: 0, maxhp: 0, hp: 0, animT: 0, ghost: true, sil: true, t: TYPES.demon }; }
   function runStep(r) {                                    // him, going through the room from wall to wall
@@ -18162,7 +18230,7 @@ const WRONG = (() => {
   }
   function drawArm() { const a = TR.arm, p = player; if (!a || !p) return; const k = a.t < 9 ? JOHN.ez(a.t / 9) : 1 - JOHN.ez((a.t - 9) / 16); if (k > 0.03) armTo(p.x - a.face * 5, p.y - 40 - (p.airY || 0), p.x + a.face * 92, a.y - 24, k, 5, a.t * 0.4); }
 
-  return { rects, zones, frame, inside, due, calls, glassRoom, GL, C, on, K, guard, knock, step, hold, bossIn, enter, leave, won, cleared, lost, entered, SICK, sickOn, infect, cure, sickReset, sickBar, busy, quiet, wide, left, unlock, ROOM, LAST, WHOZ, husk, skin, dark, actors, front, over, hang, lamps, hz, rush, stepArm, drawArm, S, chance, bodies };
+  return { rects, zones, frame, inside, due, calls, glassRoom, GL, C, on, K, guard, mercy, knock, step, hold, bossIn, enter, leave, won, cleared, lost, entered, SICK, sickOn, infect, cure, sickReset, sickBar, busy, quiet, wide, left, unlock, ROOM, LAST, WHOZ, husk, skin, dark, actors, front, over, hang, lamps, hz, rush, stepArm, drawArm, S, chance, bodies };
 })();
 
 /* ---------- THE HUSKS: what is left of the members ---------- (the regulars' own moves; they don't talk, don't hurry and don't stay down) */
@@ -18246,6 +18314,154 @@ ROOMSOUND.wrong = { g: 1.5, verb: 'pool', step: 'wet', beds: [{ hum: 41, v: 0.05
 ROOMSOUND.meat = ROOMSOUND.wrong;
 AMBEV.chain = o => { for (let i = 0; i < 5; i++) { const f = 1500 + Math.random() * 1500; A.osc({ f0: f, f1: f * 0.98, d: 0.12, v: 0.012, at: i * (0.07 + Math.random() * 0.08), out: o, room: 0.6 }); } };
 AMBEV.drag = o => { A.nz({ d: 1.6, v: 0.05, f: 260, f1: 180, type: 'bandpass', q: 1.2, atk: 0.3, out: o }); A.nz({ d: 0.12, v: 0.08, f: 160, at: 1.7, out: o, room: 0.6 }); };
+
+/* ============================== HELL WANTS OUT ==============================
+   DEMON JOHN's second half (the owner: his skin peels off and what's under it boils, "almost like hell itself tries to escape its body"; no flames on him). When his first bar is empty he doesn't die
+   (`wake`, called by killEnemy): he goes down on his knees, it gets quiet, the skin starts to split, the bar fills up again, and he comes back with new moves, faster, in a room whose floor has opened.
+   How he looks: demon.js, BOILING (`e.peelK`). Here: the change (`boil`, `e.boilT` = its tick), the moves (PATS), what they leave in the room (`own` hazards: they carry their own step / floor / over),
+   the floor with the light under it (`crack`), the ones who fly out of him in the end (`souls`). e.hell = 1 from then on. */
+const HELL = (() => {
+  const H = { k: 0, to: 0, t: 0 }, JS = JOHN.JS, col = () => gore ? '#ff7a2c' : '#ffb347', T0 = 230;
+  const S = {
+    blub(x, v) { A.from(x, () => { for (let i = 0; i < 3; i++) { const f = 120 + Math.random() * 160; A.osc({ f0: f, f1: f * 2.3, d: 0.09, v: 0.13 * v, at: i * 0.05 + Math.random() * 0.04, room: 0.3 }); } A.nz({ d: 0.06, v: 0.06 * v, f: 500, type: 'bandpass', q: 2 }); }); },
+    tear(x) { A.from(x, () => { for (let i = 0; i < 9; i++) A.nz({ d: 0.05, v: 0.2, f: 900 + Math.random() * 1600, type: 'bandpass', q: 1.6, at: i * 0.035, room: 0.3 }); A.osc({ f0: 90, f1: 50, d: 0.4, v: 0.2 }); }); },
+    all(x, v) { A.from(x, () => { for (let i = 0; i < 7; i++) { const f = 260 + Math.random() * 720; A.osc({ f0: f * 0.7, f1: f * (0.9 + Math.random() * 0.5), d: 1.3 + Math.random() * 0.6, v: 0.045 * v, type: i & 1 ? 'sawtooth' : 'triangle', room: 0.9, at: Math.random() * 0.16 }); } A.nz({ d: 1.4, v: 0.16 * v, f: 700, f1: 2400, type: 'bandpass', q: 1.4, atk: 0.2, room: 0.9 }); }); },      // everybody in there at once
+    pour(x) { A.from(x, () => { A.nz({ d: 1.7, v: 0.26, f: 380, f1: 900, type: 'bandpass', q: 0.8, atk: 0.15, room: 0.6 }); A.osc({ f0: 64, f1: 88, d: 1.6, v: 0.24, type: 'sawtooth', grit: true }); }); }
+  };
+  const john = () => enemies.find(e => e.type === 'demon' && !e.dead), at = (c, i, e) => [c.x[i] * JS, e.y - (e.airY || 0) - c.h[i] * JS];
+  const own = o => { bhz.push(Object.assign({ type: 'own', t: 0, x: 0, y: 0 }, o)); return bhz[bhz.length - 1]; };
+
+  /* ---------- the change ---------- */
+  function wake(e) {                                       // true = he isn't dead yet
+    if (e.boilT) { e.hp = Math.max(1, e.hp); return true; } if (e.hell || e.noHell || modOn('glass')) return false;
+    Object.assign(e, { hp: 1, boilT: 1, hp1: e.maxhp, queue: [], hasToken: false, fold: null, lrag: null, finRag: null, finLock: false, airY: 0, vx: 0, roarDue: 0, brokenT: 0, pips: 0, frozenT: 0, burnT: 0 }); if (SET.music > 0 && A.on) fmEl('hell'); e.setState('idle'); e.jpose = 'kneel'; e.move = null; e.moveName = null;
+    bpats = []; bhz = []; SPECIAL = null; e.x = clamp(e.x, WALL_L + 50, WALL_R - 50); M.muffle(true); S.tear(e.x); shake = Math.max(shake, 6); ART.slow = Math.max(ART.slow, 24); ART.slowMax = 24; logEv('boil'); if (dungeon) dungeon.hellSeen = 1;
+    if (WRONG.on()) { const W = dungeon.wrong; W.darkTo = 0.9; W.cap = { a: '', b: 'he stopped moving.', t: 0, T: 74 }; }
+    return true;
+  }
+  function flake(e, n) {                                   // his skin, coming off
+    const b = e.jb; if (!b) return; for (let i = 0; i < n; i++) { const c = pick([b.armN, b.armF, b.neck, b.legN, b.neck]), j = Math.random() * c.n | 0, [x, y] = at(c, j, e), s = rnd(0, 1);
+      ofx.push({ k: 'chunk', mat: 'plastic', x, y: e.y + rnd(-3, 4), z: Math.max(3, e.y - y), vx: rnd(-1.8, 1.8), vy: rnd(-0.4, 0.4), vz: rnd(0.8, 3.2), w: s < 0.4 ? 5 : 3, h: 2, col: s < 0.55 ? '#ff9800' : s < 0.8 ? '#e58600' : '#e9e2d6', rot: rnd(0, 6), vr: rnd(-0.3, 0.3), b: 0.2, life: 400, max: 400, M: MAT_FX.plastic }); }
+  }
+  function boil(e) {                                       // instead of updateEnemy, while it lasts
+    const t = ++e.boilT, p = player, W = WRONG.on() ? dungeon.wrong : null, max = Math.round(e.hp1 * 1.05 / Math.sqrt(WRONG.mercy())); e.mvx = e.mvy = 0; e.vx = 0; e.st = 'idle'; e.hasToken = false; e.face = p.x < e.x ? -1 : 1; e.poise = e.maxpoise;
+    if (t < 58) { e.jpose = 'kneel'; if (t === 40) S.blub(e.x, 0.7); }
+    else if (t < 152) {
+      const k = (t - 58) / 94; e.jpose = 'swell'; e.peelK = 0.5 * k * k + (t > 58 ? 0.03 : 0); H.to = k * 0.6; e.maxhp = max; e.hp = Math.max(1, Math.round(max * k)); shake = Math.max(shake, 1 + k * 5); if (t === 58) { S.tear(e.x); if (W) W.cap = { a: '', b: 'something in him is still moving.', t: 0, T: 90 }; }
+      if (t % (k > 0.5 ? 6 : 11) === 0) { flake(e, 2 + k * 3 | 0); S.blub(e.x, 0.5 + k); jolt(e.x, 0.2 + k * 0.4); } if (t % 23 === 0) WRONG.S.whisper(e.x); if (t % 30 === 0) WRONG.S.heart(0.6 + k); if (t === 118) S.all(e.x, 0.5);
+      if (t % 26 === 0) haptic([[20 + k * 40], 0.4 + k * 0.5]);
+    }
+    else if (t === 152) {                                  // it splits
+      e.jpose = 'split'; e.hp = e.maxhp = max; H.to = 1; M.muffle(false); S.all(e.x, 1.5); WRONG.S.shriek(e.x, 1.4); A.boom && A.from(e.x, () => A.boom(1.1)); flake(e, 26); shake = 16; flashScreen = 8; hitStop = 10; CHROMA.t = Math.max(CHROMA.t, 14); PCAM.kick = Math.max(PCAM.kick, 0.22); haptic([[120, 40, 240], 1]); jolt(e.x, 1); dust(e.x, e.y, 18, 0);
+      [0, 1, 2, 3].forEach(i => ring(e.x, e.y - 24, i & 1 ? '#fff3c4' : col(), 6 + i * 9, 90 + i * 46)); props.forEach(o => { if (!o.gone && o.heavy < 9) punt(o, sgn(o.x - e.x || 1) * 6, 0, 4); });
+      if (Math.abs(p.x - e.x) < 140 && !p.dead) p.vx += (p.x >= e.x ? 1 : -1) * 9; p.iframes = Math.max(p.iframes || 0, 60);
+      e.phase = 3; e.hell = 1; e.last = false; e.lastSp = false; e.spN = 0; e.sigAt = classTime; e.punT = 0; bossPlate(e, 'IT IS NOT OVER', 'HELL WANTS OUT'); if (W) { W.darkTo = 0.64; W.cap = null; } const x = clamp(p.x + (p.x < LW / 2 ? 46 : -46), WALL_L + 20, WALL_R - 20); pickups.push({ x, y: clamp(p.y, DEPTH_TOP + 10, FLOOR_BOT - 8), t: 0, burger: true });
+    }
+    else if (t < T0) { e.peelK = Math.min(0.86, e.peelK + 0.02); if (t % 9 === 0) { flake(e, 2); shake = Math.max(shake, 3); } }
+    else { const Q = TYPES.demon.hellKit; e.boilT = 0; e.hp = e.maxhp; e.peelK = 0.86; e.jpose = null; e.windK = 0.74; e.extraShots = 0; e.steadyAt = classTime + 200; e.arenaT = 200; e.t = Object.assign({}, TYPES.demon, { speed: TYPES.demon.speed * 1.5, near: Q.near, far: Q.far, special: 'hellout' }); e.cool = 14; }
+    e.animT++;
+  }
+  function step() {                                        // once a tick
+    H.t++; if (souls.length) souls = souls.filter(q => { if (++q.t > 0) { q.y -= q.v; q.x += Math.sin(q.t * 0.08 + q.w) * 1.1; } return q.t < 130 && q.y > -20; }); const e = john(); H.to = e && (e.hell || e.boilT) ? H.to : 0; H.k += (H.to - H.k) * 0.05; if (H.k < 0.004 && !H.to) H.k = 0; if (!e || !e.jb) return; const b = e.jb;
+    if (b.pops && b.pops.length) { b.pops.forEach(([x, h, r]) => { const X = x * JS, Y = e.y - (e.airY || 0) - h * JS; if (Math.random() < 0.3) S.blub(X, 0.35); for (let i = 0; i < 3 + r; i++) parts.push({ x: X, y: Y, bk: true, vx: rnd(-1.4, 1.4), vy: rnd(-1.8, 0.1), g: 0.13, life: rnd(16, 30) | 0, col: pick([col(), '#ffe3a0', gore ? '#7d1a1c' : '#5a4038']), s: rnd(1, 2) }); }); b.pops.length = 0; }
+    if ((e.hell || e.boilT > 58) && H.t % 6 === 0) { const c = pick([b.armN, b.armF, b.neck]), [x, y] = at(c, Math.random() * c.n | 0, e); parts.push({ x, y, bk: true, vx: 0, vy: 0.4, g: 0.12, life: 24, col: Math.random() < 0.5 ? col() : '#ffe3a0', s: 1 }); if (H.t % 18 === 0) parts.push({ x, y, bk: true, vx: rnd(-0.15, 0.15), vy: -0.6, g: -0.006, life: 44, col: 'rgba(210,190,190,.28)', s: 3 }); }
+    if (e.hell && H.t % 150 === 0) S.all(e.x, 0.25);
+  }
+  function freed(e) {                                      // he's done: everybody in there leaves
+    H.to = 0; S.all(e.x, 1.3); const W = WRONG.on() ? dungeon.wrong : null; if (W) W.cap = { a: '', b: 'they all signed up once. now they are out.', t: 0, T: 200 };
+    for (let i = 0; i < 16; i++) souls.push({ x: e.x + rnd(-26, 26), y: e.y - rnd(10, 70), t: -i * 5, w: rnd(0, 6), v: rnd(1, 1.7) });
+  }
+  let souls = [];
+
+  /* ---------- what's in the room ---------- */
+  const hurt = (h, name, dmg, kd, air) => { const p = player; if (p.dead || h.hit) return; if ((p.airY || 0) > air) { closeCall(h); h.hit = true; return; } h.hit = true; return pHit(h, name, dmg, 'red', kd); };
+  function grab(x, y, warn, dmg) {                         // a crack opens, and they reach up out of it: get off it, or jump
+    return own({ x: inX(x), y: inY(y), T: warn, sd: Math.random() * 9, step(h) { const p = player; if (h.t === h.T) { A.from(h.x, () => A.nz({ d: 0.12, v: 0.2, f: 600, type: 'bandpass', q: 1 })); for (let i = 0; i < 4; i++) parts.push({ x: h.x + rnd(-8, 8), y: h.y, vx: rnd(-1, 1), vy: rnd(-2.6, -1), g: 0.14, life: 22, col: pick([col(), '#ffe3a0']), s: 1.5 }); }
+      if (h.t >= h.T && h.t < h.T + 9 && Math.abs(p.x - h.x) < 15 && Math.abs(p.y - h.y) < 9) hurt(h, 'former members', dmg || 9, false, 14); if (h.t > h.T + 26) h.dead = true; },
+      floor(h) { const k = Math.min(1, h.t / h.T), o = h.t > h.T ? 1 - (h.t - h.T) / 26 : 1; ctx.globalAlpha = 0.9 * o; ctx.fillStyle = '#1a0408'; ctx.beginPath(); ctx.ellipse(h.x, h.y, 4 + 11 * k, 1.5 + 4 * k, 0, 0, 7); ctx.fill(); ctx.fillStyle = h.T - h.t < 9 && h.t < h.T && h.t & 2 ? '#fff' : col(); ctx.beginPath(); ctx.ellipse(h.x, h.y, 2 + 8 * k, 0.6 + 2.6 * k, 0, 0, 7); ctx.fill(); ctx.strokeStyle = '#ff5252'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(h.x, h.y, 16, 7, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; },
+      over(h) { const q = h.t - h.T; if (q < 0) { if (h.T - h.t < 14) reach(h.x, h.y, 0.22, h.sd, 3); return; } reach(h.x, h.y, q < 5 ? q / 5 : Math.max(0, 1 - (q - 9) / 17), h.sd, 3); } });
+  }
+  function reach(x, y, k, sd, n) {                         // arms out of the floor
+    if (k <= 0.02) return; const me = player && Math.abs(x - player.x) < 17 && y > player.y - 6 && y < player.y + 34; ctx.globalAlpha = me ? 0.35 : 1; for (let i = 0; i < n; i++) { const a = (i - (n - 1) / 2) * 0.34 + Math.sin(H.t * 0.2 + sd + i * 2) * 0.12, L = (30 + ((sd * 7 + i * 5) | 0) % 9) * k, X = x + (i - (n - 1) / 2) * 6; let px = X, py = y; for (let j = 1; j <= 6; j++) { px = X + Math.sin(a) * L * j / 6 + Math.sin(j * 0.8 + sd + H.t * 0.15) * 1.6; py = y - Math.cos(a) * L * j / 6; const w = 5 - j * 0.3; FR('#16040a', px - w / 2 - 1, py - 1, w + 2, L / 6 + 3); FR(j > 4 ? '#8f2318' : j > 2 ? '#5c1412' : '#c2481f', px - w / 2, py, w, L / 6 + 2); FR(j < 3 ? '#ffb347' : '#a92d25', px - w / 2, py, 1, L / 6 + 1); }
+      ctx.strokeStyle = '#16040a'; ctx.lineWidth = 3; const F = q => { for (let f = -2; f <= 2; f++) { const b = a + f * 0.42 + Math.sin(H.t * 0.25 + f + sd) * 0.14; ctx.beginPath(); ctx.moveTo(px, py + 1); ctx.lineTo(px + Math.sin(b) * 5, py - Math.cos(b) * 5); ctx.lineTo(px + Math.sin(b * 0.6) * 8.5, py - Math.cos(b * 0.6) * 8.5); ctx.stroke(); } }; F(); ctx.strokeStyle = '#b8402a'; ctx.lineWidth = 1.4; F(); } ctx.globalAlpha = 1;
+  }
+  const pool = (x, y) => { splashAt(x, y, [col(), '#ffe3a0', '#7d1a1c'], 9, 1.2); S.blub(x, 0.7); own({ x, y, step(h) { const p = player; if (h.t > 190) h.dead = true; if (h.t % 26 === 10 && !p.dead && (p.airY || 0) < 6 && Math.abs(p.x - h.x) < 15 && Math.abs(p.y - h.y) < 7) pHit(h, 'fire', 4, 'red', false); if (h.t % 40 === 5) parts.push({ x: h.x + rnd(-10, 10), y: h.y, vx: 0, vy: -0.9, g: 0.03, life: 20, col: '#ffe3a0', s: 1 }); },
+    floor(h) { const o = Math.min(1, h.t / 8) * clamp((190 - h.t) / 30, 0, 1); ctx.globalAlpha = o; ctx.fillStyle = '#3d0a0e'; ctx.beginPath(); ctx.ellipse(h.x, h.y, 17, 6.5, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#c2481f'; ctx.beginPath(); ctx.ellipse(h.x, h.y, 14.5, 5, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.ellipse(h.x - 1, h.y, 10, 3.2, 0, 0, 7); ctx.fill(); for (let i = 0; i < 3; i++) { const q = ((h.t + i * 17) % 34) / 34, X = h.x + [-7, 2, 8][i], r = 2.6 * Math.sin(q * Math.PI); ctx.fillStyle = '#ffe3a0'; ctx.beginPath(); ctx.ellipse(X, h.y - r * 0.6 + i % 2, r, r, 0, 0, 7); ctx.fill(); } ctx.globalAlpha = 1; } }); };
+  function hz(h) {                                         // drawBossHZ: a gob of it, and a soul
+    const X = Math.round(h.x), Y = Math.round(h.y - (h.z || 0)); if (h.kind === 'boil') { const r = 5 + Math.sin(h.t * 0.6); ctx.fillStyle = '#3d0a0e'; ctx.beginPath(); ctx.arc(X, Y, r + 1.4, 0, 7); ctx.fill(); ctx.fillStyle = col(); ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill(); ctx.fillStyle = '#ffe3a0'; ctx.beginPath(); ctx.arc(X - 1.4, Y - 1.4, r * 0.45, 0, 7); ctx.fill(); return; }
+    soul(X, Y, h.t, h.vx, h.vy * 0.5, 1);
+  }
+  function soul(X, Y, t, vx, vy, a) {
+    ctx.save(); if (!ATQ.low) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5 * a; ctx.drawImage(glowOf([255, 140, 60]), X - 18, Y - 16, 36, 32); ctx.globalCompositeOperation = 'source-over'; } const v = Math.hypot(vx, vy) || 1;
+    for (let i = 5; i > 0; i--) { ctx.globalAlpha = a * (0.75 - i * 0.12); const r = 7 - i; FR(i > 3 ? '#a92d25' : '#ff9a3c', X - vx / v * i * 4 - r / 2 + Math.sin(t * 0.4 + i) * 1.6, Y - vy / v * i * 4 - r / 2, r, r); }
+    ctx.globalAlpha = a; FR('#ffd27a', X - 5, Y - 6, 10, 9); FR('#ffd27a', X - 4, Y - 7, 8, 13); FR('#fff3c4', X - 3, Y - 6, 6, 3); FR('#3d0a0e', X - 4, Y - 3, 3, 3); FR('#3d0a0e', X + 1, Y - 3, 3, 3); const m = 3 + Math.round(Math.abs(Math.sin(t * 0.3)) * 3); FR('#3d0a0e', X - 2, Y + 1, 4, m); ctx.restore();
+  }
+
+  /* ---------- the floor with the light under it ---------- */
+  let CR = null;
+  function crack() {                                       // once: splits running out from the drain, in the floor's own perspective
+    if (CR) return CR; const c = CR = newCv(480, 270), g = c.getContext('2d'), rn = srand(4711), cy = (DEPTH_TOP + FLOOR_BOT) / 2, L = [];
+    const go = (x, y, a, w, n) => { for (let i = 0; i < n && w > 0.5; i++) { a += (rn() - 0.5) * 0.8; const l = 7 + rn() * 12, X = x + Math.cos(a) * l, Y = y + Math.sin(a) * l * 0.42; if (Y < DEPTH_TOP - 4 || Y > FLOOR_BOT + 6 || X < WALL_L - 4 || X > WALL_R + 4) return; L.push([x, y, X, Y, w]); if (rn() < 0.13 && w > 1) go(X, Y, a + (rn() < 0.5 ? -1 : 1) * (0.6 + rn() * 0.7), w * 0.55, 7); x = X; y = Y; w *= 0.965; } };
+    for (let i = 0; i < 6; i++) go(240 + Math.cos(i * 1.047) * 16, cy + Math.sin(i * 1.047) * 7, i / 6 * 6.283 + rn() * 0.4, 2.6, 24); g.lineCap = 'round';
+    for (const [k, s, a] of [[5, '#2a0805', 0.7], [2.2, '#6a1c0c', 0.9], [1, '#c2481f', 1], [0.4, '#ffb050', 1]]) { g.strokeStyle = s; g.globalAlpha = a; L.forEach(q => { g.lineWidth = Math.max(0.7, q[4] * k); g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); g.stroke(); }); } g.globalAlpha = 1; return c;
+  }
+  function floor() {                                       // under everyone, on top of the dark
+    if (H.k < 0.02) return; const c = crack(), k = H.k, r = 30 + k * 330, cy = (DEPTH_TOP + FLOOR_BOT) / 2; ctx.save(); ctx.globalCompositeOperation = 'lighter'; if (k < 0.93) { ctx.beginPath(); ctx.ellipse(240, cy, r, r * 0.42, 0, 0, 7); ctx.clip(); } const q = bhz.find(h => h.safe); if (q) { ctx.beginPath(); ctx.rect(0, 0, LW, LH); ctx.moveTo(q.x + q.r, q.y); ctx.ellipse(q.x, q.y, q.r, q.r * 0.45, 0, 0, Math.PI * 2, true); ctx.clip('evenodd'); }
+    ctx.globalAlpha = k * (0.7 + 0.18 * Math.sin(H.t * 0.06) + 0.06 * Math.sin(H.t * 0.23)); ctx.drawImage(c, 0, 0); ctx.restore(); if (ATQ.low) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.2 * k; ctx.drawImage(glowOf([255, 70, 20]), 240 - 250, cy - 100, 500, 200); const e = john(); if (e && (e.hell || e.boilT)) { ctx.globalAlpha = (0.42 + 0.1 * Math.sin(H.t * 0.13)) * k; ctx.drawImage(glowOf([255, 120, 50]), e.x - 100, e.y - (e.airY || 0) - 130, 200, 170); } ctx.restore();
+  }
+  function front() {                                       // over everyone: only those who leave
+    if (!souls.length) return; souls.forEach(q => { if (q.t > 0) soul(q.x, q.y, q.t, Math.sin(q.t * 0.08 + q.w), -1.6, clamp((130 - q.t) / 30, 0, 1) * Math.min(1, q.t / 8)); });
+  }
+  return { H, S, wake, boil, step, freed, floor, front, hz, own, grab, pool, reach, john, soul, get souls() { return souls; }, reset() { souls = []; H.k = H.to = 0; } };
+})();
+
+/* ---------- his new moves ---------- */
+Object.assign(EMOVES, {
+  jboil:   { kind: 'white', wind: 24, act: 46, rec: 20, pat: 'jboil', label: 'he boils over - out of the rings' },
+  jsouls:  { kind: 'white', wind: 24, act: 34, rec: 20, pat: 'jsouls', label: 'they get out - block or hit back' },
+  jhands:  { kind: 'red',   wind: 30, act: 84, rec: 24, pat: 'jhands', label: 'hands in the floor - keep moving' },
+  jpour:   { kind: 'red',   wind: 34, act: 124, rec: 34, pat: 'jpour', label: 'it pours out of his mouth - jump it' },
+  hellout: { kind: 'red',   wind: 46, act: 330, rec: 40, pat: 'hellout', special: 'EVERYBODY OUT', label: 'special' }
+});
+Object.assign(PAT_DUR, { jboil: 46, jsouls: 34, jhands: 84, jpour: 124, hellout: 330 });
+TYPES.demon.hellKit = {
+  near: [['jquick', 'jquick', 'jcross'], ['jslice', 'jbite'], ['jquick', 'jslice', 'jheld'], ['bbackJ', 'jboil'], ['jhands', 'jslice'], ['jcross', 'jquick', 'jbite'], ['bbackJ', 'jpour']],
+  far: [['jpour'], ['jsouls', 'jrun'], ['jboil', 'dashJ', 'jcross'], ['jhands', 'jrun'], ['jceil', 'jhands'], ['jrun', 'jrun'], ['jsouls', 'jboil']] };
+Object.assign(PATS, {
+  jboil(P, t, e) {                                         // the blisters go: gobs of it on you and round you, and they stay hot for a while
+    e.jpose = 'swell'; if (t % 7 === 3 && t < 40) { const i = (t / 7) | 0, [x, y] = lead(12), a = i * 2.4; bLob(e.x, e.y, inX(i % 2 ? x + Math.cos(a) * 52 : x + rnd(-8, 8)), inY(i % 2 ? y + Math.sin(a) * 26 : y + rnd(-5, 5)), 'boil', 10, 48 + i * 2, HELL.pool); bhz[bhz.length - 1].z = 60; HELL.S.blub(e.x, 1); e.sqT = 5; } if (t > 43) e.jpose = null;
+  },
+  jsouls(P, t, e) {                                        // three of them get out and come for you
+    e.jpose = 'split'; if (t === 2 || t === 12 || t === 22) { const p = player, i = (t - 2) / 10, a = Math.atan2((p.y - e.y) * 0.6, p.x - e.x) + (i - 1) * 0.55; bShot({ x: e.x + e.face * 8, y: e.y, vx: Math.cos(a) * 2.7, vy: Math.sin(a) * 1.5, z: 34, home: 80, kind: 'soul', dmg: 9, hit: 'white', r: 9, col: '#ffd27a', label: 'a former member', life: 230 }); HELL.S.all(e.x, 0.4); A.tele(); } if (t > 31) e.jpose = null;
+  },
+  jhands(P, t, e) {                                        // a line of hands through the floor, from him to you and on, then once more where you are now
+    if (t === 1 || t === 34) { const p = player, d = sgn(p.x - e.x || 1), n = 9; WRONG.S.slap(e.x, 1); shake = Math.max(shake, 6); jolt(e.x, 0.8); for (let i = 0; i < n; i++) { const x = e.x + d * (26 + i * 27), k = clamp((x - e.x) / ((p.x - e.x) || 1), 0, 1); if (x < WALL_L + 4 || x > WALL_R - 4) break; HELL.grab(x, e.y + (p.y - e.y) * k, 30 + i * 4, 10); } } e.jpose = t < 60 ? 'lurk' : null;
+    if (e.last && t === 62) for (let i = 0; i < 6; i++) { const a = i * 1.047; HELL.grab(player.x + Math.cos(a) * 34, player.y + Math.sin(a) * 15, 34, 10); }
+  },
+  jpour(P, t, e) {                                         // he opens his mouth and it all comes out, along the floor, through the whole room from back to front or front to back: jump as it passes
+    const a = DEPTH_TOP + 6, b = FLOOR_BOT - 8, p = player; if (t === 1) { P.d = p.y > (a + b) / 2 ? 1 : -1; P.y0 = e.y; e.face = p.x < e.x ? -1 : 1; P.h = null; if (Math.abs(e.x - (e.face > 0 ? WALL_L : WALL_R)) > 150) P.x0 = e.x; A.teleRed(); } e.jpose = 'pour'; e.vx = 0;
+    const y1 = P.d > 0 ? a : b, y2 = P.d > 0 ? b : a; if (t < 24) { e.y = P.y0 + (y1 - P.y0) * JOHN.ez(t / 24); return; } if (t === 24) { e.y = y1; WRONG.S.breath(e.x); }
+    if (t < 40) return; if (t === 40) { HELL.S.pour(e.x); shake = Math.max(shake, 6); P.h = HELL.own({ x: e.x, y: e.y, e, f: e.face, T: 72, step(h) { const E = h.e; h.x = E.x; h.y = E.y; if (E.dead || E.boilT || h.t > h.T) { h.dead = true; return; } const q = player, dx = (q.x - E.x) * h.f; if (h.again > 0) { if (--h.again === 0) h.hit = false; } else if (!h.hit && dx > 16 && Math.abs(q.y - h.y) < 7 && !q.dead) { h.hit = true; h.again = 30; if ((q.airY || 0) > 12) closeCall({ x: h.x, y: h.y }); else pHit({ x: E.x, y: h.y }, 'demon john', 14, 'red', true); }
+      if (h.t % 2 === 0) parts.push({ x: E.x + h.f * rnd(40, 320), y: h.y + rnd(-3, 3), vx: h.f * rnd(1, 3), vy: rnd(-1.8, -0.2), g: 0.1, life: 18, col: pick(['#ffe3a0', '#ff9a3c', '#c2481f']), s: rnd(1, 2) }); if (h.t % 6 === 0) { shake = Math.max(shake, 2.5); jolt(clamp(E.x + h.f * rnd(60, 240), WALL_L, WALL_R), 0.3); } props.forEach(o => { if (!o.gone && (o.x - E.x) * h.f > 20 && Math.abs(o.y - h.y) < o.d + 5) { if (o.heavy < 9) punt(o, h.f * 4, 0, 2); if (h.t % 8 === 0) damageProp(o, 6, h.f); } }); },
+      floor(h) { const x0 = h.x + h.f * 30, x1 = h.f > 0 ? WALL_R + 14 : WALL_L - 14, k = Math.min(1, h.t / 6), xe = x0 + (x1 - x0) * k; for (const [c, w] of [['#5c1008', 9], ['#d8532c', 6.5], ['#ffb347', 4], ['#fff3c4', 1.6]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x0, h.y); for (let i = 0; i <= 14; i++) ctx.lineTo(x0 + (xe - x0) * i / 14, h.y - w * (0.5 + Math.min(1, i / 3) * 0.6) - Math.sin(h.t * 0.9 + i * 1.7) * 1.2); for (let i = 14; i >= 0; i--) ctx.lineTo(x0 + (xe - x0) * i / 14, h.y + w * (0.4 + Math.min(1, i / 3) * 0.5) + Math.sin(h.t * 0.8 + i * 2.1)); ctx.fill(); } },
+      over(h) { const b = h.e.jb; if (!b || !b.mouth) return; const mx = b.mouth[0] * JOHN.JS, my = h.e.y - b.mouth[1] * JOHN.JS, x1 = h.x + h.f * 74, k = Math.min(1, h.t / 4); for (const [c, w] of [['#5c1008', 8], ['#d8532c', 6], ['#ffb347', 3.8], ['#fff3c4', 1.7]]) { ctx.fillStyle = c; ctx.beginPath(); const j = Math.sin(h.t * 0.9) * 1.2; ctx.moveTo(mx, my - w * 0.55); ctx.quadraticCurveTo((mx + x1) / 2, my - w + j, mx + (x1 - mx) * k + h.f * w, my + (h.y - my) * k); ctx.lineTo(mx + (x1 - mx) * k - h.f * w * 1.5, my + (h.y - my) * k + 1); ctx.quadraticCurveTo((mx + x1) / 2 - h.f * w, my + w * 1.4 + j, mx, my + w * 0.55); ctx.fill(); }
+        if (!ATQ.low) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5; ctx.drawImage(glowOf([255, 130, 50]), mx - 34, my - 30, 68, 60); ctx.restore(); } if (h.t % 9 < 5) HELL.soul(mx + h.f * (50 + (h.t * 7) % 210), h.y - 8, h.t, h.f, 0, 0.8); } }); }
+    if (t < 112) e.y = y1 + (y2 - y1) * JOHN.ez(clamp((t - 48) / 62, 0, 1)); else e.jpose = null;
+  },
+  hellout(P, t, e) {                                       // SPECIAL: the whole floor opens, three times. One dark spot holds: be in it
+    const p = player, N = 104, i = Math.floor((t - 6) / N), u = (t - 6) % N; e.jpose = 'split'; e.vx = 0; if (t === 1) { P.x0 = e.x; P.y0 = e.y; P.S = null; } if (t < 26) { const k = JOHN.ez(t / 26); e.x = P.x0 + (LW / 2 - P.x0) * k; e.y = P.y0 + (DEPTH_TOP + 8 - P.y0) * k; }
+    if (t < 6 || i > 2) { if (i > 2) e.jpose = null; return; }
+    if (u === 0) { say(p.x, p.y - 60, i ? 'AGAIN! THE CIRCLE!' : 'GET IN THE DARK CIRCLE!', '#7fd8ff', true); const a = rnd(0, 6.28), d = 70 + i * 22; let x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * 34; if (x < WALL_L + 40 || x > WALL_R - 40) x = p.x - Math.cos(a) * d; x = clamp(x, WALL_L + 40, WALL_R - 40); y = clamp(y, DEPTH_TOP + 26, FLOOR_BOT - 28); if (Math.abs(x - p.x) < 40) x = clamp(p.x + (p.x < LW / 2 ? 1 : -1) * d, WALL_L + 40, WALL_R - 40);
+      A.teleRed(); HELL.S.all(LW / 2, 0.5 + i * 0.2); HELL.own({ x, y, safe: true, r: 38 - i * 4, W: 74, sd: Math.random() * 99, step(h) { const q = player; if (h.t < h.W && h.t % 12 === 0) { shake = Math.max(shake, 1 + h.t / 18); HELL.S.blub(rnd(60, 420), 0.7); }
+        if (h.t === h.W) { shake = 13; flashScreen = Math.max(flashScreen, 4); HELL.S.all(LW / 2, 1.1); A.heavy(0.9); jolt(LW / 2, 1); haptic([[120], 1]); if (Math.hypot(q.x - h.x, (q.y - h.y) * 2.2) > h.r + 3) pHit({ x: q.x + 1, y: q.y }, 'hell', 17, 'red', true); else { closeCall({ x: q.x, y: q.y }); if (WRONG.sickOn({ name: 'hell' })) WRONG.cure(1, 'HELD ON'); } } if (h.t > h.W + 28) h.dead = true; },
+        floor(h) { const k = Math.min(1, h.t / h.W), live = h.t >= h.W, o = live ? 1 - (h.t - h.W) / 28 : 1, bl = !live && h.W - h.t < 14 && h.t & 2; ctx.save(); ctx.beginPath(); ctx.rect(0, FLOOR_TOP, LW, LH - FLOOR_TOP); ctx.moveTo(h.x + h.r, h.y); ctx.ellipse(h.x, h.y, h.r, h.r * 0.45, 0, 0, Math.PI * 2, true); ctx.clip('evenodd'); ctx.globalAlpha = live ? 0.8 * o : 0.1 + 0.4 * k; ctx.fillStyle = live ? '#ffb347' : bl ? '#ffe3a0' : '#e23a12'; ctx.fillRect(0, FLOOR_TOP, LW, LH - FLOOR_TOP); ctx.restore();
+          ctx.globalAlpha = 0.75 * o; ctx.fillStyle = '#07050d'; ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * 0.45, 0, 0, 7); ctx.fill(); ctx.globalAlpha = o; ctx.strokeStyle = (h.t >> 2) % 2 ? '#ffffff' : '#7fd8ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * 0.45, 0, 0, 7); ctx.stroke(); const g = (h.t % 30) / 30; ctx.globalAlpha = o * (1 - g) * 0.8; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r + 26 * (1 - g), (h.r + 26 * (1 - g)) * 0.45, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; },
+        over(h) { const q = h.t - h.W; if (q < -20) return; const k = q < 0 ? 0.25 : q < 5 ? 0.3 + q / 7 : Math.max(0, 1 - (q - 10) / 18), rn = srand(1 + (h.sd * 977 | 0)); for (let j = 0; j < 15; j++) { const x = WALL_L + 14 + (j + rn() * 0.7) * (WALL_R - WALL_L - 28) / 15, y = DEPTH_TOP + 8 + rn() * (FLOOR_BOT - DEPTH_TOP - 14); if (Math.hypot(x - h.x, (y - h.y) * 2.2) < h.r + 12) continue; HELL.reach(x, y, k * (0.7 + rn() * 0.5), rn() * 9, 2); } } }); }
+    if (u === 44 && e.last) bShot({ x: e.x, y: e.y, vx: sgn(p.x - e.x || 1) * 2.4, vy: 1.2, z: 34, home: 90, kind: 'soul', dmg: 8, hit: 'white', r: 9, col: '#ffd27a', label: 'a former member', life: 200 });
+  }
+});
+{ const cold = PATS.a_demon; PATS.a_demon = function (P, t) { if (!P.e.hell) return cold(P, t); const n = P.e.last ? 4 : 3; if (t % 14 === 1 && t < n * 14) { const [x, y] = lead(14); HELL.grab(x + rnd(-6, 6), y + rnd(-3, 3), 40, 8); } }; }
 
 /* ============================== THE LAST TRAIN ==============================
    The way to Pete on floor 3: the road is closed, so you take the train, and the whole ride is a fight seen through your own eyes.
@@ -19995,7 +20211,7 @@ function render() {
   drawAtmosBack();
   drawLightPools();
   if (state !== 'title') drawLamps();
-  WRONG.dark(false);
+  WRONG.dark(false); HELL.floor();
   drawRain(false); drawLaneMarks(); drawMomentsBack();
 
   if (state === 'title') { ctx.restore(); drawTitle(); if (menu) drawMenu(); if (SPLASH.t > 0) drawSplash(); return; }
@@ -20074,7 +20290,7 @@ function render() {
 
   drawNeonWash();
   drawHints();                                     // what you could climb or cutter right now
-  WRONG.dark(true); POWER.dark(); drawFinExtra(); drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawTraitsFX(); drawChamps(); drawSmears(); drawBossHZ(); drawRain(true); WRONG.front();
+  WRONG.dark(true); POWER.dark(); drawFinExtra(); drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawTraitsFX(); drawChamps(); drawSmears(); drawBossHZ(); HELL.front(); drawRain(true); WRONG.front();
   if (state === 'scene' && scene) drawSceneWorld();
   shots.forEach(s => {
     if (s.kind === 'grease') {                     // a blob of fryer oil
@@ -20235,13 +20451,13 @@ function drawBossBar() {
   ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x - 3, y - 11, w + 6, 20);
   ctx.font = 'bold 7px monospace'; ctx.textAlign = 'left';
   ctx.fillStyle = b.phase === 3 ? '#ff5252' : '#ffd23f';
-  ctx.fillText(b.t.label + (b.phase === 3 ? '  - ENRAGED' : ''), x, y - 3);
+  ctx.fillText(b.t.label + (b.hell || b.boilT > 58 ? '  - HELL WANTS OUT' : b.phase === 3 ? '  - ENRAGED' : ''), x, y - 3);
   ctx.fillStyle = '#3a3a4a'; ctx.fillRect(x, y, w, 6);
-  ctx.fillStyle = b.phase === 3 ? '#ff3b3b' : b.phase === 2 ? '#ff9800' : '#e91e63';
+  ctx.fillStyle = b.hell || b.boilT ? '#ff7a2c' : b.phase === 3 ? '#ff3b3b' : b.phase === 2 ? '#ff9800' : '#e91e63';
   ctx.fillRect(x, y, w * k, 6);
   ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(x, y, w * k, 2);
   ctx.fillStyle = '#000';                                  // phase marks
-  ctx.fillRect(x + w * 0.6, y, 1, 6); ctx.fillRect(x + w * 0.28, y, 1, 6);
+  if (b.hell || b.boilT) ctx.fillRect(x + w * 0.13, y, 1, 6); else { ctx.fillRect(x + w * 0.6, y, 1, 6); ctx.fillRect(x + w * 0.28, y, 1, 6); }
   const need = b.t.breakNeed || 3;                         // how close you are to breaking his pattern
   ctx.textAlign = 'right'; ctx.font = 'bold 6px monospace';
   if (b.brokenT > 0) { ctx.fillStyle = (classTime >> 3) % 2 ? '#9fd0ff' : '#fff'; ctx.fillText('BROKEN!', x + w, y - 3); }
@@ -20929,7 +21145,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612251856', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612251928', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
