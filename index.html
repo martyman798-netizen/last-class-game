@@ -17883,7 +17883,7 @@ const WRONG = (() => {
     const W = dungeon.wrong, was = A.sting; R.cleared = true; W.open = 0; W.shut = 0; A.sting = () => {}; try { momClear(R); } finally { A.sting = was; } A.from(LW / 2, () => A.smash('metal', 0.35));
   }
   function cleared(R) {
-    unlock(R); if (R.type === 'boss') { won(); return; } const p = player, W = dungeon.wrong; if (W.ghost && W.ghost.kind === 'watch') W.ghost.gone = 1;
+    unlock(R); if (R.type === 'boss') { won(); return; } const p = player, W = dungeon.wrong;
     pickups.push({ x: clamp(p.x + 30, WALL_L + 20, WALL_R - 20), y: p.y, t: 0, burger: true });
   }
   function won() { const W = dungeon.wrong; W.out = 210; W.darkTo = 0.25; featDone('john'); banner = { a: 'HE LETS GO', b: '', t: 150, T: 150, neon: true }; A.sting('boss'); }
@@ -18007,10 +18007,15 @@ const WRONG = (() => {
       const t = g.gt, b = t % 46; if (b === 1) { S.heart(1); } const see = SET.flash === false ? 0.7 : b < 17 ? 1 - b / 26 : 0; g.glow += (see * (g.gone ? 0 : 1) - g.glow) * 0.6; g.face = p.x < g.x ? -1 : 1; const v = b > 14 ? 2.1 : 0.5; g.mvx = g.face * v; g.x += g.face * v; g.y += clamp(p.y - g.y, -0.5, 0.5); if (t % 9 === 0 && b > 14) S.slap(g.x, 0.7);
       if (!g.gone && (Math.abs(p.x - g.x) < 78 || t > 300)) { g.gone = 1; g.jpose = 'roar'; S.shriek(g.x, 1); dark0(W, 30); shake = Math.max(shake, 5); jolt(g.x, 1); }
     },
-    watch(W, g) { g.glow += ((g.gone ? 0 : 0.8) - g.glow) * 0.08; if (g.gone === 2) { dark0(W, 20); S.slap(g.x, 0.8); } },      // in the doorway, all through the fight, doing nothing
+    watch(W, g, p) {                                       // there when you come in, looking at you. then he turns and runs off along the wall, into the dark: gone before the first one comes down
+      const d = p.x < g.x ? 1 : -1; if (!g.run && (g.gt > 64 || g.gt > 24 && Math.hypot(p.x - g.x, p.y - g.y) < 84)) { g.run = 1; g.dir = d; g.x0 = g.x; g.jpose = 'lurk'; g.face = d; S.crack(g.x); S.breath(g.x); }
+      if (!g.run) { g.face = -d; g.glow += (0.8 - g.glow) * 0.12; return; } g.run++; const v = Math.min(5.4, g.run * 0.5); g.mvx = g.dir * v; g.x += g.dir * v; if (g.run % 7 === 0) { S.slap(g.x, 0.8); jolt(g.x, 0.3); }
+      const L = g.dir > 0 ? WALL_R : WALL_L, k = clamp((L - g.x) * g.dir / 60, 0, 1); g.glow = Math.min(g.glow, 0.8 * k); if (k <= 0) { W.ghost = null; dark0(W, 12); S.slap(L, 1); }
+    },
     stalk(W, g, p) {                                       // he only moves while your back is turned
       const seesHim = (g.x - p.x) * p.face > 0, d = Math.hypot(p.x - g.x, p.y - g.y); g.glow += (0.95 - g.glow) * 0.06; if (g.gone) return;
-      if (seesHim || g.gt < 30) { g.mvx = 0; g.still = (g.still || 0) + 1; if (g.moved > 8) { S.crack(g.x); g.moved = 0; g.jpose = d < 110 ? 'roar' : d < 200 ? null : 'lurk'; } } else { g.still = 0; g.moved = (g.moved || 0) + 1; g.face = p.x < g.x ? -1 : 1; g.mvx = g.face * 2.6; g.x += g.face * 2.7; g.y += clamp(p.y - g.y, -0.9, 0.9); if (g.gt % 8 === 0) S.slap(g.x, clamp(1.2 - d / 300, 0.3, 1)); }
+      if (seesHim || g.gt < 30) { g.mvx = 0; g.still = (g.still || 0) + 1; if (g.moved > 8) { S.crack(g.x); g.moved = 0; g.jpose = d < 110 ? 'roar' : d < 200 ? null : 'lurk'; } if (g.still > 150 && d < 190) { dark0(W, 24); S.slap(g.x, 0.8); g.x = p.x < LW / 2 ? WALL_R - 24 : WALL_L + 24; g.y = DEPTH_TOP + 16; g.still = 0; g.jpose = 'lurk'; g.face = p.x < g.x ? -1 : 1; S.whisper(g.x); } }      // (stared at long enough: the light goes, and he's over there again. he never just stands in the picture)
+      else { g.still = 0; g.moved = (g.moved || 0) + 1; g.face = p.x < g.x ? -1 : 1; g.mvx = g.face * 2.6; g.x += g.face * 2.7; g.y += clamp(p.y - g.y, -0.9, 0.9); if (g.gt % 8 === 0) S.slap(g.x, clamp(1.2 - d / 300, 0.3, 1)); }
       if (d < 30 && !p.dead && state === 'play') { W.caught = 1; g.gone = 1; p.hp = Math.max(1, p.hp - Math.round(p.maxhp * 0.08)); S.shriek(p.x, 1.4); shake = 10; haptic([[200], 1]); K.white = 50; dgEnterRoom(LAST, null); dungeon.wrong.caught = 0; }
     }
   };
@@ -18018,7 +18023,7 @@ const WRONG = (() => {
   const WHOZ = ['shades', 'blonde', 'dino', 'bulker', 'commut', 'cook', 'guest'];
   function husk(type, x, y) { seen.add(type); const e = spawnEnemy(type); if (e) { e.x = clamp(x, WALL_L + 24, WALL_R - 24); e.y = y; e.champ0 = true; e.barkIn = 0; } return e; }
   function hooks(W, R, p, t) {                             // the ones on the hooks aren't all dead weight: one starts to kick, the chain rattles, and it lets go
-    const Q = rm(), n = Math.max(1, Q.n - (dungeon.floor === 1 && Q.n > 2 ? 1 : 0)); if (t === 40 && Q.watch) haunt(W, 'watch', LW / 2, DEPTH_TOP - 3, p.x < LW / 2 ? -1 : 1, { jpose: null }); if (t < 60) return;
+    const Q = rm(), n = Math.max(1, Q.n - (dungeon.floor === 1 && Q.n > 2 ? 1 : 0)); if (t === 30 && Q.watch) { dark0(W, 10); haunt(W, 'watch', p.x < LW / 2 ? 320 : 160, DEPTH_TOP + 2, p.x < LW / 2 ? -1 : 1, { jpose: null }); } if (t < 60 || W.ghost) return;      // (no fight while he's in the picture)
     if (!W.next && W.fall < n && (W.fall === 0 || t > W.nextAt)) { const H = DP.lamps.filter(l => l.kind === 'hung' && l.who < 7).sort((a, b) => Math.abs(Math.abs(a.x - p.x) - 70) - Math.abs(Math.abs(b.x - p.x) - 70)); W.next = H[0] || { x: 120 + W.fall * 110, len: 50, a: 0, who: Q.who[0] }; W.next.kick = 46; W.at = t; S.growl(W.next.x, 1); AMBEV.chain && A.on && A.from(W.next.x, () => A.smash('metal', 0.25)); }
     const l = W.next; if (l && t - W.at === 24) S.crack(l.x); if (l && t - W.at > 46) {
       l.kind = 'hook'; l.w = 0.06; W.next = null; W.fall++; W.nextAt = t + (dungeon.floor > 2 ? 90 : 150); const e = husk('husk_' + WHOZ[l.who % 7], l.x, DEPTH_TOP + 12 + W.fall * 11); S.shriek(l.x, 0.35);
@@ -18140,7 +18145,7 @@ const WRONG = (() => {
     const c = W.cap; if (!c) return; const a = clamp(c.t / 14, 0, 1) * clamp((c.T - c.t) / 24, 0, 1); ctx.save(); ctx.font = DESC_F; const w = Math.ceil(ctx.measureText(c.b).width) + 22, h = c.a ? 32 : 18, y = LH - (dungeon.cur === LAST ? 34 : 12) - h; ctx.globalAlpha = a; ctx.fillStyle = 'rgba(6,2,6,.86)'; ctx.fillRect(LW / 2 - w / 2, y, w, h); ctx.fillStyle = '#7d0a16'; ctx.fillRect(LW / 2 - w / 2, y, w, 1); ctx.textAlign = 'center';
     if (c.a) { ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#ff4a4a'; ctx.fillText(c.a, LW / 2, y + 14); ctx.font = DESC_F; } ctx.fillStyle = '#fff'; ctx.fillText(c.b, LW / 2, y + h - 6); ctx.restore();
   }
-  const wide = () => on() && dungeon.cur < LAST && !rm().n;      // (no fight in here: the camera shows the whole room, so nobody misses him)
+  const wide = () => on() && dungeon.cur < LAST && (!rm().n || !!dungeon.wrong.ghost || !!rm().watch && dungeon.wrong.t < 60);      // (no fight in here: the camera shows the whole room, so nobody misses him)
   function counter(W) {                                    // top right, where the map would be: how many doors are left
     const x = LW - 92, y = MINI.y() + 2, k = W.pop / 34, n = String(left()); ctx.fillStyle = 'rgba(8,3,8,.82)'; ctx.fillRect(x - 30, y, 60, 37); ctx.fillStyle = '#7d0a16'; ctx.fillRect(x - 30, y, 60, 1); ctx.fillRect(x - 30, y + 36, 60, 1);
     ctx.save(); ctx.translate(x, y + 24); const z = 1 + k * k * 1.3; ctx.scale(z, z); ctx.textAlign = 'center'; ctx.font = '30px "LC Display"'; ctx.fillStyle = '#4a050d'; ctx.fillText(n, 1, 1); ctx.fillStyle = k > 0.5 ? '#ffffff' : '#ff4a4a'; ctx.fillText(n, 0, 0); ctx.restore(); ctx.textAlign = 'center'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#ffd9d0'; ctx.fillText(left() === 1 ? 'DOOR LEFT' : 'DOORS LEFT', x, y + 33); ctx.textAlign = 'left';
@@ -20924,7 +20929,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612251846', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612251856', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
