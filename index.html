@@ -1062,7 +1062,7 @@ cv.addEventListener('pointerdown', e => {
   else if (state === 'bag') bagTap(x, y);
   else if (state === 'intro') introTap(x, y);
   else if (state === 'levelup') levelUpTap(x, y);
-  else if (['scene', 'eve', 'wake', 'stage'].includes(state) && onSkipBtn(x, y)) { if (skipTap(e.pointerType === 'mouse')) sceneSkipReq = true; }
+  else if (['scene', 'eve', 'wake', 'rewind', 'stage'].includes(state) && onSkipBtn(x, y)) { if (skipTap(e.pointerType === 'mouse')) sceneSkipReq = true; }
   else if (state === 'over' && canRetry()) overTap(x, y);
   else if (['scene', 'over', 'win', 'stage', 'clear', 'credits', 'wake', 'eve'].includes(state)) tapGo = true;
   else if (state === 'play' && pendingPicks > 0 && x > LVL_BADGE.x - 10 && x < LVL_BADGE.x + LVL_BADGE.w + 10 && y > LVL_BADGE.y - 10 && y < LVL_BADGE.y + LVL_BADGE.h + 10) treeReq = true;
@@ -6419,7 +6419,7 @@ function fmEl(id) {
 function wantMusic() {
   if (state === 'scene' && scene && scene.open) return 'class'; if ((state === 'scene' && scene && scene.angel) || (WRONG.on() && dungeon.wrong.seen && state === 'play')) return 'angel';
   if (state === 'fp') return 'train'; if (state === 'mini') return SECT.id() === 'ride' ? 'b1' : SECT.id() === 'bar' ? 'b2' : 'arcade';
-  if (!dungeon || ['title', 'eve', 'select', 'wake', 'credits', 'over', 'ending'].includes(state)) return null;
+  if (!dungeon || ['title', 'eve', 'select', 'wake', 'rewind', 'credits', 'over', 'ending'].includes(state)) return null;
   if (WRONG.on()) return state === 'dgend' || WRONG.quiet() ? null : enemies.some(e => !e.dead && e.type === 'demon') ? (enemies.some(e => e.hell && !e.dead) ? 'hell' : enemies.some(e => e.boilT > 0) ? 'wrong' : 'john') : 'wrong';
   const R = dungeon.rooms && dungeon.rooms[dungeon.cur], fl = Math.min(4, dungeon.floor || 1);
   if (state === 'scene' && dungeon.story && fl === 1 && R && R.type === 'start') return 'class';
@@ -7850,7 +7850,7 @@ function fmtTime(s) { s = Math.round(s); return (s / 60 | 0) + ':' + String(s % 
 function saveCheckpoint() {
   if (dungeon && (!dungeon.story || dungeon.wrong)) return;               // AFTER HOURS runs aren't saved, and nothing is behind the mirror
   if ((round <= 0 && !dungeon) || endlessMode || tutorial || !player) return;
-  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, johnLost: dungeon.johnLost, rotLost: dungeon.rotLost, form: dungeon.form, late: dungeon.late, glass: dungeon.glass, glassF: dungeon.glassF, dared: dungeon.dared,
+  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, johnLost: dungeon.johnLost, rotLost: dungeon.rotLost, form: dungeon.form, late: dungeon.late, glass: dungeon.glass, glassF: dungeon.glassF, dared: dungeon.dared, paged: dungeon.paged,
                          rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items, lay: r.lay, bg: r.bg, sec: r.sec, secHp: r.secHp, hid: r.hid, tag: r.tag, lv: r.lv, lead: r.lead, nm: r.nm })) } : null;
   putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
@@ -7902,7 +7902,7 @@ function continueRun() {
   enemies = []; spawnQ = []; shots = []; pickups = []; clearBlood(); clearScene();
   if (dungeon) {                                        // the story crawl: back into the room you were in (an old save: the start of its area)
     scene = null; lesson = null;
-    if (cp.dg) { Object.assign(dungeon, { floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, wrongAt: cp.dg.wrongAt, johnLost: cp.dg.johnLost, rotLost: cp.dg.rotLost, form: cp.dg.form, late: cp.dg.late, glass: cp.dg.glass, glassF: cp.dg.glassF, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
+    if (cp.dg) { Object.assign(dungeon, { paged: cp.dg.paged, floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, wrongAt: cp.dg.wrongAt, johnLost: cp.dg.johnLost, rotLost: cp.dg.rotLost, form: cp.dg.form, late: cp.dg.late, glass: cp.dg.glass, glassF: cp.dg.glassF, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
     else { dgGenFloor(Math.max(1, Math.min(4, cp.stage || stageOf(cp.round)))); dungeon.rooms[0].visited = true; }
     ROUNDS = dungeon.rounds; roomMemo = {};
     dgQuiet = true; startRound(); dgQuiet = false;
@@ -11094,7 +11094,7 @@ function update() {
   if (WRONG.hold()) return;                            // he has you by the ankle (wrong.js)
   if (stepMoments()) return;                           // a boss's entrance holds the fight
   WRONG.step(); HELL.step();
-  if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); GAMES4.dare(); SECT.step(); POWER.step(); }
+  if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); LORE.step(); GAMES4.dare(); SECT.step(); POWER.step(); }
   simT++;
   if (flashScreen > 0) flashScreen--;
   if (hurtVig > 0) hurtVig--;
@@ -11131,6 +11131,7 @@ function update() {
   if (state === 'levelup') { if (lvlCard) updateLevelUp(); else state = 'play'; return; }
   if (state === 'credits') { updateCredits(); return; }
   if (state === 'wake') { if (wake) updateWake(); else state = 'credits'; return; }
+  if (state === 'rewind') { if (REWIND.on()) REWIND.step(); else startWake(); return; }
   if (state === 'eve') { if (eve) updateEve(); else state = 'play'; return; }
   if (state === 'stage') {
     const go = stepStage();
@@ -11537,6 +11538,7 @@ const dgKey = id => 'dg' + dungeon.floor + '_' + id;
 const dgRoom = () => dungeon && dungeon.rooms[dungeon.cur];
 
 function dgNewRun(story) {
+  if (!dgQuiet) LORE.fresh();
   dungeon = { story: !!story, floor: 0, cash: 0, items: [], kills: 0, roomsCleared: 0, t0: classTime, cur: null, rooms: [], trans: null, best: loadJSON('lastclass.afterhours', { floor: 0, wins: 0 }) || { floor: 0, wins: 0 } };
   dgGenFloor(1);
   return dungeon;
@@ -12061,6 +12063,7 @@ function dgCleared(R) {
 }
 /* the story, between floors: the walk to the next place (the stage card), then its first room */
 function dgStoryNext() {
+  if (LORE.first(dgStoryNext)) return;                   // (a page of the log off the boss)
   if (SECT.rideFirst(dgStoryNext)) return;               // (floor 1: they're getting away on the spin bikes)
   const D = dungeon;
   loot = []; dgGenFloor(D.floor + 1); ROUNDS = D.rounds; round = 0;
@@ -12133,7 +12136,7 @@ function drawDgEnd() {
 
 /* ---------- drawn in the room: the doors, the stands, the hole ---------- */
 function dgDrawWorld() {
-  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return; QUEST.drawBack(); POWER.box();
+  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return; QUEST.drawBack(); LORE.drawBack(); POWER.box();
   const open = R.cleared, t = classTime, mid = (DEPTH_TOP + FLOOR_BOT) / 2;
   const icon = j => { const r = D.rooms[j]; return !r.seen || WRONG.on() ? '' : r.type === 'boss' ? 'BOSS' : r.type === 'shop' ? '$' : r.type === 'treasure' ? '?' : r.type === 'challenge' ? '!' : r.type === 'arcade' ? '$?' : r.type === 'rest' ? '+' : ''; };
   const glow = 0.55 + 0.25 * Math.sin(t * 0.12);
@@ -12517,7 +12520,7 @@ function setAdjust(it, d) {
   saveSet();
 }
 function menuKey(k) {
-  if (menu.kind === 'feats') { featsKey(k); return; } if (menu.kind === 'shelf') { QUEST.shelfKey(k); return; }
+  if (menu.kind === 'feats') { featsKey(k); return; } if (menu.kind === 'shelf') { QUEST.shelfKey(k); return; } if (menu.kind === 'log') { LORE.logKey(k); return; }
   const back = ['escape', 'backspace', 'l', 'p'].includes(k);
   if (menu.kind === 'keys') { keysKey(k); return; }
   if (menu.kind === 'controls') {
@@ -12538,7 +12541,7 @@ function menuKey(k) {
 }
 const setRow = i => ({ x: i < 12 ? LW / 2 - 226 : LW / 2 + 6, y: 39 + (i % 12) * 17, w: 220, h: 14.5 });   // two columns of twelve
 function menuTap(x, y) {
-  if (menu.kind === 'feats') { featsTap(x, y); return; } if (menu.kind === 'shelf') { QUEST.shelfTap(x, y); return; }
+  if (menu.kind === 'feats') { featsTap(x, y); return; } if (menu.kind === 'shelf') { QUEST.shelfTap(x, y); return; } if (menu.kind === 'log') { LORE.logTap(x, y); return; }
   if (menu.kind === 'controls') { closeMenu(); return; }
   if (menu.kind === 'keys') { keysTap(x, y); return; }
   for (let i = 0; i < SET_ITEMS.length; i++) {
@@ -12558,7 +12561,7 @@ function drawMenu() {
   ctx.textAlign = 'center';
   if (menu.kind === 'controls') { drawControls(); ctx.textAlign = 'left'; return; }
   if (menu.kind === 'keys') { drawKeys(); ctx.textAlign = 'left'; return; }
-  if (menu.kind === 'feats') { drawFeats(); return; } if (menu.kind === 'shelf') { QUEST.drawShelf(); return; }
+  if (menu.kind === 'feats') { drawFeats(); return; } if (menu.kind === 'shelf') { QUEST.drawShelf(); return; } if (menu.kind === 'log') { LORE.drawLog(); return; }
   bigText('SETTINGS', LW / 2, 30, 30, '#ffd23f', { grad: '#fff6c8' });
   SET_ITEMS.forEach((it, i) => {
     const r = setRow(i), sel = i === menu.sel;
@@ -13203,7 +13206,7 @@ function stepMoments() {
   }
   if (state === 'play' && !lesson && !cardsOff && !tutorial) {   // a boss is in and on their feet: their entrance (not in test mode)
     const b = enemies.find(e => e.t.boss && !e.dead && !e.introDone && e.st !== 'enter' && e.x > WALL_L + 10 && e.x < WALL_R - 10);
-    if (b) { momBossIn(b); return true; }
+    if (b) { if (LORE.talk(b, () => momBossIn(b))) return state !== 'play'; momBossIn(b); return true; }      // (they say their piece first, once)
   }
   return false;
 }
@@ -15941,7 +15944,7 @@ function drawSkipBtn() {
   ctx.fillText(armed ? 'SKIP? TAP AGAIN' : 'SKIP ' + (touch ? '>>' : '[' + btn('k') + ']'), x + w / 2, b.y + 12); ctx.textAlign = 'left';
 }
 const SAY_COL = { angel: '#ffd76a', you: '#ffd23f', think: '#c5b358', sound: '#9e9e9e', wife: '#4db6ac', yoga: '#ce93d8',
-  shades: '#ff80ab', dino: '#8bc34a', blonde: '#ffd54f', bulker: '#ff9800', heckler: '#ef5350', cashier: '#ff9800', cook: '#e57373', jamal: '#26a69a', clark: '#90a4ae' };
+  shades: '#ff80ab', dino: '#8bc34a', blonde: '#ffd54f', bulker: '#ff9800', heckler: '#ef5350', cashier: '#ff9800', cook: '#e57373', jamal: '#26a69a', clark: '#90a4ae', flower: '#ff80ab', maxine: '#ff4fa3', manager: '#ffb74d', bulkerBoss: '#ffb300', binCroc: '#7ee04a', pete: '#f48fb1' };
 const SFX = {
   scratch: () => { A.noise(0.35, 0.5, 1800, 0, 2); A.tone(900, 120, 0.35, 'sawtooth', 0.12); },
   click:   () => { A.tone(2400, 1800, 0.04, 'square', 0.1); A.noise(0.03, 0.3, 5000, 0.02); },
@@ -16128,8 +16131,12 @@ const SCENES = {
       { say: 'wife', s: 'he was just... fixing my posture!', pose: { wife: 'shock' } },
       { say: 'yoga', s: 'she had a very tight lower back. it is a private practice.' },
       { say: 'you', s: 'in. MY. HOUSE.', anger: 3 },
+      { say: 'yoga', s: 'she needed somebody calm. you have not been calm since you got that job.' },
+      { say: 'you', s: 'I AM PERFECTLY CALM.', big: true },
       { say: 'yoga', s: 'breathe in. let go of your attachments. like your wife did.' },
-      { say: 'wife', s: 'you can NOT say that!', pose: { wife: 'cross' } },
+      { say: 'wife', s: 'you can NOT say that! and not a WORD about the key!', pose: { wife: 'cross' } },
+      { say: 'you', s: '...what key?' },
+      { say: 'wife', s: 'WHAT key?', pose: { wife: 'shock' } },
       { sfx: 'scratch' }, { cam: 'you', k: 2.6 }, { wait: 50 },
       { say: 'you', s: '...your class...' },
       { cam: 'wide' }, { fx: 'lightning' }, { sfx: 'thunder' }, { fx: 'shake' },
@@ -16141,7 +16148,8 @@ const SCENES = {
       { say: 'wife', s: '...you wrecked the house.', alt: '...you knocked the house DOWN.', pose: { wife: 'point' } },
       { say: 'you', s: 'he started it.' },
       { say: 'wife', s: '...so. couples yoga?', pose: { wife: 'idle' } },
-      { say: 'you', s: 'never again.' }
+      { say: 'you', s: 'never again.' },
+      { say: 'wife', s: 'then wake up, love.' }
     ] }
 };
 
@@ -16153,7 +16161,7 @@ const speakerCol = (sc, w) => SAY_COL[w] || (c => c && SAY_COL[c.type || c.spr] 
 function startScene(def, after) {
   exiting = [];
   FCAM.z = 1; FCAM.on = false; FCAM.hold = 0;
-  const steps = (def.steps || []).map(s => Object.assign({}, s));
+  const steps = (def.steps || []).map(s => LORE.again(Object.assign({}, s)));
   scene = { steps, i: -1, t: 0, after, anger: 0, cast: (def.cast || []).map(c => Object.assign({ hop: 0, hurt: 0 }, c)),
             tick: def.tick, angel: def.angel, emo: {}, flying: [], cam: { x: LW / 2, y: 158, k: 1.12, tx: LW / 2, ty: 158, tk: 1.12 }, hold: false, slam: null, lines: steps.filter(s => s.say) };
   const p = player;
@@ -16271,6 +16279,7 @@ function updateScene() {
   else if (st.throw) done = sc.flying.length === 0;
   else if (st.slam) { sc.slam.t++; done = sc.slam.t > 160 || (press && sc.slam.t > 40); }
   else if (st.party) done = QUEST.party(sc, press);
+  else if (st.page !== undefined) done = LORE.reader(sc, press);
   else if (st.ding) { if (sc.t % Math.max(3, 12 - (sc.t >> 3)) === 0) { SFX.ding(); shake = Math.max(shake, 2); st.n = (st.n || 0) + 1; } done = (st.n || 0) >= st.ding; }
   else done = true;
   if (done) { if (!st.slam) sc.slam = null; nextBeat(); }
@@ -16367,7 +16376,7 @@ function speakerSprite(sc, w) {
   return (c && (c.spr || (TYPES[c.type] && TYPES[c.type].spr))) || (FS[w] ? w : null);
 }
 function drawScene() {
-  const sc = scene, st = sc.steps[sc.i] || {};
+  const sc = scene, st = sc.steps[sc.i] || {}; if (st.page !== undefined) { LORE.drawPage(); drawSkipBtn(); return; }
   if (sc.lightning > 0 && sc.lightning % 4 < 2) { ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(0, 0, LW, LH); }
   if (sc.red > 0) { ctx.fillStyle = 'rgba(255,0,0,' + (sc.red / 40) * 0.25 + ')'; ctx.fillRect(0, 0, LW, LH); }
   const k = Math.min(1, stateT / 12); dlgFrame(k); ctx.fillStyle = '#07050f'; ctx.fillRect(0, LH - DLG_H * k, LW, DLG_H * k + 1); ctx.fillStyle = '#2b2344'; ctx.fillRect(0, LH - DLG_H * k, LW, 1);
@@ -16427,7 +16436,7 @@ function endingScene() {
   enemies = enemies.filter(e => e.dead && e.t.boss); spawnQ = []; shots = [];       // his class has quietly left
   wifeOn = false;
   featWin();
-  startScene(def, () => startWake());
+  REWIND.load(); startScene(def, () => { LORE.rewound(); REWIND.start(startWake); });      // time runs back to the bed; the night starts over
 }
 /* ======================= THE STORY'S LOOK =======================
    The places the story happens in outside the rooms you fight in (their bedroom, the streets between places) are
@@ -16742,9 +16751,9 @@ function updateWake() {
   const w = wake, skip = (sceneSkipReq || tapped('k')) && w.t > 20, press = startPressed(); sceneSkipReq = false; clearEdges(); eat(['space', 'enter', 'j', 'k']);
   const talk = skip ? null : talkTick(QUEST.wakeSay(), w.t, press); w.held = talk === 'hold'; if (w.held) { w.v = (w.v || 0) + 1; return; }
   if (talk === 'jump') w.t = TALK.l[1] - 1; else if (!skip && !talk && press && w.t > 30) w.t = Math.min(WAKE_END, w.t + 90, nextLine(QUEST.wakeSay(), w.t) - 1);      // a tap: on a bit, never past a line
-  w.t++;
+  w.t++; LORE.wakeTick(w.t);
   if (w.t === 60) M.play('dream');
-  if (w.t >= 180 && w.t < 256 && w.t % 20 === 0) { A.tone(1900, 1900, 0.08, 'square', 0.12); A.tone(1900, 1900, 0.08, 'square', 0.12, 0.1); }   // BEEP BEEP
+  if (!LORE.nightWake() && w.t >= 180 && w.t < 256 && w.t % 20 === 0) { A.tone(1900, 1900, 0.08, 'square', 0.12); A.tone(1900, 1900, 0.08, 'square', 0.12, 0.1); }   // BEEP BEEP
   if (w.t === 258) { A.tone(300, 900, 0.15, 'triangle', 0.15); shake = 6; }
   if (w.t === 700 || w.t === 745) A.tone(2400, 3200, 0.2, 'sine', 0.1);            // ...ting
   if (w.t > WAKE_END || skip) { wake = null; if (QUEST.whole()) { QUEST.openClass(); return; } credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }
@@ -16761,10 +16770,9 @@ function talkTick(list, t, press) {                      // -> 'hold' (stand sti
   if (cardsOff && TALK.full > 20) TALK.done = true;      // (the test bots don't read)
   return !TALK.done && t >= (l[5] || l[1] - 1) ? 'hold' : 'on';
 }
+let EVE_ALL = null;                                      // the opening's lines as they are tonight (LORE.eveL), filled in by startEve
 const nextLine = (list, t) => { const l = list.find(q => q[0] > t); return l ? l[0] : Infinity; };
 const HER = '#ff80ab', HIM = '#ffb74d';
-const WAKE_SAY = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [474, 560, 'wife', "it's six. your class isn't for hours."],
-  [565, 650, 'think', "(...hours. it hasn't even started.)"], [690, 760, 'think', '(...just a dream.)'], [765, 830, 'think', '(...right?)']];
 function storySay(list, t, sheet, hisFr) {               // the line being said at tick t, from a list of [from, to, who, words, face]
   const l = list.find(q => t >= q[0] && t < q[1]); if (!l) return false;
   const her = l[2] === 'wife', s = l[2] === 'think' ? l[3].replace(/^\(|\)$/g, '') : l[3];
@@ -16779,14 +16787,14 @@ function bedClock(toScr, ck, time, alarm, t, ff) {        // the red numbers, cr
   if (alarm && (t >> 3) % 2) bigText('BEEP BEEP', sx + 10, sy - ck * 6, 14, '#ff5252'); ctx.textAlign = 'left';
 }
 function drawWake() {
-  const w = wake, t = w.t, v = t + (w.v || 0), up = t >= 258, alarm = t >= 180 && t < 258, sheet = playerSheet(), bagT = t > 660;
+  const w = wake, t = w.t, v = t + (w.v || 0), up = t >= 258, night = LORE.nightWake(), alarm = !night && t >= 180 && t < 258, sheet = playerSheet(), bagT = t > 660;
   const tgt = t < 170 ? [1.7, 246, 184] : !bagT ? [3.1, 180, 200] : [3.4, 326, 214]; if (!w.cam) w.cam = tgt.slice();
   storyGlide(w, tgt, bagT ? 0.035 : 0.045);
-  const [ck, cx, cy] = w.cam, toScr = (x, y) => [(x - cx) * ck + LW / 2, (y - cy) * ck + VIEW_Y], dawn = clamp((t - 230) / 420, 0, 0.8);
+  const [ck, cx, cy] = w.cam, toScr = (x, y) => [(x - cx) * ck + LW / 2, (y - cy) * ck + VIEW_Y], dawn = night ? 0 : clamp((t - 230) / 420, 0, 0.8);
   ctx.save(); camOver(ck, cx, cy, VIEW_Y);
   drawBedroom({ t: v, lamp: false, dawn, alarm, bed: { him: up && t < 660 ? 'sit' : 'lie', sheet, look: up && t < 340 ? ((t >> 5) % 2 ? 1 : -1) : up && t < 660 ? 1 : 0 },
     live() { gymBag(326, t, (t > 690 && t < 722) || (t > 740 && t < 775)); if (t < 170) zzz(t); } });
-  ctx.restore(); bedClock(toScr, ck, t < 180 ? '05:59' : '06:00', alarm, t);
+  ctx.restore(); bedClock(toScr, ck, night ? (t < 150 ? (t >> 3) % 2 ? '06:59' : '22:41' : '22:41') : t < 180 ? '05:59' : '06:00', alarm, t);
   if (up && t < 278) { const [sx, sy] = toScr(EVE_BX + 26, 168); bigText('!!', sx, sy, 22, '#ffd23f'); }
   dlgFrame(1); storySay(QUEST.wakeSay(), t, sheet, t < 420 ? 'hurt' : 'frontIdle');
   if (t < 70) { ctx.fillStyle = '#fff'; ctx.globalAlpha = 1 - t / 70; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
@@ -16811,13 +16819,13 @@ let eve = null;
 let eveDone = false;                                    // once per run
 const EVE_IN = 100, EVE_OFF = 540, EVE_ALARM = 760, EVE_UP = 826, EVE_MIRROR = 1080, EVE_POST = 1100, EVE_WALK = 1290, EVE_WALK_LEN = 310, EVE_END = EVE_WALK + EVE_WALK_LEN;
 const EVE_BX = 150, EVE_BT = 214, EVE_BAG = 326, EVE_DOOR = 356, EVE_MIR = 290, EVE_WARD = 331;
-function startEve(after) { talkReset(); eve = { t: 0, v: 0, still: 0, after, mirror: false, swap: 0 }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
+function startEve(after) { EVE_ALL = EVE_1.map(LORE.eveL); talkReset(); eve = { t: 0, v: 0, still: 0, after, mirror: false, swap: 0 }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
 const EVE_SAY = [[120, 196, 'think', '(tomorrow. my very first class.)'], [200, 272, 'you', "what if they don't like me?", 'frontIdle'], [276, 348, 'wife', "they're going to LOVE you."],
-  [352, 432, 'think', '(...the lucky whistle. just in case.)'], [436, 512, 'wife', "now come to bed. it's late, coach."], [560, 610, 'you', 'night, love.'], [612, 652, 'wife', 'night.'],
+  [352, 432, 'think', '(...the lucky whistle. it was in the bag when i bought it. there is a J on it.)'], [436, 512, 'wife', "now come to bed. it's late, coach."], [560, 610, 'you', 'night, love.'], [612, 652, 'wife', 'night.'],
   [836, 890, 'you', "IT'S TODAY!", 'jabS'], [900, 966, 'wife', "mmh... knock 'em dead, love."], [984, 1046, 'think', '(what to wear... what to wear...)'],
   [EVE_POST + 4, EVE_POST + 58, 'think', '(...looking good, coach.)'], [EVE_POST + 100, EVE_POST + 176, 'think', '(smile. be positive.)', null, EVE_POST + 111]];
 const EVE_BEATS = [EVE_IN, 200, 276, 352, 436, 512, EVE_OFF, 612, 660, EVE_ALARM, EVE_UP, 900, 984, 1046, EVE_MIRROR, EVE_POST + 60, EVE_POST + 112, EVE_WALK, EVE_WALK + 110, EVE_WALK + 215, EVE_END - 30, EVE_END];
-const WALK_SAY = [[24, 106, 'think', '(new day. new me.)'], [112, 212, 'think', "(be nice. be positive. they'll LOVE me.)"], [226, 276, 'think', '(...here we go.)', 'hurt', 260]], EVE_ALL = EVE_SAY.concat(WALK_SAY.map(l => [l[0] + EVE_WALK, l[1] + EVE_WALK, l[2], l[3], l[4], l[5] ? l[5] + EVE_WALK : 0]));
+const WALK_SAY = [[24, 106, 'think', '(new day. new me.)'], [112, 212, 'think', "(be nice. be positive. they'll LOVE me.)"], [226, 276, 'think', '(...here we go.)', 'hurt', 260]], EVE_1 = EVE_SAY.concat(WALK_SAY.map(l => [l[0] + EVE_WALK, l[1] + EVE_WALK, l[2], l[3], l[4], l[5] ? l[5] + EVE_WALK : 0]));
 function eveJump(nb) {                                     // fast-forward to the next beat, with the music it would have reached
   const mus = t => t < 40 ? null : t < EVE_OFF ? 'dream' : t < EVE_UP + 6 ? null : t < EVE_WALK + 10 ? 'title' : 'gym';
   const a = mus(eve.t), b = mus(nb);
@@ -16927,7 +16935,7 @@ function drawEve() {
   if (!mirror) {
     bedClock(toScr, ck, eveClock(t), alarm, t, IN(650, 750, t));
     if (IN(EVE_UP, EVE_UP + 18, t)) { const [sx, sy] = toScr(BX + 26, 168); ctx.textAlign = 'center'; bigText('!!', sx, sy, 22, '#ffd23f'); ctx.textAlign = 'left'; }
-    dlgFrame(1); storySay(EVE_SAY, t, sheet);
+    dlgFrame(1); storySay(EVE_ALL, t, sheet);
     if (t > EVE_IN + 20) storyHint();
   }
   if (t < EVE_IN + 26) { ctx.fillStyle = '#ffd9a0'; ctx.globalAlpha = 1 - (t - EVE_IN) / 26; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
@@ -16963,7 +16971,7 @@ function drawEveWalk(u) {
     ctx.save(); if (enter) ctx.globalAlpha = clamp(1 - (u - 280) / 16, 0, 1); footShade(px, y); drawCharFrame(sheet, fr, px, y, 1, null, 0, null); if (fr !== 'frontIdle') strollBag(px, y, 1); ctx.restore(); stageCar(560 - v * 2.1, 240, '#43a047', -1); if (v > 60) stageCar((v - 60) * 2.8, 247, '#e0a94a', 1);
   } });
   dlgFrame(1); if (u > 14 && u < 190) placeCard('DAY ONE', 'THE GYM', '07:58. your first class. no pressure.', Math.min(u - 14, (190 - u)), '#ff6b35');
-  storySay(WALK_SAY, u, sheet);
+  storySay(EVE_ALL, u + EVE_WALK, sheet);
   if (u < 16) { ctx.fillStyle = '#fff3d6'; ctx.globalAlpha = 1 - u / 16; ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (u > EVE_WALK_LEN - 24) { ctx.fillStyle = '#000'; ctx.globalAlpha = clamp((u - (EVE_WALK_LEN - 24)) / 22, 0, 1); ctx.fillRect(0, 0, LW, LH); ctx.globalAlpha = 1; }
   if (u > 40) storyHint();
@@ -17915,7 +17923,7 @@ const WRONG = (() => {
   const here = () => !!dungeon && !on() && dungeon.cur !== null && dungeon.cur !== undefined && !!dungeon.rooms.length && glassRoom() === dungeon.cur, rects = () => (on() ? [] : MIRRORS[curRoom()] || []).concat(here() ? [GL] : []);
   const zones = R => !on() && !!R && glassRoom() === R.id ? [[GL[0] - 8, 160, GL[0] + GL[2] + 8, 198]] : [];      // nothing stands in front of it
   const alone = () => state === 'play' && !lesson && !tutorial && !enemies.some(e => !e.dead && !e.crowd), calls = () => here() && !cardsOff && alone() && dgRoom().cleared && dungeon.john !== 2 && !K.grab && !K.wait && dungeon.knocked !== dungeon.cur + ':' + dungeon.visits;
-  const due = () => here() && !cardsOff && !!dungeon.story && dungeon.floor === 4 && !dungeon.late && dungeon.john !== 2 && dgRoom().cleared && leadsLeft() === 0;
+  const due = () => !LORE.pending() && here() && !cardsOff && !!dungeon.story && dungeon.floor === 4 && !dungeon.late && dungeon.john !== 2 && dgRoom().cleared && leadsLeft() === 0;
   function call() {                                        // once a tick
     if (due() && alone() && !K.wait && !K.grab) {          // the house: he has waited long enough
       const t = dungeon.dueT = (dungeon.dueT || 0) + 1, x = GL[0] + GL[2] / 2; C.t = 60; if (t === 50) banner = { a: 'KNOCK KNOCK KNOCK', b: 'that was not the front door', t: 150, T: 150, neon: true }; if ([50, 66, 82, 120, 130, 140].includes(t)) { S.knock(x, t > 100 ? 1.4 : 1); jolt(x, 0.4); if (t > 100) shake = Math.max(shake, 3); }
@@ -18077,6 +18085,7 @@ const WRONG = (() => {
     if (W.ev && EV[W.ev]) EV[W.ev](W, R, p, t);
     if (W.rise > 0 && !W.ev && !R.cleared && !enemies.some(e => !e.dead)) { W.ev = 'rise'; W.t0 = t; }
     if (!R.cleared && W.shut > 0 && !W.ev && !Q.n && id < LAST) unlock(R);
+    if (R.cleared && id < LAST && !R.crossed) { R.crossed = 1; W.cap = LORE.crossed(id) || W.cap; }      // one more name off his list
     if (R.cleared && id < LAST && ++W.open % 560 === 420) W.cap = { a: 'ANY DOOR WILL DO', b: 'they all go the same way: down', t: 0, T: 200 };      // nobody gets stuck in here
     if (t % 130 === 60) { const L = enemies.filter(e => e.t.husk && !e.dead); if (L.length) S.growl(pick(L).x, 0.7); }
     enemies.forEach(e => { if (e.type !== 'demon' || e.dead) return; if (bpats.some(P => P.e === e && !P.arena)) return; e.jpose = null; if (e.airY > 0 && e.st !== 'air') e.airY = Math.max(0, e.airY - 9); });
@@ -18850,12 +18859,13 @@ const ANGEL = (() => {
     on = { x: ax, y: ay, z: 250, f: p.x < ax ? -1 : 1, n: 'dive0', s: 0, tr: [], gl: 1, show: false, pose: 'glory' }; const say = (say, s, x) => Object.assign({ say, s }, x), A1 = s => say('angel', s), Y = s => say('you', s), TH = s => say('think', s), run = f => ({ run: f });
     const burst = () => { S.open = 0.2; S.b = 1; on.show = true; on.white = 1; flashScreen = 10; shake = 20; hitStop = 4; jolt(S.x, 1.4); chunks(34); A.from(S.x, () => { A.boom(2); }); snd.choir(S.x, 1.8, 1); snd.bell(S.x, 1.2); haptic([90, 50, 200]); player.pose = 'block'; for (let i = 0; i < 40; i++) parts.push({ x: S.x + rnd(-50, 50), y: rnd(6, 60), vx: rnd(-3, 3), vy: rnd(-1, 4), g: 0.1, life: rnd(30, 70) | 0, col: pick(['#ffffff', '#ffe08a', '#a09dac']), s: rnd(1, 4) }); };
     const pose = n => run(() => { on.pose = n; }), up = run(() => { on.gone = 1; on.v = 0.6; on.tr = []; snd.flap(on.x, 2.4); snd.swish(on.x, 0.7); feathers(on.x, on.y, 60, 10, 1.4); });
-    const steps = [{ cam: 'up' }, { wait: 50 }, TH('...the roof?'), { wait: 26 }, run(burst), { wait: 96 }, run(() => { player.pose = null; }), { cam: 'angel', k: 1.1 }].concat(first ? [
-      A1('BE NOT AFRAID.'), Y('little late for that.'), pose('talk'), A1('That thing signed up fourteen hundred members. Not one of them ever got to cancel.'), run(freed), { cam: 'up' }, { wait: 70 }, A1('You just cancelled all of them. Mostly by kicking.'), TH('an angel. with abs.'), A1('I heard that. And thank you.'),
-      A1("I can't do your reps for you. But when somebody has it coming, call. I'll finish it."), pose('glory'), { cam: 'up' }, run(() => { S.gift = 1; snd.choir(on.x, 1, 1.25); }), { wait: 62 }, { slam: 'HOLY RETRIBUTION' }, run(() => { player.pose = null; scene.anger = 0; }), pose('talk'),
-      A1('Your finishers are mine now. Both swords. You can switch it off in your SKILL TREE.'), Y('so... is membership up there free?'), A1('First month.'), pose('fly')] : [
-      A1('YOU AGAIN.'), Y('he started it.'), pose('talk'), A1('He always does. Keep the swords, champion.'), run(freed), pose('fly')]).concat([up, { cam: 'up' }, { wait: 74 }]);
-    startScene({ steps, cast: [{ id: 'angel', name: 'THE ANGEL', spr: 'angel', x: ax, y: ay, face: on.f, look: 80, col: '#ffd76a', draw: () => {} }], you: { x: p.x, y: p.y, face: p.x < ax ? 1 : -1 }, tick, angel: true }, () => { give(); freed(); player.pose = null; if (on && !on.gone) on = null; state = 'play'; after(); }); M.muffle(false);
+    const J = enemies.find(e => e.type === 'demon'), fresh = !LORE.freed(), JC = Object.assign({}, LORE.JOHN_C, { x: J ? J.x : p.x, y: J ? J.y : p.y }); const words = LORE.DISMISS; LORE.free();      // (the first time he says it all, after that it's short)
+    const steps = words.concat([{ cam: 'up' }, { wait: 50 }, TH('...the roof?'), { wait: 26 }, run(burst), { wait: 96 }, run(() => { player.pose = null; }), { cam: 'angel', k: 1.1 }], first ? [
+      A1('BE NOT AFRAID.'), Y('little late for that.'), pose('talk'), TH('(...i know that voice.)'), A1('You said it out loud. Do you know how long I have waited to hear that?'), run(freed), { cam: 'up' }, { wait: 70 }, A1('Ten people signed up for tomorrow. Not one of them is coming to see you fail.'), TH('(an angel. with abs.)'), A1('I heard that. And thank you.'),
+      A1("I can't do your reps for you. But when it gets too much, call me. I'll finish it."), pose('glory'), { cam: 'up' }, run(() => { S.gift = 1; snd.choir(on.x, 1, 1.25); }), { wait: 62 }, { slam: 'HOLY RETRIBUTION' }, run(() => { player.pose = null; scene.anger = 0; }), pose('talk'),
+      A1('Your finishers are mine now. Both swords. You can switch it off in your SKILL TREE.'), Y('...do i know you?'), A1('You snore.'), pose('fly')] : [
+      A1('YOU AGAIN.'), Y('he started it.'), pose('talk')].concat(fresh ? [A1('You said it out loud. That is the whole trick, you know.')] : [], [A1('He does not stay gone, that one. Neither do I. Keep the swords, love.'), run(freed), pose('fly')]), [up, { cam: 'up' }, { wait: 74 }]);
+    startScene({ steps, cast: [JC, { id: 'angel', name: 'THE ANGEL', spr: 'angel', x: ax, y: ay, face: on.f, look: 80, col: '#ffd76a', draw: () => {} }], you: { x: p.x, y: p.y, face: p.x < ax ? 1 : -1 }, tick, angel: true }, () => { give(); freed(); player.pose = null; if (on && !on.gone) on = null; state = 'play'; after(); }); M.muffle(false);
   }
   function face(sc) { const st = scene && scene.steps[scene.i] || {}, n = scene && scene.t / 2 < (st.s || '').length && (scene.t >> 2) & 1 ? 'talk1' : 'talk0'; if (FACES[n]) return FACES[n]; if (!load()) return null; const c = newCv(34, 34), i = IX[n], h = G.head[n]; c.getContext('2d').drawImage(IMG, (i % G.n) * G.w + G.px + Math.round(h[0]) - 17, Math.floor(i / G.n) * G.h + G.py + Math.round(h[1]) - 17, 34, 34, 0, 0, 34, 34); return (FACES[n] = c); }
 
@@ -19121,13 +19131,13 @@ const BFIN = (() => {
     }, draw(p, e, t, d) { const R = p.rite; if (!R || !R.rl || R.gone) return; const x = R.X === undefined ? R.ex : R.X; pr('roll', x, R.y - 14 + (t >= 54 && t < 84 ? Math.sin(t * 1.6) : 0), { f: d, sy: 0.25 + 0.75 * R.rl, al: 1 }); if (t >= 54 && t < 84) { const q = ((R.X - R.ex) * 0.8 % 30 + 30) % 30; FR('rgba(214,184,255,.8)', x - 34, R.y - 30 + q, 66, 1); } },
     cam: (p, e, t) => t > 98 ? null : [L(p.x, e.x, 0.55), p.y - 34 - Math.min(34, (p.finDy || 0) * 0.3)], zoom: 1.45 },
 
-    gonged: { hit: 80, name: 'CLASS DISMISSED', len: 114, step(p, e, t, d) {
+    gonged: { hit: 80, name: 'GONG SHOW', len: 114, step(p, e, t, d) {
       if (t > 80) { after(p, t, 88, 'throw'); return; }
       const R = go(p, e, t, d, 9, 70), K = [36, 54, 80]; R.f = slide(t, 6, 22); R.w = (R.w || 0) * 0.95; if (t < 9) return; if (t === 21) { S.thunk(e.x, 1.2); shake = 7; dust(e.x, e.y - 8, 10, 0); }
       const i = K.findIndex(q => t <= q), q = K[i], a = i ? K[i - 1] : 22, k = kk(t, a, q), wind = i === 2 ? 2.3 : 1.5; R.m = t < 22 ? -0.4 * kk(t, 9, 22) : k < 0.72 ? L(i ? 1.45 : -0.4, -wind, ez(k / 0.72)) : L(-wind, 1.45, Math.pow((k - 0.72) / 0.28, 2)); p.finFr = t < 22 ? 'holdH' : k < 0.72 ? 'carry1' : k < 0.95 ? 'throwM' : 'throw'; if (i && t < a + 4) p.finFr = 'throw'; p.x = L(R.px, R.px + d * 14, i === 2 ? kk(k, 0.72, 1) : 0); if (i === 2 && k > 0.6) speedT = 4; if (t === Math.round(a + (q - a) * 0.76)) A.whoosh && A.whoosh(1);
       const st = R.st || 0; R.st = Math.max(0, st - 0.045); if (st > 0.05) doll(e, R.ex + Math.sin(t * 2.6) * st * 2.5, R.rest + 4 * st, d * Math.sin(t * 2.1) * 0.05 * st, { m: (l, S2, rel, j) => { const g = l.k.startsWith('arm') ? (j & 1 ? -0.5 : Math.PI + 0.5) : l.k.startsWith('leg') ? (j & 1 ? 1.1 : 2.04) : null; return g === null ? -rel * 0.1 : wrapA(g - S2.th) * 0.14; }, sx: 1 + st * 0.12, sy: 1 - st * 0.04 }); else stand(e, R.ex, t < 22 ? 'hurt' : 'stag0');
       if (t === q && t < 80) { R.w = 0.7 + i * 0.2; R.st = 1; R.hits = i + 1; B.bong(e.x, i ? 116 : 130, 1.1 + i * 0.2); A.crunch(0.5); thud(e, 0.7, e.x - d * 8, 46); [0, 1].forEach(n => ring(e.x, e.y - 58, n ? '#fff' : '#f7d071', 10 + n * 10, 80 + n * 40)); CHROMA.t = Math.max(CHROMA.t, 8); }
-      if (t === 80) { R.w = 1.4; B.bong(e.x, 82, 1.7); [0, 1, 2, 3].forEach(n => ring(e.x, e.y - 58, n & 1 ? '#fff' : '#f7d071', 12 + n * 12, 110 + n * 50)); for (let n = 0; n < 12; n++) bit(e.x + rnd(-20, 20), e.y - 4, rnd(30, 80), rnd(-4, 4), rnd(1, 5), pick(['#f0ba3c', '#c98a24', '#ffe08a']), rnd(3, 6) | 0, rnd(2, 4) | 0, 'metal'); doll(e, R.ex, R.rest, d * 0.2, { k: 0.7 }); end(p, e, { name: 'CLASS DISMISSED', vx: d * 4.4, vz: 3, quake: 4, shake: 23, sz: 52 }); if (p.finSig) sigWave(p, R.ex, R.y, 110, 18, d, 'OMMM', '#f7d071'); }
+      if (t === 80) { R.w = 1.4; B.bong(e.x, 82, 1.7); [0, 1, 2, 3].forEach(n => ring(e.x, e.y - 58, n & 1 ? '#fff' : '#f7d071', 12 + n * 12, 110 + n * 50)); for (let n = 0; n < 12; n++) bit(e.x + rnd(-20, 20), e.y - 4, rnd(30, 80), rnd(-4, 4), rnd(1, 5), pick(['#f0ba3c', '#c98a24', '#ffe08a']), rnd(3, 6) | 0, rnd(2, 4) | 0, 'metal'); doll(e, R.ex, R.rest, d * 0.2, { k: 0.7 }); end(p, e, { name: 'GONG SHOW', vx: d * 4.4, vz: 3, quake: 4, shake: 23, sz: 52 }); if (p.finSig) sigWave(p, R.ex, R.y, 110, 18, d, 'OMMM', '#f7d071'); }
     }, under(p, e, t, d) { const R = p.rite; if (!R || !R.f) return; const y = R.y - 9 - 260 * (1 - R.f), al = 1 - kk(t, 102, 113), w = Math.sin(t * 1.1) * (R.w || 0); pr('gong', R.ex + w * 3, y - 54, { a: w * 0.07, sx: 1 + w * 0.05, al }); pr('stand', R.ex, y, { al }); if ((R.w || 0) > 0.2) waves(R.ex, y - 54, t, 2, '#f7d071', 44); },
     draw(p, e, t, d) { const R = p.rite; if (!R || R.m === undefined || t > 96) return; swing(p.x + d * 7, p.y - 38 - (p.finDy || 0), t > 80 ? 1.45 : R.m, d); },
     cam: (p, e, t) => t > 80 ? null : [L(p.x, e.x, 0.58), p.y - 46], zoom: 1.4 },
@@ -19796,7 +19806,7 @@ const QUEST = (() => {
     { n: "JOHN'S HAND", d: 'it waves sometimes', from: 'do not knock three times', ok: () => !!featHas('john'), g: ['...k.k.k....', '..kokokok...', '..kokokokk..', '..kokokokok.', '..koooookok.', '..kooooook..', '...kooook...', '....kook....', '....krrk....', '...kSSSSk...', '...kkkkkk...'], wave: true },
     { n: 'THE GOLD DUMBBELLS', d: 'one hidden on every floor', from: 'break things that glint', of: 4, num: () => (FEAT.secrets || []).filter(q => q >= 1 && q <= 4).length, g: ['............', '............', '.kk......kk.', 'kyyk....kyyk', 'kywkkkkkkywk', 'kyyyyyyyyyyk', 'kyykkkkkkyyk', 'kyyk....kyyk', '.kk......kk.', '............'] },
     { n: 'THE KEY', d: 'signed with an x', from: 'read the chalkboards', of: 4, num: () => keys().length, key: true }];
-  const got = q => q.num ? q.num() > 0 : q.ok(), found = () => T.filter(q => q.num ? q.num() >= q.of : q.ok()).length, any = () => T.some(got);
+  const got = q => q.num ? q.num() > 0 : q.ok(), found = () => T.filter(q => q.num ? q.num() >= q.of : q.ok()).length, any = () => T.some(got) || LORE.count() > 0, LOG = { x: 10, y: 8, w: 118, h: 24 };
   function keyArt(x, y, k, dim) { let j = 0; for (const f of [1, 2, 3, 4]) { pix(PIECE[f], x, y + j * k, k, have(f) ? null : dim || '#2a2344'); j += PIECE[f].length; } }
   const wob = (q, t) => q.wave && t % 260 < 40 ? Math.sin(t * 0.5) * 0.18 : 0;
   function shelfSmall(t) { if (!any()) return; const x0 = 146, y0 = 141, R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }; R('rgba(10,6,20,.35)', x0, y0 + 3, 58, 2); R('#5a3d2b', x0, y0, 58, 3); R('#a5795a', x0, y0, 58, 1); T.forEach((q, i) => { if (!got(q)) return; const k = 0.5, x = x0 + 1 + i * 6.3; if (q.key) keyArt(x + 1, y0 - 11.5, k, 'rgba(0,0,0,0)'); else pix(q.g, x, y0 - q.g.length * k, k); }); }
@@ -19807,20 +19817,21 @@ const QUEST = (() => {
     [118, 190].forEach(y => { FR('rgba(0,0,0,.35)', 20, y + 7, 440, 4); FR('#3c281e', 18, y - 1, 444, 9); FR('#8a6247', 19, y, 442, 7); FR('#c79a74', 19, y, 442, 2); });
     T.forEach((q, i) => { const r = cell(i), g = got(q); if (sel === i) { FR('rgba(255,210,63,.13)', r.x, r.y, r.w, r.h); FR('#ffd23f', r.x, r.y + r.h - 1, r.w, 1); } if (q.key) { keyArt(r.x + 15, 74, 5); } else { const k = 4, x = r.x + r.w / 2 - 24, y = r.y + r.h - q.g.length * k, a = g ? wob(q, mt) : 0; if (a) { ctx.save(); ctx.translate(x + 24, y + q.g.length * k); ctx.rotate(a); ctx.translate(-x - 24, -y - q.g.length * k); } pix(q.g, x, y, k, g ? null : '#1a1226'); if (a) ctx.restore(); } if (q.of) { ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.fillText(q.num() + ' / ' + q.of, r.x + r.w / 2, q.key ? 66 : r.y + 24); ctx.textAlign = 'left'; } });
     const q = T[sel], g = q && got(q) && (!q.num || q.num() >= q.of); plate(40, 206, LW - 80, 42, 'rgba(14,9,28,.95)', g ? '#8bc34a' : '#ffd23f'); ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = g ? '#8bc34a' : '#ffd23f'; ctx.fillText(q ? (got(q) || q.num ? q.n : '? ? ?') : found() + ' OF ' + T.length + ' FOUND', LW / 2, 222); ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText(q ? (g ? q.d : 'how: ' + q.from) : isTouch() && !GP.active ? 'tap something to see what it is' : 'arrows: look   esc: back', LW / 2, 238);
+    if (LORE.count()) { plate(LOG.x, LOG.y, LOG.w, LOG.h, 'rgba(233,219,184,.96)', '#a3121f'); ctx.font = 'bold 11px monospace'; ctx.fillStyle = '#a3121f'; ctx.fillText((isTouch() && !GP.active ? '' : 'R: ') + (LORE.mine() ? 'MY NOTES ' : 'THE NOTES ') + LORE.count() + '/' + LORE.N, LOG.x + LOG.w / 2, LOG.y + 16); }
     ctx.fillStyle = '#b8aedd'; if (isTouch() && !GP.active) { plate(LW - 62, 8, 52, 24, 'rgba(22,16,40,.95)', '#6b6388'); ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#fff'; ctx.fillText('BACK', LW - 36, 24); } ctx.textAlign = 'left';
   }
-  function shelfTap(x, y) { const i = T.findIndex((_, k) => inR(x, y, cell(k), 2)); if (i >= 0) { sel = i; A.tele(); } else closeMenu(); }
-  function shelfKey(k) { const d = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowup: -4, w: -4, arrowdown: 4, s: 4 }[k]; if (d) { sel = sel < 0 ? 0 : cl(sel + d, 0, T.length - 1); A.tele(); } else if (['escape', 'p', 'l', 'k', 'enter', ' ', 'j'].includes(k)) closeMenu(); }
+  function shelfTap(x, y) { if (LORE.count() && inR(x, y, LOG, 4)) { LORE.open(); return; } const i = T.findIndex((_, k) => inR(x, y, cell(k), 2)); if (i >= 0) { sel = i; A.tele(); } else closeMenu(); }
+  function shelfKey(k) { if (k === 'r' && LORE.count()) { LORE.open(); return; } const d = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowup: -4, w: -4, arrowdown: 4, s: 4 }[k]; if (d) { sel = sel < 0 ? 0 : cl(sel + d, 0, T.length - 1); A.tele(); } else if (['escape', 'p', 'l', 'k', 'enter', ' ', 'j'].includes(k)) closeMenu(); }
   /* ---- the other ending ---- */
   const KEYWAKE = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [474, 560, 'you', 'i had a KEY. it was in four pieces.'], [565, 650, 'wife', '...you found it? that was for sunday.'], [690, 760, 'you', 'found what?'], [765, 830, 'wife', 'look in your bag, love.']];
-  const wakeSay = () => whole() ? KEYWAKE : WAKE_SAY;
+  const wakeSay = () => whole() ? KEYWAKE : LORE.wake();
   const CLASS = { open: true, you: { x: -20, y: 214, face: 1 }, cast: [{ id: 'reg', type: 'flower', x: 236, y: 196, face: -1 }, { id: 'wife', spr: 'wife', frame: 'idle', x: 268, y: 226, face: -1 }, { id: 'boss', type: 'manager', x: 306, y: 194, face: -1 }, { id: 'pete', type: 'pete', x: 342, y: 222, face: -1 }, { id: 'max', type: 'maxine', x: 372, y: 196, face: -1 }, { id: 'croc', type: 'binCroc', x: 410, y: 226, face: -1 }, { id: 'eom', type: 'bulkerBoss', x: 432, y: 198, face: -1 }],
-    steps: [{ wait: 50 }, { move: 'you', x: 150 }, { say: 'think', s: '(the key fits. she bought me the GYM.)' }, { pose: 'you', f: 'frontIdle' }, { say: 'you', s: 'good morning. welcome to MY gym.' }, { pose: 'you', f: null },
-      { say: 'reg', s: 'i have been outside since four.' }, { say: 'boss', s: 'is there a discount for managers?' }, { say: 'you', s: 'no.' }, { say: 'pete', s: 'which day is legs?' }, { say: 'you', s: 'every day, pete.' }, { hop: 'pete' }, { say: 'max', s: 'one more class. ONE more. go on.' }, { emo: 'croc', icon: '...' }, { wait: 40 }, { say: 'you', s: '...the crocodile can stay.' }, { hop: 'croc' },
+    steps: [{ wait: 50 }, { move: 'you', x: 150 }, { say: 'think', s: '(the key fits. she bought me the GYM.)' }, { say: 'wife', s: 'you were scared for a month. you never once said you would not go.' }, { pose: 'you', f: 'frontIdle' }, { say: 'you', s: 'good morning. welcome to MY gym.' }, { pose: 'you', f: null },
+      { say: 'reg', s: 'i have been outside since four.' }, { say: 'boss', s: 'is there a discount for managers?' }, { say: 'you', s: 'no.' }, { say: 'pete', s: 'which day is legs?' }, { say: 'you', s: 'every day, pete.' }, { hop: 'pete' }, { say: 'max', s: 'one more class. ONE more. go on.' }, { emo: 'croc', icon: '...' }, { wait: 40 }, { say: 'you', s: '...the crocodile can stay.' }, { hop: 'croc' }, { say: 'reg', s: 'the last one was taller.' }, { say: 'you', s: 'i bet he was. arms up.' }, { run: () => { if (LORE.freed()) scene.back = stateT; } }, { cam: 'wide' }, { wait: 80 }, { cam: 'wide' }, { say: 'think', s: '(linda. omar. kim and kai. mr. berg. rosa. steve. aisha. tom. ella. i know all their names.)', only: () => LORE.freed() },
       { say: 'wife', s: 'so. couples yoga?' }, { emo: 'you', icon: 'sweat' }, { wait: 50 }, { say: 'you', s: '...fine. couples yoga.' }, { cam: 'wide' }, { party: 520 }] };
   function openClass() {
     state = 'scene'; dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; enemies = []; spawnQ = []; shots = []; loot = []; pickups = []; parts = []; wifeOn = false; banner = null; player.dead = false; player.airY = 0; player.setState('idle'); layoutProps(); props = props.filter(o => o.y < 186 || o.flat); clearBlood(); FEAT.open = 1; saveJSON('lastclass.feats', FEAT);
-    [...new Set(CLASS.cast.map(c => c.spr || TYPES[c.type].spr))].forEach(s => FS[s] && warmSheet(s)); startScene(Object.assign({}, CLASS, { steps: CLASS.steps.slice() }), () => { player.pose = null; featDone('openclass'); credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }); scene.open = true; M.muffle(false);
+    ANGEL.reset(); [...new Set(CLASS.cast.map(c => c.spr || TYPES[c.type].spr))].forEach(s => FS[s] && warmSheet(s)); startScene(Object.assign({}, CLASS, { steps: CLASS.steps.filter(q => !q.only || q.only()) }), () => { player.pose = null; featDone('openclass'); credits = { t: 0 }; state = 'credits'; stateT = 0; M.play('dream'); }); scene.open = true; M.muffle(false);
   }
   function party(sc, press) {                               // everybody, on the beat. -> true when it's over
     const t = sc.t, b = Math.floor(t / 26), hit = t % 26 === 0; if (hit) { sc.cast.forEach((c, i) => { if ((i + b) % 2 === 0) c.hop = 14; c.face = b % 8 < 4 ? -1 : 1; }); player.pose = ['taunt0', 'taunt1', 'frontIdle', 'taunt1'][b % 4]; A.tone(b % 4 ? 660 : 880, 0, 0.05, 'square', 0.03); ring(player.x, player.y - 4, ['#ff4fa3', '#4fc3f7', '#ffd23f', '#8bc34a'][b % 4], 4, 40); }
@@ -19828,6 +19839,355 @@ const QUEST = (() => {
   }
   function drawOver() { const sc = scene; if (!sc || !sc.open) return; const st = sc.steps[sc.i]; if (!st || !st.party) return; const k = Math.min(1, sc.t / 20); ctx.textAlign = 'center'; ctx.globalAlpha = k; bigText('THE OPEN CLASS', LW / 2, LH - 32, Math.round(34 + (1 - k) * 20), '#ffd23f', { grad: '#fff6c8' }); ctx.font = DESC_F; ctx.fillStyle = '#e8e0ff'; ctx.fillText('six in the morning, every morning', LW / 2, LH - 14); ctx.globalAlpha = 1; ctx.textAlign = 'left'; }
   return { step, drawBack, zones, take, have, whole, keys, riddle, any, shelfSmall, drawShelf, shelfTap, shelfKey, wakeSay, openClass, toParty: () => { while (!scene.steps[scene.i].party) nextBeat(); }, party, drawOver, CLASS, KEYWAKE, st: () => ({ P, O }), found, T };
+})();
+
+/* ============================== THE NIGHT BEFORE (what it is really about) ==============================
+   THE OWNER'S STORY (2026-12-25): silly and shallow on top, deeper the more you play. HE IS SCARED OF HIS FIRST CLASS TOMORROW; that's why he dreams about it, and so violently. Every boss is a fear dressed up as a joke:
+     6AM REGULAR they'll compare me to somebody better | MAXINE I'm never good enough | THE MANAGER I'll fail and end up back there | EMPLOYEE OF THE MONTH anyone could replace me | PETE they'll find out I'm a fake |
+     YOGA INSTRUCTOR I'll lose her | the croc is just a croc (the game stays stupid). DEMON JOHN is a side character: the voice at three in the morning. He sits right between a fear and something REAL; never decide it, never explain it.
+     The angel speaks with THE WIFE's voice (never say so either: she signs with an x, and "you snore"). NOBODY EVER SAYS "it is all in your head".
+   THE NIGHT STARTS OVER: beat the yoga instructor and time runs back to the bed (rewind.js), 22:41, the night before. `FEAT.nights` = how often. Only the whole key (secrets.js) makes it morning. Next time he remembers some of it, not all:
+     AGAIN   lines of the scenes that change on night 2, 3+ (`again`, from startScene) | EVE2 the opening's lines, by place | TALK[type] = [first night, second, third and later]
+     pages   twelve pages lying about, always in order (`FEAT.pages`), three a floor. A silly class plan that isn't so silly further on; you think it's somebody's, then it's HIS OWN HANDWRITING (page 11). The next night the same pages have
+             RED writing on them (`red`: not his), the night after that four have a few words from her (`x`). `find` 0-11 | 12-23 | 24-27; `reader` = one with its photo; all of it can be read again from THE SHELF (menu kind 'log')
+     NAMES   behind the mirror every door gives you a name: the ten who signed up for tomorrow (`crossed`). They are the back row of THE OPEN CLASS (`guests`), if you've been to John. And there's an eleventh.
+     DISMISS a fear can't be punched away: John goes when he says "i'm scared. i'm going anyway." (the start of the angel's scene). He'll be back tomorrow night.
+   One object, LORE. */
+const LORE = (() => {
+  const PAGES = [
+    { c: 'THE PLAN', s: 'Smile. Learn their names. Do NOT say "moist". Do not say "moist muscles" either.', th: "(somebody's class plan. ...it's not a good plan.)", red: 'they will laugh.', rt: '(this red writing. was that here before? ...before what?)', x: 'you said it to me. i stayed. x', xt: '(...x?)' },
+    { c: 'THINGS TO BRING', s: 'Whistle. Water. Towel. A second towel, for crying. A third towel, for when the second one is wet.', red: 'a towel will not help.' },
+    { c: 'WARM-UP', s: 'What if nobody comes? Then I do the warm-up alone. That is fine. I have done that before.', red: 'i will come.', x: 'and i will come. x' },
+    { c: 'PLAN B', s: 'The burger place is always hiring. It is right across the road. I could be there by seven.', th: '(this person needs a hug.)', red: 'they kept your apron.' },
+    { c: 'LUNCH', s: 'Ate in there again. I order for two, so that nobody asks.', th: '(...poor guy.)', red: 'for two. you and me.' },
+    { c: 'PRACTICE', s: 'Practised my smile in the mirror. Forty times. The last one was not mine.', th: '(nope.)', red: 'did you like it?' },
+    { c: '03:10', s: 'It talks when I can\'t sleep. It says: they will see right through you. The worst part is the voice. It sounds nice.', red: 'i sound like whoever you believe.' },
+    { c: 'PLAN C', s: 'I could just not open. Lock the door, say I was ill. Nobody would even be surprised.', red: 'lock it. i am already inside.', x: 'then i will open it. x' },
+    { c: '05:50', s: 'There is a man outside with a mug. He looks at me like I am late. I have not even started yet.', th: '(a mug? ...wait. i know that man.)', red: 'he likes the other one better.' },
+    { c: 'ONE MORE', s: 'One more practice. One more. One more. If I stop I will hear it.', red: 'ONE MORE.' },
+    { c: 'THE DREAM', s: 'I had the dream about the class again. It went badly. I hit people. I felt better. I should not write that down.', th: '(...hang on. this is MY handwriting.)', red: 'we hit people.', rt: "(this isn't.)" },
+    { c: 'TOMORROW', s: 'Ten people signed up. TEN! I have counted the names four times. Please let me be good at this.', th: '(tomorrow. it is always tomorrow.)', red: 'eleven.', rt: '(i did not write that.)', x: 'twelve. x', xt: '(...i know who that is.)' }], WIFE = [0, 2, 7, 11];
+  const TALK = {
+    flower: [[['b', "you're not him."], ['you', 'not who?'], ['b', 'the one before you. he was better. the one before is ALWAYS better.'], ['you', 'sir, this is the cooldown.'], ['b', "i've been outside since four. i didn't want to miss you failing."]],
+      [['b', 'you again. he knew my name, you know.'], ['you', "your name is... it's... regular?"], ['b', 'HE would have known.']],
+      [['b', 'go on. ask me what he was like.'], ['you', 'there was nobody before me. was there?'], ['b', 'then who have you been trying to beat?']]],
+    maxine: [[['b', "don't touch my rack. i'm on my last rep."], ['you', 'you said that an hour ago.'], ['b', "it wasn't good enough. so it doesn't COUNT."], ['you', 'how many have you done?'], ['b', 'not enough. how many have YOU done?']],
+      [['b', 'you came back. so it was not enough either.'], ['you', 'i beat you. i think. last time?'], ['b', 'ONCE. once is an accident. one more.']],
+      [['you', 'maxine. when is it enough?'], ['b', '...nobody ever asked me that.'], ['b', 'one more, and i will tell you.']]],
+    manager: [[['b', "you're late for your shift."], ['you', "i don't work here."], ['b', 'not YET. gyms close, my friend. people will always need fries.'], ['b', 'i kept your apron.'], ['think', '(...it has my name on it.)']],
+      [['b', 'back already? so the class went badly.'], ['you', "it hasn't even started."], ['b', 'it never does. APRON. NOW.']],
+      [['b', 'you DID work here. eight years. you never tell anybody.'], ['you', 'it was a summer job.'], ['b', 'EIGHT SUMMERS.']]],
+    bulkerBoss: [[['b', 'employee of the month. eleven times. look at the wall.'], ['you', 'those are eleven different people.'], ['b', 'they change the face. nobody ever noticed.'], ['b', "they'll do it to you too. NEXT!"]],
+      [['b', 'NEXT! ...i think i have served you. or somebody like you.'], ['you', 'that was me.'], ['b', 'are you SURE?']],
+      [['b', 'they took my picture down today.'], ['you', "...who's up there now?"], ['b', 'nice photo. big smile. whistle.']]],
+    binCroc: [[['b', '*HSSSSSS*'], ['you', 'why is there a crocodile.'], ['b', '*HSSSSSS*'], ['you', '...fair enough.']],
+      [['b', '*HSSSSSS*'], ['you', 'YOU i remember.']],
+      [['b', '*hss.*'], ['you', '...rough night?'], ['b', '*hss.*']]],
+    pete: [[['b', 'go on. say it. everybody says it.'], ['you', '...you skipped leg day.'], ['b', 'ONE leg day. and what did YOU skip, coach?'], ['you', '...nothing.'], ['b', "ha! that's the face of a man who looked up 'how to teach a class'."]],
+      [['b', 'hey, fake.'], ['you', 'hey, legs.'], ['b', 'that certificate on your wall. has anybody ever READ it?'], ['think', "(...it says 'participant'.)"]],
+      [['b', "want to hear something? nobody ever noticed my legs. i TOLD them."], ['you', '...why would you do that?'], ['b', 'waiting for them to find out was worse.']]],
+    demon: [[['b', "you're awake."], ['you', 'who ARE you?'], ['b', 'the only one who tells you the truth.'], ['b', "don't go tomorrow."]],
+      [['b', 'you said you were going anyway.'], ['you', 'i am.'], ['b', 'then why are you HERE?']]] };
+  const NAMES = ['LINDA. bought new shoes for this.', 'OMAR. brings a towel. brings you one too.', 'KIM. first class ever. same as you.', 'KAI. only coming because kim is.', "MR. BERG, 71. his doctor said 'find something fun'.", 'ROSA. laughs at everything. even your jokes.', 'BIG STEVE. more nervous than you are.', 'AISHA. took the morning off for this.', 'TOM. honestly just here for the showers.', "ELLA. asked twice if it's really you teaching."];
+  /* what changes the next time round: [the second night, the third and later] */
+  const AGAIN = {
+    '(first class ever. smile. be positive. they are going to LOVE you.)': ['(first class ever. smile. ...why do my knuckles hurt?)', '(first class ever. again. smile like it is the first time.)'],
+    "...sorry, i'm on the phone. who even are you?": ["...sorry, i'm on the phone. wait. do i know you?", "...sorry, i'm on the phone. yes. him. AGAIN."],
+    "can you NOT stand there? you're blocking my mirror.": ["can you NOT stand there? you ALWAYS stand there."],
+    'i am... not... a waiter.': ['i am... wait. you throw a bottle now. right?', 'the bottle. every time, the bottle.'],
+    "you are the worst instructor i've ever had. and you've been here two minutes.": ["you are the worst instructor i've ever had. and i've had you TWICE.", 'you are getting better at this. it is still terrible.'],
+    '(food. finally. a burger the size of my head. and then a nap.)': ["(they're going to say they're out of burgers. ...how do i know that?)", '(no burgers. 49.99. no receipt. okay. breathe.)'],
+    '(home. shower. bed. not ONE single word from anyone.)': ['(home. there is going to be a kid on a bike. why do i know there is a kid on a bike?)', '(home. the kid. the photos. home.)'],
+    '...honey?': ["...honey? i think i've had this conversation before.", '...honey? i know what it sounds like. i know it is not that.'],
+    'namaste.': ['namaste. you are early tonight.', 'namaste. shall we skip the talking?'],
+    'she had a very tight lower back. it is a private practice.': ["you talk in your sleep, she says. 'one more. one more.'", 'she is not going anywhere. you know that. so why am i always in here?'],
+    'he started it.': ['he ALWAYS starts it.', '...i started it. i think i always start it.'] };
+  const EVE2 = [['(tomorrow. my very first class. ...tomorrow?)', '(tomorrow. i know how tomorrow goes.)'], ["didn't we already talk about this?", 'what if i am not good at it?'], ['every night this week, love.', 'then you are not good at it. and then you do it again.'],
+    ['(the lucky whistle. there is a J on it. ...who is J?)', '(the whistle. J. that is not my letter. so why does it fit my hand?)'], [0, 'come to bed. let him knock.'], ['if i start kicking, wake me up.', 'you hear that too?'], ['you always kick.', 'hear what?'],
+    ["IT'S TODAY! ...it IS today, right?", "IT'S TODAY. AGAIN."], ['mmh... be gentle this time.', 'mmh... say hi to pete.'], ['(something easy to wash.)'], ['(...did the mirror blink first?)', '(...morning, john.)'], ['(smile. duck. be positive.)', '(smile. or do not. just go in.)'],
+    ['(same day. same me.)', '(same street. same bus. same cat.)'], ['(do not lose it. do not lose it. do not lose it.)', '(i do not have to be good. i have to go in.)'], ['(...here we go again.)']];
+  const N = PAGES.length, ALL = N * 2 + WIFE.length, finds = () => Math.min(ALL, FEAT.pages || 0), count = () => Math.min(N, finds()), night = () => 1 + (FEAT.nights === undefined ? featHas('win') ? 1 : 0 : FEAT.nights), later = L => { const n = Math.min(night() - 2, L.length - 1); return n >= 0 && L[n] || null; }, again = st => { const L = st.say && !cardsOff && AGAIN[st.s]; if (L) st.s = later(L) || st.s; return st; }, eveL = (l, i) => { const w = !cardsOff && EVE2[i] && later(EVE2[i]); return w ? [l[0], l[1], l[2], w].concat(l.slice(4)) : l; };
+  const of = f => f < N ? [f, 0] : f < N * 2 ? [f - N, 1] : [WIFE[f - N * 2], 2], textOf = f => { const [p, k] = of(f), Q = PAGES[p]; return k === 0 ? Q.s : k === 1 ? Q.red : Q.x; }, after1 = f => { const [p, k] = of(f), Q = PAGES[p]; return k === 0 ? Q.th : k === 1 ? Q.rt : Q.xt; }, live = () => !quiet && !!dungeon && dungeon.story && !WRONG.on() && !cardsOff && !!dgRoom(), key = () => dungeon.floor + ':' + dungeon.cur, lin = (a, b, k) => a + (b - a) * k;
+  let quiet = false, P = null, told = {}, fresh = 0;                       // P = the page lying in the room, told = who has said their piece in this run
+
+  /* ---------- finding them ---------- */
+  const spot = R => ['start', 'mini', 'lead'].includes(R.type) && !(dungeon.floor === 4 && R.type === 'start'), due = () => live() && finds() < ALL && spot(dgRoom()) && dgRoom().cleared && !(dungeon.paged || []).includes(key());
+  const calm = () => state === 'play' && !lesson && !tutorial && !dungeon.trans && !player.dead && !enemies.some(e => !e.dead && !e.crowd) && !MOM.bossIn && slowMo <= 0 && ['idle', 'walk', 'run'].includes(player.st);
+  const pending = () => due() || !!P && live() && P.k === key();
+  function step() {
+    if (!live() || (P && P.k !== key())) { P = null; fresh = 0; if (!live()) return; }
+    if (!P) { if (!due() || !calm()) { fresh = 0; return; } if (++fresh < 40) return; fresh = 0; const s = player.x > LW / 2 ? -1 : 1; P = { k: key(), x: clamp(player.x + s * 52, WALL_L + 24, WALL_R - 24), y: clamp(player.y + 4, DEPTH_TOP + 12, FLOOR_BOT - 8), t: 0, z: 90 }; A.from(P.x, () => A.nz({ d: 0.35, v: 0.12, f: 2600, f1: 1200, type: 'bandpass', q: 1.2, atk: 0.1 })); return; }
+    P.t++; if (P.z > 0) { P.z = Math.max(0, P.z - 1.6); P.x += Math.sin(P.t * 0.12) * 0.9; } if (!calm()) return;
+    if (P.t > 150) { const dx = player.x - P.x, dy = player.y - P.y, d = Math.hypot(dx, dy) || 1, v = Math.min(3.2, (P.t - 150) * 0.03); P.x += dx / d * Math.min(v, d); P.y += dy / d * Math.min(v, d); }      // a draught: it blows over to you
+    if (P.t > 40 && Math.hypot(player.x - P.x, (player.y - P.y) * 1.4) < 15) take();
+  }
+  function take() { dungeon.paged = (dungeon.paged || []).concat(P.k); P = null; next(() => { state = 'play'; saveCheckpoint(); }); }
+  function next(after) {                                    // the next page of the log, read on the spot
+    const i = finds(); if (i >= ALL) { after(); return; } FEAT.pages = i + 1; saveJSON('lastclass.feats', FEAT); logEv('page' + (i + 1)); A.nz({ d: 0.3, v: 0.2, f: 3000, f1: 900, type: 'bandpass', q: 1 }); haptic(20);
+    startScene({ steps: [{ page: i }].concat(after1(i) ? [{ say: 'think', s: after1(i) }] : []) }, () => { if (i === N - 1) featDone('log'); after(); });
+  }
+  function first(after) { const D = dungeon, k = D.floor + ':boss'; if (!live() || finds() >= ALL || (D.paged || []).includes(k)) return false; D.paged = (D.paged || []).concat(k); next(() => { state = 'play'; after(); }); return true; }      // the one he had on him, before the walk
+  function drawBack() {
+    if (!P || !live() || P.k !== key() || state === 'scene') return; const t = classTime, z = P.z || Math.sin(t * 0.08) * 1.5 + 2; ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(Math.round(P.x - 6), Math.round(P.y - 1), 13, 3); if (!ATQ.low) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.34 + 0.12 * Math.sin(t * 0.12); ctx.drawImage(glowOf([255, 224, 160]), P.x - 26, P.y - 32 - z, 52, 52); ctx.restore(); }
+    ctx.save(); ctx.translate(Math.round(P.x), Math.round(P.y - 8 - z)); ctx.rotate(P.z ? Math.sin(P.t * 0.12) * 0.6 : -0.08); [['#3a2a1c', -7, -9, 14, 18], ['#efe2c2', -6, -8, 12, 16], ['#fff6dc', -6, -8, 12, 2], ['#7a6a56', -4, -4, 8, 1], ['#7a6a56', -4, -1, 7, 1], ['#7a6a56', -4, 2, 8, 1], ['#a3121f', -4, 5, 4, 1]].forEach(([c, x, y, w, h]) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }); ctx.restore();
+  }
+
+  /* ---------- the photos: put together once from the game's own people, then browned ---------- */
+  const PW = 152, PH = 116, PIC = {};
+  function man(g, spr, fr, x, y, o = {}) {                  // somebody standing at (x, y); o: f = facing, k = size, col = as a flat shape, a = see-through, shirt = white
+    const set = FS[spr], F = set && (set.f[fr] || set.f[fr + '0'] || set.f.idle0 || set.f.idle); if (!F) return; const m = set.meta, k = o.k || 1, c = document.createElement('canvas'), q = c.getContext('2d'); c.width = m.w; c.height = m.h;
+    if (F.layers) DRAW_ORDER.forEach(n => { if (F.layers[n]) { q.drawImage(F.layers[n].img, 0, 0); } }); else q.drawImage(F.img, 0, 0);
+    const d = q.getImageData(0, 0, m.w, m.h).data; let top = m.h, bot = 0, l = m.w, r = 0; for (let yy = 0; yy < m.h; yy++) for (let xx = 0; xx < m.w; xx++) if (d[(yy * m.w + xx) * 4 + 3] > 40) { top = Math.min(top, yy); bot = Math.max(bot, yy); l = Math.min(l, xx); r = Math.max(r, xx); }
+    q.globalCompositeOperation = 'source-atop'; const h = bot - top; if (o.shirt) { q.fillStyle = 'rgba(255,255,255,.9)'; q.fillRect(0, top + h * 0.34, m.w, h * 0.27); } if (o.col) { q.fillStyle = o.col; q.fillRect(0, 0, m.w, m.h); }
+    g.save(); g.imageSmoothingEnabled = false; g.globalAlpha = o.a || 1; g.translate(x, y); g.scale((o.f || 1) * k, k); g.drawImage(c, -(l + r) / 2, -bot); g.restore();
+    if (o.scratch) { const hy = y - h * k + 6 * k, rr = srand(9); g.strokeStyle = '#1c1210'; g.lineWidth = 1.6; g.beginPath(); for (let i = 0; i < 26; i++) { const a = i * 2.3, q = 2.4 + rr() * 2.2; g.lineTo(x + Math.cos(a) * q * k * 1.15, hy + Math.sin(a) * q * k); } g.stroke(); }      // somebody has scratched his face out
+  }
+  const ROW = ['shades', 'blonde', 'dino', 'bulker', 'cook', 'heckler', 'clark', 'commut', 'guest', 'lifeg'], sprOf = t => TYPES[t] ? TYPES[t].spr : t, ME = 'instructor';
+  function photo(i) {
+    if (PIC[i]) return PIC[i]; const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = PW; c.height = PH; const R = (q, x, y, w, h) => { g.fillStyle = q; g.fillRect(x, y, w, h); }, rn = srand(40 + i), glow = (x, y, r, col) => { const m = g.createRadialGradient(x, y, 0, x, y, r); m.addColorStop(0, col); m.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = m; g.fillRect(x - r, y - r, r * 2, r * 2); };
+    const room = (wall, floor) => { R(wall, 0, 0, PW, 70); R(floor, 0, 70, PW, PH - 70); R('rgba(0,0,0,.35)', 0, 68, PW, 3); for (let x = -40; x < PW + 40; x += 18) { g.strokeStyle = 'rgba(0,0,0,.16)'; g.beginPath(); g.moveTo(PW / 2 + (x - PW / 2) * 0.6, 71); g.lineTo(PW / 2 + (x - PW / 2) * 1.6, PH); g.stroke(); } };
+    const mirror = (x, y, w, h) => { R('#5a4030', x - 3, y - 3, w + 6, h + 6); R('#8a6247', x - 3, y - 3, w + 6, 2); R('#6f8796', x, y, w, h); g.fillStyle = 'rgba(255,255,255,.14)'; g.beginPath(); g.moveTo(x + w * 0.2, y); g.lineTo(x + w * 0.5, y); g.lineTo(x + w * 0.2, y + h); g.lineTo(x, y + h); g.fill(); };
+    if (i === 0) { room('#c9b08a', '#9a7448'); for (let q = 0; q < 6; q++) R('#efe6cf', 8 + q * 25, 10, 18, 26); for (let q = 0; q < 9; q++) man(g, sprOf(ROW[q % 10]), 'idle0', 12 + q * 16, 80, { f: q > 4 ? -1 : 1 }); for (let q = 0; q < 8; q++) man(g, sprOf(ROW[(q + 5) % 10]), 'idle0', 20 + q * 16, 95, { f: q > 3 ? -1 : 1 }); man(g, ME, 'frontIdle', 76, 113, { k: 1.5 }); }
+    if (i === 1) { R('#5a3a30', 0, 0, PW, PH); for (let q = 0; q < 9; q++) R('rgba(0,0,0,.14)', q * 18, 0, 8, PH); glow(76, 54, 70, 'rgba(255,220,140,.55)'); g.strokeStyle = '#a3121f'; g.lineWidth = 4; g.beginPath(); g.moveTo(18, 0); g.quadraticCurveTo(24, 46, 50, 48); g.stroke(); R('#6b4a10', 46, 38, 66, 26); R('#ffd23f', 48, 40, 62, 22); R('#fff3b0', 48, 40, 62, 4); R('#6b4a10', 82, 32, 14, 8); R('#3a2408', 84, 34, 10, 6); g.fillStyle = '#6b4a10'; g.beginPath(); g.arc(58, 66, 24, 0, 7); g.fill(); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(58, 66, 21, 0, 7); g.fill(); g.fillStyle = '#e0a820'; g.beginPath(); g.arc(58, 66, 15, 0, 7); g.fill(); g.font = 'bold 26px monospace'; g.textAlign = 'center'; g.fillStyle = '#5a3a08'; g.fillText('J', 58, 75); }
+    if (i === 2) { room('#a89478', '#7d6040'); R('#3a2a20', 104, 16, 34, 56); R('#ffe9b0', 107, 19, 28, 53); g.fillStyle = 'rgba(255,233,176,.5)'; g.beginPath(); g.moveTo(107, 72); g.lineTo(135, 72); g.lineTo(100, PH); g.lineTo(20, PH); g.fill(); ROW.slice(0, 3).forEach((q, j) => man(g, sprOf(q), 'walk1', 112 + j * 9, 74, { k: 0.6, col: '#4a3626' })); man(g, ME, 'idle0', 46, 108, { scratch: true, k: 1.7 }); }
+    if (i === 3) { R('#2a2438', 0, 0, PW, PH); R('#3a3448', 0, 88, PW, 28); for (let q = 0; q < 6; q++) R('#8a8498', 4 + q * 26, 100, 14, 2); R('#4a4258', 6, 40, 52, 48); R('#1c1828', 14, 52, 14, 14); R('#1c1828', 36, 52, 14, 14); R('#ffdf90', 25, 66, 10, 22); g.font = 'bold 9px monospace'; g.textAlign = 'center'; R('#1c1828', 14, 42, 36, 9); g.fillStyle = '#a89fc0'; g.fillText('GYM', 32, 50); glow(108, 40, 62, 'rgba(255,120,60,.6)'); R('#7a2a20', 74, 26, 72, 62); R('#ffe08a', 80, 52, 26, 24); R('#ffe08a', 112, 52, 28, 36); R('#c0301f', 74, 24, 72, 5); g.font = 'bold 15px monospace'; g.fillStyle = '#ffd23f'; g.fillText('BURGER', 110, 44); ROW.slice(0, 5).forEach((q, j) => man(g, sprOf(q), 'idle0', 80 + j * 13, 94, { k: 0.55, col: '#1a1420' })); man(g, ME, 'idle0', 40, 97, { k: 0.8 }); }
+    if (i === 4) { R('#6a2a28', 0, 0, PW, 60); R('#d8c8a8', 0, 60, PW, 56); for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) if ((x + y) & 1) R('#a89478', x * 20, 60 + y * 14, 20, 14); glow(76, 20, 60, 'rgba(255,230,160,.5)'); R('#3a1414', 14, 30, 22, 60); R('#8a3430', 16, 32, 18, 56); R('#3a1414', 116, 30, 22, 60); R('#8a3430', 118, 32, 18, 56); man(g, ME, 'idle0', 46, 100, { scratch: true, k: 1.6 }); R('#5a3a28', 48, 66, 62, 6); R('#3a2418', 74, 72, 8, 26); [58, 96].forEach(x => { R('#c0301f', x - 10, 62, 20, 4); R('#d98a3a', x - 6, 53, 12, 4); R('#6fbf3a', x - 7, 57, 14, 1); R('#5a3018', x - 6, 58, 12, 2); R('#d98a3a', x - 6, 60, 12, 2); }); }
+    if (i === 5) { room('#5a5468', '#4a3c34'); mirror(86, 12, 48, 66); g.save(); g.beginPath(); g.rect(86, 12, 48, 66); g.clip(); man(g, ME, 'frontIdle', 110, 80, { k: 1.5, col: '#120c18' }); g.restore(); man(g, ME, 'idle0', 44, 110, { scratch: true, k: 1.7 }); glow(110, 40, 40, 'rgba(180,200,255,.18)'); }
+    if (i === 6) { R('#17131f', 0, 0, PW, PH); mirror(34, -6, 84, 128); R('#2a3440', 34, 0, 84, PH); man(g, ME, 'frontIdle', 76, 128, { k: 2.3, col: '#07060b' }); g.fillStyle = 'rgba(220,235,255,.24)'; g.beginPath(); g.ellipse(96, 60, 8, 10, 0.2, 0, 7); g.fill(); for (let q = 0; q < 5; q++) { g.save(); g.translate(96, 60); g.rotate(-0.9 + q * 0.42); R('rgba(220,235,255,.24)', -2, -22, 4, 14); g.restore(); } }
+    if (i === 7) { R('#6d5f52', 0, 0, PW, PH); R('#3a2e28', 34, 6, 84, 110); R('#7d4a38', 38, 10, 37, 106); R('#7d4a38', 77, 10, 37, 106); R('#2a2438', 44, 20, 24, 30); R('#2a2438', 84, 20, 24, 30); for (let q = 0; q < 11; q++) { R('#cfd8e6', 34 + q * 8, 62 + Math.round(Math.sin(q / 10 * 3.14) * 9), 7, 5); R('#4a5060', 36 + q * 8, 64 + Math.round(Math.sin(q / 10 * 3.14) * 9), 3, 1); } R('#e0a820', 68, 70, 16, 14); R('#6b4a10', 74, 75, 4, 6); R('#efe2c2', 122, 24, 24, 40); for (let q = 0; q < 10; q++) R('#5a4a3a', 125, 28 + q * 3.4, 10 + (q * 5) % 8, 1); }
+    if (i === 8) { R('#8d949c', 0, 0, PW, PH); for (let q = 0; q < 5; q++) R('rgba(0,0,0,.12)', 0, 70 + q * 11, PW, 1); R('#3a2e28', 84, 0, 60, 84); R('#6a4234', 88, 0, 52, 84); R('#ffe9b0', 88, 82, 52, 2); glow(114, 84, 34, 'rgba(255,233,176,.6)'); R('#2a2438', 26, 74, 30, 28); R('#f4f0e6', 28, 76, 26, 24); R('#2a2438', 56, 80, 9, 14); R('#8d949c', 57, 83, 5, 8); R('#c0301f', 33, 84, 5, 5); R('#c0301f', 41, 84, 5, 5); R('#c0301f', 35, 86, 9, 5); R('#c0301f', 37, 91, 5, 2); for (let q = 0; q < 3; q++) R('rgba(255,255,255,.4)', 34 + q * 6, 62 - q * 3, 2, 8); }
+    if (i === 9) { R('#5a4c42', 0, 0, PW, PH); g.strokeStyle = '#efe2c2'; g.lineWidth = 1.4; for (let y = 0; y < 7; y++) for (let x = 0; x < 8; x++) { const X = 6 + x * 18 + rn() * 3, Y = 6 + y * 15 + rn() * 3; for (let q = 0; q < 4; q++) { g.beginPath(); g.moveTo(X + q * 3, Y + rn() * 2); g.lineTo(X + q * 3 + rn() - 0.5, Y + 9 + rn() * 2); g.stroke(); } g.beginPath(); g.moveTo(X - 2, Y + 8); g.lineTo(X + 12, Y + 2); g.stroke(); } }
+    if (i === 10) { R('#23304a', 0, 0, PW, 78); R('#3a2c34', 0, 78, PW, 38); R('#cfd8f0', 14, 12, 34, 32); R('#5a4a58', 30, 12, 2, 32); g.fillStyle = 'rgba(207,216,240,.16)'; g.beginPath(); g.moveTo(14, 44); g.lineTo(48, 44); g.lineTo(96, PH); g.lineTo(26, PH); g.fill(); R('#4a3024', 16, 60, 6, 40); R('#8a6247', 22, 76, 66, 22); R('#e8e0f0', 24, 70, 20, 10); R('#7a4a6a', 40, 72, 48, 18); R('#ffb27a', 32, 67, 9, 8); R('#5a3820', 31, 65, 11, 4); mirror(108, 18, 32, 74); g.save(); g.beginPath(); g.rect(108, 18, 32, 74); g.clip(); R('#10131e', 108, 18, 32, 74); man(g, ME, 'frontIdle', 124, 94, { k: 1.25, col: '#030206' }); R('rgba(207,216,240,.4)', 114, 46, 6, 8); [0, 1, 2, 3].forEach(q => R('rgba(207,216,240,.4)', 113 + q * 2, 41 - (q === 1 || q === 2 ? 2 : 0), 1, 6)); g.restore(); }
+    if (i === 11) { R('#120d14', 0, 0, PW, PH); glow(76, 60, 90, 'rgba(255,220,150,.75)'); R('#fff3cf', 58, 10, 36, 82); R('#3a2a20', 54, 6, 4, 86); R('#3a2a20', 94, 6, 4, 86); R('#3a2a20', 54, 6, 44, 4); g.fillStyle = 'rgba(255,240,200,.45)'; g.beginPath(); g.moveTo(58, 92); g.lineTo(94, 92); g.lineTo(124, PH); g.lineTo(28, PH); g.fill(); ROW.forEach((q, j) => man(g, sprOf(q), 'idle0', 12 + j * 14 + (j > 4 ? 4 : 0), 106 + (j & 1) * 6, { k: 0.8, col: '#1a1018', f: j > 4 ? -1 : 1 })); }
+    // old paper: brown, a bright edge, spots
+    g.globalCompositeOperation = 'color'; R(i === 6 || i === 10 ? '#7a7f96' : '#a8834e', 0, 0, PW, PH); g.globalCompositeOperation = 'source-over'; const v = g.createRadialGradient(76, 56, 36, 76, 56, 104); v.addColorStop(0, 'rgba(40,20,10,0)'); v.addColorStop(1, 'rgba(40,20,10,.62)'); g.fillStyle = v; g.fillRect(0, 0, PW, PH); for (let q = 0; q < 46; q++) R(q & 1 ? 'rgba(255,240,210,.25)' : 'rgba(30,16,8,.22)', rn() * PW | 0, rn() * PH | 0, 1, rn() < 0.2 ? 5 : 1);
+    return (PIC[i] = c);
+  }
+  /* ---------- a page: the photo clipped to it on the left, his handwriting on the right ---------- */
+  const INK = '#2b2030', wrapP = s => { ctx.font = '16px monospace'; return wrapLines(s, 232); };
+  function page(f, n, k) { const [i, kind] = of(f);                                  // n = letters written so far, k = 0..1 it comes up
+    const Q = PAGES[i], x = 24, y = 22 + Math.round((1 - k) * (1 - k) * 200), w = 432, h = 212; ctx.fillStyle = 'rgba(6,3,12,.82)'; ctx.fillRect(0, 0, LW, LH);
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x + 4, y + 5, w, h); ctx.fillStyle = '#e9dbb8'; ctx.fillRect(x, y, w, h); const r = srand(i * 7 + 3); ctx.fillStyle = 'rgba(6,3,12,1)'; for (let q = 0; q < w; q += 6) { const d = r() * 5 | 0; ctx.fillRect(x + q, y + h - d, 6, d + 1); }      // torn off along the bottom
+    ctx.fillStyle = '#f4e9cb'; ctx.fillRect(x, y, w, 3); ctx.fillStyle = 'rgba(120,84,40,.16)'; ctx.fillRect(x + w - 40, y + h - 60, 34, 30); ctx.fillRect(x + w - 46, y + h - 50, 46, 12); ctx.fillStyle = 'rgba(80,110,170,.22)'; for (let q = 0; q < 8; q++) ctx.fillRect(x + 188, y + 56 + q * 19, w - 200, 1); ctx.fillStyle = 'rgba(190,40,40,.35)'; ctx.fillRect(x + 181, y + 6, 1, h - 16);
+    ctx.save(); ctx.translate(x + 92, y + 98); ctx.rotate([-0.035, 0.03, -0.02, 0.04][i % 4]); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(-79, -61, 164, 142); ctx.fillStyle = '#fbf6e8'; ctx.fillRect(-82, -64, 164, 142); ctx.imageSmoothingEnabled = false; ctx.drawImage(photo(i), -76, -58); ctx.fillStyle = '#8f98a8'; ctx.fillRect(-4, -74, 9, 20); ctx.fillStyle = '#d5dbe6'; ctx.fillRect(-2, -72, 5, 16); ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#6a5a4c'; ctx.fillText('PAGE ' + (i + 1) + ' OF ' + N, 0, 71); ctx.restore();
+    ctx.textAlign = 'left'; ctx.font = 'bold 18px monospace'; ctx.fillStyle = '#a3121f'; ctx.fillText(Q.c, x + 192, y + 30); const L = wrapP(Q.s); ctx.fillStyle = INK; let left = kind ? 9999 : n; const red = n; L.forEach((l, j) => { if (left > 0) ctx.fillText(l.slice(0, left), x + 192, y + 52 + j * 19); left -= l.length + 1; }); const hand = (w, c, yy, r, m) => { ctx.save(); ctx.translate(x + 194, y + yy); ctx.rotate(r); ctx.font = 'bold 17px monospace'; ctx.fillStyle = c; ctx.fillText(w.slice(0, m), 0, 0); ctx.restore(); };
+    if (kind >= 1) hand(Q.red, '#c4101f', 176, -0.035, kind === 1 ? red : 99); if (kind === 2) hand(Q.x, '#0f7f74', 196, 0.01, red);
+  }
+  function reader(sc, press) {                              // in a scene: it writes itself, a tap finishes it, the next one goes on. -> true when it's read
+    const full = textOf(sc.steps[sc.i].page).length, n = (sc.t - 20) / 1.4; if (cardsOff) return sc.t > 30; if (press && sc.t > 16) { if (n < full) sc.t = Math.ceil(20 + full * 1.4); else if (n > full + 10) return true; } if (n > 0 && n < full && sc.t % 7 === 0) A.nz({ d: 0.035, v: 0.035, f: 3400, type: 'bandpass', q: 1.6 }); return false;
+  }
+  const hint = s => { ctx.textAlign = 'center'; ctx.font = 'bold 11px monospace'; ctx.fillStyle = '#ffd23f'; ctx.fillText(s, LW / 2, LH - 10 + ((stateT >> 4) % 2)); ctx.textAlign = 'left'; }, isPage = () => state === 'scene' && !!scene && !!scene.steps[scene.i] && scene.steps[scene.i].page !== undefined;
+  function drawPage() { const i = scene.steps[scene.i].page, n = Math.max(0, Math.floor((scene.t - 20) / 1.4)); page(i, n, Math.min(1, scene.t / 16)); if (n > textOf(i).length + 10) hint(isTouch() && !GP.active ? 'TAP TO GO ON' : btn(' ') + ': GO ON'); }
+  const still = () => isPage() && (scene.t - 20) / 1.4 > textOf(scene.steps[scene.i].page).length + 40;
+
+  /* ---------- reading it again: from THE SHELF ---------- */
+  let at = 0; const AR = [{ x: 24, y: 238, w: 96, h: 28 }, { x: 192, y: 238, w: 96, h: 28 }, { x: 360, y: 238, w: 96, h: 28 }], open = () => { at = clamp(at, 0, Math.max(0, count() - 1)); openMenu('log', 'title'); }, turn = d => { const n = clamp(at + d, 0, N - 1); if (n !== at) { at = n; A.nz({ d: 0.18, v: 0.16, f: 2800, f1: 1100, type: 'bandpass', q: 1 }); } }, shut = () => openMenu('shelf', 'title');
+  function drawLog() {
+    ctx.fillStyle = '#1a1220'; ctx.fillRect(0, 0, LW, LH); if (at < count()) page(finds() > N * 2 + WIFE.indexOf(at) && WIFE.includes(at) ? N * 2 + WIFE.indexOf(at) : finds() > N + at ? N + at : at, 9999, 1); else { ctx.fillStyle = 'rgba(233,219,184,.07)'; ctx.fillRect(24, 22, 432, 206); ctx.textAlign = 'center'; bigText('PAGE ' + (at + 1) + ' IS MISSING', LW / 2, 118, 26, '#8d7f6a'); ctx.font = DESC_F; ctx.fillStyle = '#d9d0f5'; ctx.fillText('play the story: three pages are waiting on every floor', LW / 2, 144); }
+    ctx.fillStyle = '#1a1220'; ctx.fillRect(0, 234, LW, 36); AR.forEach((r, i) => { const on = i === 1 || (i ? at < N - 1 : at > 0); ctx.globalAlpha = on ? 1 : 0.35; plate(r.x, r.y, r.w, r.h, 'rgba(34,24,48,.98)', '#ffd23f'); ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(['< BEFORE', 'BACK', 'NEXT >'][i], r.x + r.w / 2, r.y + 18); ctx.globalAlpha = 1; }); ctx.textAlign = 'left';
+  }
+  const logTap = (x, y) => { const i = AR.findIndex(r => inR(x, y, r, 3)); if (i === 1) shut(); else if (i >= 0) turn(i - 1); else turn(x > LW / 2 ? 1 : -1); }, logKey = k => { if (['arrowleft', 'a'].includes(k)) turn(-1); else if (['arrowright', 'd', 'enter', ' ', 'j'].includes(k)) turn(1); else if (['escape', 'p', 'l', 'k'].includes(k)) shut(); };
+
+  /* ---------- what they have to say about it ---------- */
+  function talk(e, go) {                                    // a boss is on their feet: they speak first. -> false = nothing (more) to say
+    const L = TALK[e.type]; if (!L || quiet || told[e.type] || cardsOff || !dungeon || !(dungeon.story || WRONG.on()) || SET.story === false || state !== 'play' || player.dead) return false; if (!['idle', 'walk', 'run'].includes(player.st) && (e.saidT = (e.saidT || 0) + 1) < 90) return true; told[e.type] = 1;      // (not in the middle of a punch)
+    const dark = e.type === 'demon'; [...'jkl'].forEach(k => { buf[k] = 0; }); if (dark) M.stop();
+    startScene({ steps: (dark ? L[freed() ? 1 : 0] : L[Math.min(night(), L.length) - 1]).map(([w, s]) => ({ say: w, s })), cast: [{ id: 'b', type: dark ? undefined : e.type, name: dark ? '? ? ?' : undefined, x: e.x, y: e.y, face: e.face, draw: () => {}, look: dark ? 70 : e.h > 60 ? 44 : 0 }] }, () => { state = 'play'; stateT = 0; go(); }); return true;
+  }
+  const crossed = id => { const c = NAMES[id]; return !c || cardsOff ? null : { a: 'TOMORROW, 06:00   ' + (id + 1) + ' OF 10', b: c, t: 0, T: 230 }; };
+  /* John, on the floor, all of it out of him; then he says it (the angel's scene starts with this) */
+  const J1 = s => ({ say: 'john', s }), Y1 = s => ({ say: 'you', s }), DISMISS = [J1('...they will... laugh at you...'), Y1('maybe.'), J1('...you are... scared...'), Y1("yeah. i'm scared."), { wait: 34 }, Y1("i'm going anyway."), { wait: 50 }, J1('...see you... tomorrow night... then.')], DISMISS2 = [J1('...still... scared...?'), Y1('still scared. still going.'), J1('...tomorrow... then...')], JOHN_C = { id: 'john', name: 'JOHN', type: 'demon', x: 0, y: 0, draw: () => {} };
+  const freed = () => !!FEAT.johnFree, free = () => { if (!FEAT.johnFree) { FEAT.johnFree = 1; saveJSON('lastclass.feats', FEAT); } };
+
+  /* ---------- waking up ---------- */
+  /* THE BED AGAIN: 22:41, dark. It isn't morning; it's the night before, once more (the clock and the light: drawWake, `nightWake`) */
+  const W = (last, far) => [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', far ? 'mmh... how far did you get?' : 'mmh... go to sleep, love. big day tomorrow.'], [474, 560, 'you', far ? '...what?' : 'tomorrow? i already HAD tomorrow.'], [565, 650, 'wife', far ? 'hm? nothing. sleep.' : 'had what?'], [690, 760, 'think', far ? '(...it is going again. hold on to it. hold on to-)' : '(...i do not know. it is going.)'], [765, 830, 'think', last]];
+  const WK = {}, wake = () => { const f = freed(), far = night() > 3, k = (f ? 1 : 0) + (far ? 2 : 0); return WK[k] || (WK[k] = W(f ? "(i'm scared. i'm going anyway.)" : '(...who is that knocking?)', far)); }      // (always the same list: talkTick knows a line by the array it's in)
+  const nightWake = () => !QUEST.whole(), wakeTick = t => { if (nightWake() && !freed() && [764, 780, 796].includes(t)) { A.osc({ f0: 190, f1: 120, d: 0.12, v: 0.34, room: 0.7 }); A.nz({ d: 0.05, v: 0.3, f: 420, type: 'bandpass', q: 1.4 }); shake = Math.max(shake, 2); } };
+  const rewound = () => { if (cardsOff) return; FEAT.nights = night(); saveJSON('lastclass.feats', FEAT); };      // (night() is one more than the nights he has had)
+  function guests(k) { const b = classTime * 0.16; ctx.save(); ROW.forEach((q, i) => { ctx.globalAlpha = 0.66 * k; const x = 44 + i * 43, y = 182 - Math.abs(Math.sin(b + i * 0.7)) * 5, s = sprOf(q); if (!ATQ.low) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * k; ctx.drawImage(glowOf([255, 224, 150]), x - 26, y - 46, 52, 56); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.66 * k; } drawCharFrame(s, 'idle' + ((classTime >> 4) & 1), x, y, x > LW / 2 ? -1 : 1, null, 0, null); });
+    const st = scene && scene.steps[scene.i], t = scene ? scene.t : 0; if (st && st.party && t > 190 && t < 330) { ctx.globalAlpha = Math.min(1, (t - 190) / 30, (330 - t) / 14); ctx.drawImage(dark(), 222, 118); } ctx.restore(); }      // the eleventh, in the doorway, for two seconds. Nobody turns round
+  let DARK = null; const dark = () => { if (DARK) return DARK; DARK = newCv(36, 62); man(DARK.getContext('2d'), ME, 'frontIdle', 18, 61, { k: 1.45, col: '#05030a' }); return DARK; };
+  return { hush: v => { quiet = v; }, PAGES, TALK, NAMES, AGAIN, EVE2, ALL, N, get DISMISS() { return freed() ? DISMISS2 : DISMISS; }, JOHN_C, again, eveL, night, rewound, nightWake, step, drawBack, first, next, pending, count, finds, of, textOf, after1, talk, crossed, reader, drawPage, isPage, still, open, drawLog, logTap, logKey, freed, free, wake, wakeTick, guests, dark, man, photo, page, mine: () => finds() > 10, fresh: () => { told = {}; P = null; }, st: () => ({ P, told, at, due: live() && due() }) };
+})();
+
+/* ============================== TIME RUNS BACK ==============================
+   The end of every night (state 'rewind', between the ending scene and the bed): real 3D, 320 x 180 big pixels, drawn by the graphics chip (WebGL) on its own canvas and laid over the screen. The camera flies BACKWARDS through one long row of rooms:
+   the living room, the hall, the street, the last train, the burger place, the gym, and in at the bedroom door. Everything runs the wrong way round: whoever he knocked out comes off the floor, through the air, back onto their feet and
+   into his fist; tables and windows put themselves together; it rains upwards; every door shuts behind it; the clock goes from 06:59 to 22:41. He flies last, backwards through the door and into his own bed. There's somebody in the mirror.
+   How: `build` = all rooms once, as squares with the lamps worked out per corner (static), `step` = nothing but time (`T.t`), `live()` = everything that moves, worked out from t alone: a thing thrown at time 0 is at home + v s - g s²/2 after s seconds; we run s down to 0
+   (`fall`). So any t can be drawn on its own (tests: __LC.rewind(t)). No WebGL on the phone = straight to the bed. One object, REWIND. */
+const SND = A;
+const REWIND = (() => {
+  const W = 320, H = 180, LEN = 960, GO = 70, END = 700, cl = clamp, lin = (a, b, k) => a + (b - a) * k, FOG = 30, F9 = 9;
+  let gl = null, cvs = null, prog = null, tex = null, vb = null, db = null, nS = 0, loc = null, T = null, eye = 0, ATL = null, SP = {}, bad = false, dyn = null, nd = 0;
+  /* ---------- the row of rooms: z runs towards us, the camera looks at -z and flies to +z ---------- */
+  const RO = [                                              // k, from, to, half the width, height, wall / floor / ceiling, lamps [x, y, z, r, g, b, reach]
+    { k: 'living', a: -13, b: 3, w: 5.2, h: 4, wall: 'paperA', floor: 'wood', roof: 'ceil', L: [[-3, 2.6, -6, 1, 0.62, 0.32, 7], [3.4, 2.4, 0, 0.75, 0.4, 0.95, 6]] },
+    { k: 'hall', a: 3, b: 13, w: 3, h: 3.6, wall: 'paperB', floor: 'carpet', roof: 'ceil', L: [[0, 3.2, 8, 1, 0.75, 0.45, 6]] },
+    { k: 'street', a: 13, b: 41, w: 7.5, h: 13, wall: 'front', floor: 'road', roof: null, L: [[-5.4, 4.2, 20, 1, 0.7, 0.35, 7], [5.4, 4.2, 29, 0.4, 0.85, 1, 7], [-5.4, 4.2, 37, 1, 0.45, 0.8, 7]] },
+    { k: 'train', a: 41, b: 58, w: 2.5, h: 2.9, wall: 'car', floor: 'carfl', roof: 'carrf', L: [[0, 2.6, 45, 0.8, 1, 0.95, 4.4], [0, 2.6, 50, 0.8, 1, 0.95, 4.4], [0, 2.6, 55, 0.8, 1, 0.95, 4.4]] },
+    { k: 'diner', a: 58, b: 74, w: 5.4, h: 3.8, wall: 'diner', floor: 'check', roof: 'ceil', L: [[-3, 3, 62, 1, 0.35, 0.3, 7], [3, 3, 69, 1, 0.75, 0.35, 7]] },
+    { k: 'gym', a: 74, b: 92, w: 6.4, h: 4.6, wall: 'gym', floor: 'court', roof: 'ceil', L: [[-3.4, 4, 79, 1, 0.55, 0.85, 8], [3.4, 4, 87, 0.45, 0.8, 1, 8]] },
+    { k: 'bed', a: 92, b: 101, w: 5, h: 3.7, wall: 'paperC', floor: 'wood', roof: 'ceil', L: [[3.9, 1.7, 93.2, 1, 0.6, 0.28, 5.4], [-3.6, 3, 97, 0.3, 0.42, 0.95, 8]] }];
+  const DW = 1.05, DH = 2.7;                                // the doorway: half its width, its height
+  /* who is standing where, and who sends them flying (type, x, z, which way, how hard) */
+  const WHO = [['yoga', -1.5, -3.4, -1, 1], ['guest', 0.9, 6.4, 1, 0.8], ['pete', 2.4, 18, 1, 1], ['clark', -3.2, 22.5, -1, 1.2], ['binCroc', 3.6, 27, 1, 0.9], ['jamal', -2.2, 32.5, -1, 1.1], ['inspec', 0.8, 45, 1, 0.8], ['commut', -0.7, 51, -1, 0.8], ['bulkerBoss', -2.4, 62, -1, 0.8], ['manager', 1.8, 66.4, 1, 1.4], ['cook', -2, 70, -1, 1], ['flower', 2.8, 77.6, 1, 1.1], ['maxine', -3, 81.4, -1, 1], ['shades', 2, 84.6, 1, 1.2], ['dino', -2.2, 87.6, -1, 1.2]];
+  /* ---------- the pictures: 32 x 32 squares for the rooms, everybody's frames under them ---------- */
+  const A = 1024, TL = {}, TS = 32; let tn = 0;
+  function tile(g, n, fn) { const x = (tn % 16) * (TS + 2) + 1, y = Math.floor(tn / 16) * (TS + 2) + 1; tn++; const rn = srand(tn * 13 + 5); g.save(); g.beginPath(); g.rect(x, y, TS, TS); g.clip(); g.translate(x, y); fn((c, a, b, w, h) => { g.fillStyle = c; g.fillRect(a, b, w, h); }, rn, g); g.restore(); TL[n] = [(x + 0.02) / A, (y + 0.02) / A, (x + TS - 0.02) / A, (y + TS - 0.02) / A]; }
+  function pictures() {
+    const c = newCv(A, A), g = c.getContext('2d', { willReadFrequently: true }), noise = (R, rn, n, a, b) => { for (let i = 0; i < n; i++) R(rn() < 0.5 ? a : b, rn() * 32 | 0, rn() * 32 | 0, 1 + (rn() * 2 | 0), 1); }; tn = 0;
+    const flat = (n, col) => tile(g, n, R => R(col, 0, 0, 32, 32)), planks = (n, a, b, d) => tile(g, n, (R, rn) => { for (let y = 0; y < 4; y++) { R(y & 1 ? a : b, 0, y * 8, 32, 8); R(d, 0, y * 8, 32, 1); R(d, (y * 13 + 5) % 32, y * 8, 1, 8); } noise(R, rn, 26, 'rgba(0,0,0,.14)', 'rgba(255,255,255,.1)'); });
+    planks('wood', '#a8744a', '#96643e', '#5d3a24'); planks('court', '#d29a5c', '#c68c50', '#8a5a30'); planks('crate', '#b07a44', '#9c6a38', '#5a3a1e');
+    [['paperA', '#8a4a5a', '#7a3e50', '#e0b070'], ['paperB', '#4a6a72', '#3f5c66', '#c8d8c0'], ['paperC', '#5a4a86', '#4e4078', '#b8a8f0']].forEach(([n, a, b, d]) => tile(g, n, R => { R(a, 0, 0, 32, 32); for (let i = 0; i < 4; i++) R(b, i * 8, 0, 4, 32); [[6, 6], [22, 22]].forEach(([x, y]) => { R(d, x - 1, y, 3, 1); R(d, x, y - 1, 1, 3); }); }));
+    tile(g, 'carpet', (R, rn) => { R('#7a2a3a', 0, 0, 32, 32); R('#94384a', 3, 0, 26, 32); R('#d8a860', 4, 0, 1, 32); R('#d8a860', 27, 0, 1, 32); noise(R, rn, 40, 'rgba(0,0,0,.2)', 'rgba(255,255,255,.08)'); });
+    tile(g, 'ceil', (R, rn) => { R('#6a6480', 0, 0, 32, 32); R('#565070', 0, 0, 32, 1); R('#565070', 0, 0, 1, 32); noise(R, rn, 14, 'rgba(0,0,0,.12)', 'rgba(255,255,255,.07)'); });
+    tile(g, 'road', (R, rn) => { R('#4a4a5c', 0, 0, 32, 32); noise(R, rn, 60, '#3e3e50', '#585870'); }); tile(g, 'line', (R, rn) => { R('#4a4a5c', 0, 0, 32, 32); R('#e8dca0', 13, 4, 6, 24); }); tile(g, 'walk', R => { R('#7c7a90', 0, 0, 32, 32); R('#5e5c74', 0, 0, 32, 1); R('#5e5c74', 0, 16, 32, 1); R('#5e5c74', 16, 0, 1, 16); });
+    for (let v = 0; v < 4; v++) tile(g, 'front' + v, (R, rn) => { const b = ['#6e4238', '#4c4a66', '#5c4a3c', '#3e5058'][v]; R(b, 0, 0, 32, 32); for (let y = 0; y < 8; y++) { R('rgba(0,0,0,.22)', 0, y * 4, 32, 1); for (let x = 0; x < 4; x++) R('rgba(0,0,0,.16)', x * 8 + (y & 1) * 4, y * 4, 1, 4); } [[4, 5], [19, 5]].forEach(([x, y]) => { R('#1c1626', x - 1, y - 1, 11, 21); const on = rn() < 0.6; R(on ? '#ffd98a' : '#26304a', x, y, 9, 19); R(on ? '#fff2c4' : '#3a4868', x, y, 9, 4); R('#1c1626', x + 4, y, 1, 19); R('#1c1626', x, y + 9, 9, 1); }); });
+    tile(g, 'car', (R, rn) => { R('#c8d0d6', 0, 0, 32, 32); R('#e23b4a', 0, 23, 32, 3); R('#9aa4ae', 0, 0, 32, 2); R('#7c8894', 0, 29, 32, 3); }); tile(g, 'carfl', (R, rn) => { R('#5a5e6c', 0, 0, 32, 32); noise(R, rn, 70, '#4c505e', '#747888'); }); tile(g, 'carrf', R => { R('#aab4bc', 0, 0, 32, 32); R('#8a949e', 0, 0, 1, 32); });
+    tile(g, 'check', R => { for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) R((x + y) & 1 ? '#e8e0d0' : '#b83a34', x * 16, y * 16, 16, 16); R('rgba(255,255,255,.3)', 2, 2, 5, 1); }); tile(g, 'diner', R => { R('#f0dcb4', 0, 0, 32, 32); R('#c0382e', 0, 0, 32, 5); for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) { R('#58b0a4', x * 8, 14 + y * 6, 7, 5); } R('#8a2a22', 0, 11, 32, 2); });
+    tile(g, 'gym', R => { R('#3c3654', 0, 0, 32, 32); R('#ff8a3c', 0, 20, 32, 2); R('#2c2742', 0, 22, 32, 10); R('#4a4466', 0, 0, 1, 20); }); tile(g, 'city', (R, rn) => { R('#1a1838', 0, 0, 32, 32); R('#3a2a5a', 0, 18, 32, 14); for (let i = 0; i < 6; i++) { const h = 8 + rn() * 18 | 0; R('#0e0c20', i * 6 - 1, 32 - h, 5, h); for (let q = 0; q < 5; q++) R('#ffd98a', i * 6 + (rn() * 3 | 0), 33 - h + (rn() * (h - 2) | 0), 1, 1); } });
+    tile(g, 'mirror', R => { R('#7ea0b8', 0, 0, 32, 32); R('#a8c8dc', 4, 0, 5, 32); R('#a8c8dc', 12, 0, 2, 32); }); tile(g, 'mdark', R => { R('#1a2238', 0, 0, 32, 32); R('#3c4c74', 6, 0, 20, 32); R('#6478a4', 11, 2, 10, 28); }); tile(g, 'door', R => { R('#7a4a2c', 0, 0, 32, 32); R('#5a341e', 4, 3, 24, 11); R('#5a341e', 4, 17, 24, 12); R('#8e5a38', 6, 5, 20, 8); R('#8e5a38', 6, 19, 20, 9); R('#ffd23f', 26, 14, 3, 3); });
+    tile(g, 'glass', R => { for (let y = 0; y < 32; y += 2) for (let x = (y >> 1) & 1; x < 32; x += 2) R('#d8f0ff', x, y, 1, 1); R('#ffffff', 0, 0, 32, 1); R('#ffffff', 0, 0, 1, 32); for (let i = 0; i < 12; i++) R('#ffffff', 6 + i, 18 - i, 2, 1); });
+    tile(g, 'sheet', R => { R('#e8e0f0', 0, 0, 32, 32); R('#cfc4de', 0, 8, 32, 1); R('#cfc4de', 0, 21, 32, 1); }); tile(g, 'quilt', R => { R('#c25a86', 0, 0, 32, 32); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) R((x + y) & 1 ? '#d8779e' : '#b04a76', x * 8, y * 8, 8, 8); });
+    tile(g, 'burger', (R, r, q) => { R('#2a1210', 0, 0, 32, 32); R('#ff5a3c', 1, 1, 30, 1); R('#ff5a3c', 1, 30, 30, 1); R('#ffb040', 6, 7, 20, 5); R('#5ad05a', 5, 13, 22, 2); R('#8a4a2a', 6, 16, 20, 4); R('#ffe060', 6, 15, 20, 1); R('#ffb040', 6, 21, 20, 4); }); tile(g, 'poster', R => { R('#ffd23f', 0, 0, 32, 32); R('#e23b4a', 2, 2, 28, 28); R('#fff', 6, 6, 20, 3); R('#fff', 6, 11, 20, 3); R('#1c1626', 11, 17, 10, 11); });
+    tile(g, 'moon', R => { R('#101a3c', 0, 0, 32, 32); R('#f4f0d0', 17, 5, 9, 9); R('#101a3c', 14, 4, 8, 8); R('#fff', 5, 7, 1, 1); R('#fff', 9, 20, 1, 1); R('#fff', 25, 23, 1, 1); R('#cfc4de', 15, 0, 2, 32); R('#cfc4de', 0, 15, 32, 2); });
+    flat('white', '#ffffff'); flat('black', '#08060e'); flat('steel', '#8a94a4'); flat('red', '#d83a3a'); flat('dark', '#2a2438'); flat('blue', '#3a6ab8'); flat('yellow', '#f0c030');
+    // everybody, small: standing, hit, in the air, on the floor
+    let x = 1, y = Math.ceil(tn / 16) * (TS + 2) + 4, row = 0; SP = {}; const me = C().sheet;
+    const put = (key, spr, fr, col, k) => { const set = FS[spr]; if (!set) return; const F = fr.map(n => set.f[n]).find(Boolean); if (!F) return; const m = set.meta, t = newCv(m.w, m.h), q = t.getContext('2d', { willReadFrequently: true }); if (F.layers) DRAW_ORDER.forEach(n => { if (F.layers[n]) q.drawImage(F.layers[n].img, 0, 0); }); else q.drawImage(F.img, 0, 0); if (col) { q.globalCompositeOperation = 'source-atop'; q.fillStyle = col; q.fillRect(0, 0, m.w, m.h); }
+      const d = q.getImageData(0, 0, m.w, m.h).data; let a = m.w, b = 0, u = m.h, v = 0; for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (d[(j * m.w + i) * 4 + 3] > 60) { a = Math.min(a, i); b = Math.max(b, i); u = Math.min(u, j); v = Math.max(v, j); } if (b < a) return; const w = b - a + 1, h = v - u + 1;
+      if (x + w + 2 > A) { x = 1; y += row + 2; row = 0; } if (y + h + 2 > A) return; g.drawImage(t, a, u, w, h, x, y, w, h); SP[key] = { uv: [x / A, y / A, (x + w) / A, (y + h) / A], w: w * (k || 1), h: h * (k || 1) }; x += w + 2; row = Math.max(row, h); };
+    WHO.forEach(([ty]) => { const s = TYPES[ty] ? TYPES[ty].spr : ty; put(ty + '0', s, ['idle0', 'idle']); put(ty + '1', s, ['hurt', 'idle0']); put(ty + '2', s, ['air', 'hurt', 'idle0']); put(ty + '3', s, ['down', 'idle0']); });
+    [['idle', 'idle0'], ['hit', 'hvyS'], ['wind', 'hvyW1'], ['kick', 'kickS'], ['kw', 'kickW'], ['up', 'upS'], ['fall', 'jumpDn'], ['front', 'frontIdle'], ['w0', 'walk0'], ['w1', 'walk2'], ['w2', 'walk4']].forEach(([n, f]) => put('me' + n, me, [f, 'idle0'])); put('sleep', 'instructor', ['frontIdle', 'idle0']); put('wife', 'wife', ['shock0', 'idle0']); put('zz', 'wife', ['idle0']); put('him', 'instructor', ['frontIdle'], '#04030a'); return c;
+  }
+  /* ---------- building ---------- */
+  const lit = (r, x, y, z) => { let a = 0.2, b = 0.19, c = 0.3; for (const L of r.L) { const d = Math.hypot(x - L[0], y - L[1], z - L[2]) / L[6], k = 1.15 / (0.35 + d * d * 3.2); a += L[3] * k * 0.62; b += L[4] * k * 0.62; c += L[5] * k * 0.62; } return [Math.min(1.5, a), Math.min(1.5, b), Math.min(1.5, c)]; };
+  let out = null, room = null;
+  const vert = (p, u, v, c, e) => { out.push(p[0], p[1], p[2], u, v, c[0], c[1], c[2], e); };
+  function quad(p, q, r, s, t, o = {}) {                    // corners going round: top left, top right, bottom right, bottom left
+    const uv = typeof t === 'string' ? TL[t] : t, k = o.k === undefined ? 1 : o.k, C1 = pt => { if (o.e) return [k, k, k]; const l = lit(room, pt[0], pt[1], pt[2]); return [l[0] * k, l[1] * k, l[2] * k]; }, a = C1(p), b = C1(q), c = C1(r), d = C1(s), e = o.e ? 1 : 0;
+    vert(p, uv[0], uv[1], a, e); vert(q, uv[2], uv[1], b, e); vert(r, uv[2], uv[3], c, e); vert(p, uv[0], uv[1], a, e); vert(r, uv[2], uv[3], c, e); vert(s, uv[0], uv[3], d, e);
+  }
+  function box(x, y, z, w, h, d, t, o = {}) {              // x, z = the middle, y = the bottom
+    const a = x - w / 2, b = x + w / 2, u = y + h, n = z + d / 2, f = z - d / 2, k = o.k || 1, q = (m, ...p) => quad(...p, t, Object.assign({}, o, { k: k * m }));
+    q(1, [a, u, n], [b, u, n], [b, y, n], [a, y, n]); q(1.12, [a, u, f], [b, u, f], [b, u, n], [a, u, n]); q(0.8, [a, u, f], [a, u, n], [a, y, n], [a, y, f]); q(0.8, [b, u, n], [b, u, f], [b, y, f], [b, y, n]); q(0.7, [b, u, f], [a, u, f], [a, y, f], [b, y, f]);
+  }
+  const wallX = (x, z0, z1, y0, y1, st, t, k) => { const nz = Math.round((z1 - z0) / st), ny = Math.max(1, Math.round((y1 - y0) / st)), dy = (y1 - y0) / ny, dz = (z1 - z0) / nz; for (let i = 0; i < nz; i++) for (let j = 0; j < ny; j++) { const a = z0 + i * dz, y = y0 + j * dy; quad([x, y + dy, a], [x, y + dy, a + dz], [x, y, a + dz], [x, y, a], typeof t === 'function' ? t(i, j) : t, { k: k || 0.9 }); } };
+  function endWall(z, r, st) {                             // the wall between two rooms, with the doorway in it
+    const put = (x0, x1, y0, y1) => { const nx = Math.max(1, Math.round((x1 - x0) / st)), ny = Math.max(1, Math.round((y1 - y0) / st)); for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const a = x0 + (x1 - x0) * i / nx, b = x0 + (x1 - x0) * (i + 1) / nx, u = y0 + (y1 - y0) * j / ny, v = y0 + (y1 - y0) * (j + 1) / ny; quad([a, v, z], [b, v, z], [b, u, z], [a, u, z], r.wall === 'front' ? 'front1' : r.wall); } };
+    put(-r.w, -DW, 0, DH); put(DW, r.w, 0, DH); put(-r.w, r.w, DH, r.h); const m = 0.12; box(-DW - m / 2, 0, z + 0.05, m, DH + m, 0.2, 'crate', { k: 1.2 }); box(DW + m / 2, 0, z + 0.05, m, DH + m, 0.2, 'crate', { k: 1.2 }); box(0, DH, z + 0.05, DW * 2, m, 0.2, 'crate', { k: 1.2 });
+  }
+  function build() {
+    out = []; RO.forEach((r, n) => { room = r; const st = r.k === 'street' ? 2.6 : 1.3, nx = Math.round(r.w * 2 / 1.3), nz = Math.round((r.b - r.a) / 1.3), dx = r.w * 2 / nx, dz = (r.b - r.a) / nz;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const x = -r.w + i * dx, z = r.a + j * dz, t = r.k === 'street' ? (Math.abs(x + dx / 2) > 4.6 ? 'walk' : Math.abs(x + dx / 2) < dx * 0.6 && j % 2 ? 'line' : 'road') : r.floor; quad([x, 0, z], [x + dx, 0, z], [x + dx, 0, z + dz], [x, 0, z + dz], t, { k: 1.05 }); if (r.roof) quad([x, r.h, z], [x + dx, r.h, z], [x + dx, r.h, z + dz], [x, r.h, z + dz], r.roof, { k: 0.6 }); }
+      if (r.k === 'train') [-1, 1].forEach(s => { wallX(s * r.w, r.a, r.b, 0, 1, 1, 'car'); wallX(s * r.w, r.a, r.b, 2.1, r.h, 1, 'carrf'); for (let z = r.a + 0.1; z < r.b; z += 2.1) box(s * r.w, 1, z, 0.1, 1.1, 0.5, 'car'); for (let z = r.a + 2.4; z < r.b - 1; z += 4.2) { box(s * 1.95, 0, z, 0.9, 0.5, 2.6, 'red'); box(s * 2.3, 0.5, z, 0.24, 0.85, 2.6, 'red', { k: 1.15 }); } });
+      else [-1, 1].forEach(s => wallX(s * r.w, r.a, r.b, 0, r.h, st, r.k === 'street' ? (i, j) => 'front' + (((i / 2 | 0) * 3 + (s > 0 ? 1 : 0) + (i / 5 | 0)) % 4) : r.k === 'gym' ? (i, j) => j === 2 ? 'city' : 'gym' : r.wall));
+      if (n) endWall(r.a, r, 1.3); if (n === 0) { const z = r.a; for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) quad([-5.2 + i * 1.3, (j + 1) * 1.34, z], [-3.9 + i * 1.3, (j + 1) * 1.34, z], [-3.9 + i * 1.3, j * 1.34, z], [-5.2 + i * 1.3, j * 1.34, z], r.wall); }
+      const E = { e: 1 };
+      if (r.k === 'living') { box(3.6, 0, -7, 2.6, 0.55, 1.4, 'blue'); box(3.6, 0.55, -7.6, 2.6, 0.7, 0.3, 'blue', { k: 1.2 }); box(-4.5, 0, -8, 0.9, 1.6, 2.4, 'crate'); box(-3, 2.5, -6, 0.5, 0.4, 0.5, 'white', { e: 1, k: 1 }); box(3.4, 1.9, 0, 0.4, 0.5, 0.4, 'white', { e: 1, k: 0.9 }); box(3.4, 0, 0, 0.1, 1.9, 0.1, 'dark'); quad([-1.6, 3.2, -12.95], [1.6, 3.2, -12.95], [1.6, 1.6, -12.95], [-1.6, 1.6, -12.95], 'poster'); box(0, 0.02, -4, 3.4, 0.03, 4, 'carpet'); }
+      if (r.k === 'hall') { box(-2.6, 0, 10, 0.6, 0.9, 1.4, 'crate'); box(2.6, 0, 5, 0.5, 1.9, 0.9, 'crate'); box(0, 3.3, 8, 0.6, 0.2, 0.6, 'white', E); [5, 8, 11].forEach((z, i) => quad([-2.97, 2.3, z + 0.5], [-2.97, 2.3, z - 0.5], [-2.97, 1.4, z - 0.5], [-2.97, 1.4, z + 0.5], i & 1 ? 'city' : 'poster')); }
+      if (r.k === 'street') { r.L.forEach(L => { box(L[0], 0, L[2], 0.14, 4.2, 0.14, 'dark'); box(L[0], 4.1, L[2], 0.6, 0.22, 0.4, 'white', { e: 1, k: 1 }); }); [[-3.6, 25.4, 'red'], [3.4, 34.6, 'blue'], [3.5, 21.6, 'yellow']].forEach(([x, z, c]) => { box(x, 0.35, z, 1.7, 0.6, 3.6, c); box(x, 0.95, z + 0.1, 1.4, 0.55, 1.8, 'dark', { k: 1.4 }); [-1, 1].forEach(s => [-1, 1].forEach(q => box(x + s * 0.75, 0, z + q * 1.2, 0.25, 0.65, 0.65, 'black'))); [-1, 1].forEach(s => box(x + s * 0.55, 0.6, z + 1.82, 0.3, 0.18, 0.04, 'white', { e: 1, k: 1 })); }); quad([-7.4, 5.4, 33], [-7.4, 5.4, 29], [-7.4, 3, 29], [-7.4, 3, 33], 'burger', { e: 1, k: 1.1 }); quad([7.4, 6, 17], [7.4, 6, 20], [7.4, 3.4, 20], [7.4, 3.4, 17], 'poster', { e: 1, k: 0.9 }); }
+      if (r.k === 'train') { r.L.forEach(L => box(0, 2.8, L[2], 0.5, 0.08, 2.6, 'white', E)); [44, 48, 52, 56].forEach((z, i) => box(i & 1 ? 1.1 : -1.1, 0, z, 0.07, 2.9, 0.07, 'yellow', { k: 1.3 })); }
+      if (r.k === 'diner') { for (let i = 0; i < 3; i++) { const z = 61 + i * 4; box(-4.4, 0, z, 1.6, 1.3, 0.35, 'red'); box(-4.4, 0, z + 0.9, 1.5, 0.75, 0.8, 'sheet'); } box(4.4, 0, 66, 1, 1.15, 12, 'steel'); box(4.4, 1.15, 66, 1.2, 0.1, 12, 'white', { k: 0.8 }); r.L.forEach(L => box(L[0], 3, L[2], 0.8, 0.3, 0.8, 'yellow', E)); quad([5.35, 3.3, 63], [5.35, 3.3, 66], [5.35, 1.7, 66], [5.35, 1.7, 63], 'burger', { e: 1, k: 1.1 }); }
+      if (r.k === 'gym') { for (let i = 0; i < 4; i++) { const z = 76.5 + i * 4; box(-5.7, 0, z, 0.8, 1, 2.6, 'steel'); for (let q = 0; q < 4; q++) box(-5.6, 1, z - 0.9 + q * 0.6, 0.6, 0.24, 0.24, 'black', { k: 2 }); } [78, 84].forEach(z => quad([6.35, 3, z], [6.35, 3, z + 3], [6.35, 0.3, z + 3], [6.35, 0.3, z], 'mirror')); r.L.forEach(L => box(L[0], 4.3, L[2], 1.8, 0.12, 0.3, 'white', E)); box(3.6, 0, 88.6, 0.6, 0.5, 2, 'dark'); }
+      if (r.k === 'bed') { box(3, 0, 93.1, 3.2, 0.5, 1.7, 'crate'); box(3, 0.5, 93.1, 3.1, 0.24, 1.6, 'sheet'); box(4.7, 0, 93.1, 0.16, 1.3, 1.8, 'crate'); box(4.15, 0.74, 93.1, 0.7, 0.16, 1, 'white', { k: 0.9 }); box(1.05, 0, 92.7, 0.55, 0.75, 0.6, 'crate'); quad([-4.95, 2.9, 99], [-4.95, 2.9, 96.4], [-4.95, 1, 96.4], [-4.95, 1, 99], 'moon', { e: 1, k: 1 }); quad([1.9, 3.1, 92.06], [3.9, 3.1, 92.06], [3.9, 1.7, 92.06], [1.9, 1.7, 92.06], 'moon', { e: 1, k: 1 }); box(-2.6, 0, 92.3, 1.5, 2.9, 0.12, 'crate', { k: 1.1 }); quad([-3.2, 2.75, 92.38], [-2, 2.75, 92.38], [-2, 0.2, 92.38], [-3.2, 0.2, 92.38], 'mdark', { e: 1, k: 0.9 }); box(0.4, 0.02, 95, 3.4, 0.03, 2.4, 'carpet'); }
+    });
+    nS = out.length / F9; const a = new Float32Array(out); out = null; return a;
+  }
+  /* ---------- the film: where the camera is at tick t ---------- */
+  let ZT = null; const Z0 = -1, Z1 = 100;
+  function path() { ZT = new Float32Array(LEN + 1); let z = 0; const v = t => t < GO ? 0.012 : t < 190 ? lin3(0.02, 1, (t - GO) / 120) : t < END - 130 ? 1 : t < END ? lin3(1, 0, (t - END + 130) / 130) : 0; for (let t = 0; t <= LEN; t++) { ZT[t] = z; z += v(t); } const k = (Z1 - Z0) / z; for (let t = 0; t <= LEN; t++) ZT[t] = Z0 + ZT[t] * k; }
+  const lin3 = (a, b, k) => { k = cl(k, 0, 1); k = k * k * (3 - 2 * k); return a + (b - a) * k; }, zAt = t => ZT[cl(Math.round(t), 0, LEN)], tOf = z => { let t = 0; while (t < LEN && ZT[t] < z) t++; return t; };
+  let HOME = null;                                          // when everybody is back on their feet, and what is lying about
+  function plan() {
+    path(); const rn = srand(77); HOME = { who: WHO.map(w => Object.assign({ t0: Math.max(GO + 46, tOf(w[1 + 1] + 6.2)) }, { w })), bits: [] };
+    const table = (x, z, t, ti) => { const t0 = Math.max(GO + 40, tOf(z + 6.6)); for (let i = 0; i < 12; i++) { const top = i < 8; HOME.bits.push({ t0: t0 + (rn() * 10 | 0), x: x + (top ? (i % 4 - 1.5) * 0.36 : (i & 1 ? 0.6 : -0.6)), y: top ? 0.78 : 0.36, z: z + (top ? ((i >> 2) - 0.5) * 0.4 : (i > 9 ? 0.3 : -0.3)), w: top ? 0.35 : 0.1, h: top ? 0.09 : 0.72, d: top ? 0.38 : 0.1, k: t, v: [(rn() - 0.5) * 5, 2 + rn() * 4, (rn() - 0.6) * 4], r: [(rn() - 0.5) * 14, (rn() - 0.5) * 14], ti }); } };
+    const pane = (x, z, w, side) => { const t0 = Math.max(GO + 40, tOf(z + 5)); for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) HOME.bits.push({ t0: t0 + (rn() * 14 | 0), x: x, y: 1 + j * 0.6, z: z + (i - 1.5) * w / 4, w: 0.03, h: 0.58, d: w / 4 - 0.02, k: 'glass', v: [-side * (1 + rn() * 4), 1 + rn() * 3, (rn() - 0.5) * 3], r: [(rn() - 0.5) * 16, (rn() - 0.5) * 16], g: 1 }); };
+    table(1.6, -5, 'crate'); table(-3.4, -1.6, 'crate'); table(1.6, 9, 'crate'); table(-2.6, 64.6, 'sheet'); table(2, 71.6, 'crate'); table(1.8, 60.4, 'red'); table(-1.4, 78.8, 'dark'); table(3.6, 82, 'steel'); table(-3.8, 85.6, 'dark'); table(4.2, 25, 'dark'); table(-4.9, 29, 'crate'); table(-0.9, 47.8, 'yellow');
+    pane(-5.1, -5, 3, -1); pane(5.1, -3, 3, 1); [18, 30, 36].forEach((z, i) => pane(i & 1 ? 7.3 : -7.3, z, 2.6, i & 1 ? 1 : -1)); [44.2, 48.4, 52.6].forEach((z, i) => pane(i & 1 ? 2.45 : -2.45, z, 1.6, i & 1 ? 1 : -1)); pane(-5.3, 65, 3, -1); pane(6.3, 82.6, 3, 1); pane(-6.3, 87, 3, -1);
+  }
+  /* s seconds after it was thrown: where it is, how far it has turned, is it lying */
+  function fall(y0, v, s, floor) { const G1 = 12, land = (v + Math.sqrt(v * v + 2 * G1 * Math.max(0, y0 - floor))) / G1, q = Math.min(s, land); return [y0 + v * q - G1 * q * q / 2, q, s >= land]; }
+  /* ---------- everything that moves, at tick t ---------- */
+  function card(key, x, y, z, o = {}) {                     // somebody: a flat picture facing us. a = turned by, f = the other way round, k = size
+    const S1 = SP[key]; if (!S1 || eye - z < 1.7) return; const u = 1.86 / SP.meidle.h * (o.k || 1), w = S1.w * u, h = S1.h * u, a = o.a || 0, c = Math.cos(a), s = Math.sin(a), cy = y + h / 2 * (1 - (o.sink || 0)), P = (px, py) => [x + px * c - py * s, cy + px * s + py * c, z], uv = o.f ? [S1.uv[2], S1.uv[1], S1.uv[0], S1.uv[3]] : S1.uv; quad(P(-w / 2, h / 2), P(w / 2, h / 2), P(w / 2, -h / 2), P(-w / 2, -h / 2), uv, { k: o.l || 1.25, e: o.e });
+  }
+  const roomAt = z => RO.find(r => z < r.b) || RO[RO.length - 1];
+  function spun(b, s) {                                     // a piece of something: a small box, turning
+    const [y, q, down] = fall(b.y, b.v[1], s, 0.06), x = b.x + b.v[0] * q, z = b.z + b.v[2] * q, a = b.r[0] * q, e = b.r[1] * q; room = roomAt(z); const lim = room.w - 0.1, X = cl(x, -lim, lim), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(e), sb = Math.sin(e), P = (i, j, k) => { const px = i * b.w / 2, py = j * b.h / 2, pz = k * b.d / 2, u = px * ca - py * sa, v = px * sa + py * ca, w = u * sb + pz * cb; u; return [X + u * cb - pz * sb, Math.max(0.03, y + v), z + w]; };
+    const Q = (k, ...p) => quad(...p, b.k, { k }); if (b.g) { Q(1.5, P(0, 1, -1), P(0, 1, 1), P(0, -1, 1), P(0, -1, -1)); return; } Q(1.1, P(-1, 1, 1), P(1, 1, 1), P(1, -1, 1), P(-1, -1, 1)); Q(1.3, P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1)); Q(0.8, P(-1, 1, -1), P(-1, 1, 1), P(-1, -1, 1), P(-1, -1, -1)); Q(0.8, P(1, 1, 1), P(1, 1, -1), P(1, -1, -1), P(1, -1, 1)); Q(0.7, P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1));
+  }
+  function live(t) {
+    out = []; const cz = eye = zAt(t);
+    // the doors: open for us, shut behind us
+    RO.slice(1).forEach(r => { const k = cl((cz - r.a - 0.7) / 2.2, 0, 1), a = (1 - k * k * (3 - 2 * k)) * 1.75; if (cz < r.a - 14 || cz > r.a + FOG) return; room = r; [-1, 1].forEach(s => { const hx = s * DW, ex = hx - s * DW * Math.cos(a), ez = r.a - DW * Math.sin(a); const p = s < 0 ? [[hx, DH, r.a], [ex, DH, ez], [ex, 0, ez], [hx, 0, r.a]] : [[ex, DH, ez], [hx, DH, r.a], [hx, 0, r.a], [ex, 0, ez]]; quad(...p, s < 0 ? TL.door : [TL.door[2], TL.door[1], TL.door[0], TL.door[3]], { k: 1.1 }); }); });
+    // whoever he has met
+    HOME.who.forEach(({ t0, w: [ty, x, z, d, f] }, i) => { if (cz < z - 1 || cz > z + FOG) return; room = roomAt(z); const s = Math.max(0, (t0 - t) / 60), back = Math.max(0, (t - t0) / 60);
+      if (s > 0.01) { const [y, q, down] = fall(0.02, 4.4, s, 0), lim = room.w - 0.7, X = cl(x + d * 3.1 * f * q, -lim, lim); if (down) card(SP[ty + '3'] ? ty + '3' : ty + '0', X, 0, z - 0.8 * q); else card(ty + (q < 0.1 ? '1' : '2'), X, y, z - 0.8 * q, { f: d > 0, a: -d * Math.min(1.5, q * 2.4) }); } else card(ty + '0', x, Math.abs(Math.sin(back * 9)) * 0.05, z, { f: d > 0 });
+      const mx = x - d * 1.05, big = i % 3 === 1 ? ['kick', 'kw'] : i % 3 === 2 ? ['up', 'wind'] : ['hit', 'wind']; if (s < 0.5 && back < 1.3) card('me' + (s > 0 ? big[0] : back < 0.16 ? big[1] : back < 0.34 ? 'idle' : 'w' + ((back * 10 | 0) % 3)), mx - d * Math.max(0, back - 0.34) * 1.4, 0, z + 0.05 + Math.max(0, back - 0.34) * 3.4, { f: d < 0 }); });
+    if (cz < FOG - 4) { room = RO[0]; card('wife', 2.6, 0, -4.4, { f: true }); }
+    HOME.bits.forEach(b => { if (cz < b.z - 1 || cz > b.z + FOG) return; spun(b, Math.max(0, (b.t0 - t) / 60)); });
+    // rain, upwards; lights along the tunnel, the wrong way
+    if (cz > 12 && cz < 62) { room = RO[2]; const rn = srand(5); for (let i = 0; i < 90; i++) { const x = rn() * 14 - 7, y = mod(rn() * 12 + t * 0.2, 12), z = 13.4 + rn() * 27; quad([x, y + 0.6, z], [x + 0.03, y + 0.6, z], [x + 0.03, y, z], [x, y, z], 'mirror', { e: 1, k: 0.9 }); } }
+    if (cz > 40 && cz < 84) for (let i = 0; i < 14; i++) { const z = 41 + mod(i * 5.1 - t * 0.7, 72) - 26; if (z > 40 && z < 58) [-1, 1].forEach(s => quad([s * 3.4, 1.9, z], [s * 3.4, 1.9, z + 2.4], [s * 3.4, 1.62, z + 2.4], [s * 3.4, 1.62, z], i % 3 ? 'yellow' : 'white', { e: 1, k: 1 })); }
+    if (cz > 84) bedroom(t);
+    const a = out; out = null; return a;
+  }
+  /* the last bit: he comes flying backwards through the door and lands in bed; the covers; the lamp; who is that in the mirror */
+  const IN = END - 40, LAND = END + 36, OFF = END + 120, him = t => t > END - 90 && t < OFF + 6;
+  function bedroom(t) {
+    room = RO[6]; if (him(t)) card('him', -2.6, 0.24, 92.42, { e: 1, l: 1, k: 1.22 }); const k = cl((t - IN) / (LAND - IN), 0, 1), e = k * k * (3 - 2 * k);
+    if (t > IN && t < LAND) card(k < 0.6 ? 'mefall' : 'sleep', lin(0, 3.2, e), lin(0.5, 0.74, e) + Math.sin(k * Math.PI) * 1.5, lin(90, 93.5, e), { a: -e * 1.571 - (1 - e) * 0.5, l: 1.3 }); else if (t >= LAND) { const S1 = SP.sleep, u = 1.86 / SP.meidle.h, h = S1.h * u, w = S1.w * u, uv = S1.uv, y = 0.94; const P = (a, b) => [3.05 + a, y + b, 93.92]; quad(P(h / 2 + 0.2, w / 2), P(h / 2 + 0.2, -w / 2), P(-h / 2 + 0.2, -w / 2), P(-h / 2 + 0.2, w / 2), uv, { k: 1.25 }); }
+    const c = lin3(0, 1, (t - LAND - 6) / 26), w = 0.3 + 1.75 * c, br = t > LAND + 40 ? Math.sin(t * 0.05) * 0.025 : 0; box(1.5 + w / 2, 0.72, 93.15, w, 0.44 + br + (1 - c) * 0.3, 1.72, 'quilt', { k: 1.1 }); const L = t < OFF; box(0.98, 0.75, 92.7, 0.1, 0.3, 0.1, 'dark'); box(0.98, 1.05, 92.7, 0.42, 0.34, 0.42, L ? 'white' : 'dark', { e: L ? 1 : 0, k: L ? 1 : 0.5 });
+  }
+  /* ---------- the graphics chip ---------- */
+  const VS = 'attribute vec3 p;attribute vec2 u;attribute vec4 c;uniform mat4 m;varying vec2 v;varying vec4 k;varying float d;void main(){gl_Position=m*vec4(p,1.);d=gl_Position.w;v=u;k=c;}';
+  const FSH = 'precision mediump float;uniform sampler2D s;uniform vec3 f;uniform vec4 g;varying vec2 v;varying vec4 k;varying float d;void main(){vec4 t=texture2D(s,v);if(t.a<.5)discard;vec3 c=t.rgb*k.rgb*mix(g.rgb,vec3(1.),k.a);float q=clamp((d-6.)/g.a,0.,1.);c=mix(c,f,q*q*(k.a>.5?.6:1.));vec2 b=mod(floor(gl_FragCoord.xy),2.);float h=b.x<.5?(b.y<.5?0.:.75):(b.y<.5?.5:.25);c=floor(c*24.+h)/24.;gl_FragColor=vec4(c,1.);}';
+  function load() {
+    if (gl || bad) return !bad; try {
+      cvs = document.createElement('canvas'); cvs.width = W; cvs.height = H; gl = cvs.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' }); if (!gl) throw 0; const mine = gl; cvs.addEventListener('webglcontextlost', () => { if (gl === mine) { gl = null; bad = true; } });      // (not when we let go of it ourselves: `drop`)
+      const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FSH)); gl.linkProgram(prog); gl.useProgram(prog);
+      loc = { p: gl.getAttribLocation(prog, 'p'), u: gl.getAttribLocation(prog, 'u'), c: gl.getAttribLocation(prog, 'c'), m: gl.getUniformLocation(prog, 'm'), f: gl.getUniformLocation(prog, 'f'), g: gl.getUniformLocation(prog, 'g') };
+      ATL = pictures(); tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ATL); [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b)); ATL = null;
+      plan(); vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, build(), gl.STATIC_DRAW); db = gl.createBuffer(); [loc.p, loc.u, loc.c].forEach(a => gl.enableVertexAttribArray(a)); gl.enable(gl.DEPTH_TEST); return true;
+    } catch (e) { bad = true; gl = null; return false; }
+  }
+  function drop() { if (gl) { const x = gl.getExtension('WEBGL_lose_context'), c = gl; gl = null; [vb, db].forEach(b => c.deleteBuffer(b)); c.deleteTexture(tex); if (x) x.loseContext(); } bad = false; T = null; cvs = null; HOME = null; ZT = null; SP = {}; }
+  function camera(t) {                                      // -> [x, y, z, yaw, pitch, roll, how wide]
+    const z = zAt(t), v = (zAt(t + 1) - zAt(t - 1)) * 3, k = lin3(0, 1, (t - END + 60) / 130), p = lin3(0, 1, (t - OFF - 10) / 120); return [Math.sin(z * 0.13) * 0.7 * (1 - k) + 0.35 * k + p * 1.9, 1.75 + Math.sin(z * 0.19) * 0.22 * (1 - k) + 0.35 * k - p * 0.45, z - p * 2.7, Math.sin(z * 0.09) * 0.1 * (1 - k), 0.04 + 0.08 * k + p * 0.02, Math.sin(z * 0.071) * 0.09 * (1 - k), 1.02 + Math.min(0.4, Math.max(0, v) * 0.42)];
+  }
+  function matrix([x, y, z, yaw, pit, rol, fov]) {
+    const f = 1 / Math.tan(fov / 2), n = 0.1, r = 60, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), cr = Math.cos(rol), sr = Math.sin(rol);
+    const X = [cy, 0, sy], Y0 = [-sy * sp, cp, cy * sp], Zv = [-sy * cp, -sp, cy * cp], X1 = X.map((q, i) => q * cr + Y0[i] * sr), Y1 = X.map((q, i) => -q * sr + Y0[i] * cr), dot = a => -(a[0] * x + a[1] * y + a[2] * z), ax = f * H / W, A3 = (r + n) / (n - r), B = 2 * r * n / (n - r);
+    return new Float32Array([X1[0] * ax, Y1[0] * f, Zv[0] * A3, -Zv[0], X1[1] * ax, Y1[1] * f, Zv[1] * A3, -Zv[1], X1[2] * ax, Y1[2] * f, Zv[2] * A3, -Zv[2], dot(X1) * ax, dot(Y1) * f, dot(Zv) * A3 + B, -dot(Zv)]);
+  }
+  const bind = b => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 36, 0); gl.vertexAttribPointer(loc.u, 2, gl.FLOAT, false, 36, 12); gl.vertexAttribPointer(loc.c, 4, gl.FLOAT, false, 36, 20); };
+  function shoot(t) {
+    const cz = zAt(t), dark = t < OFF ? 1 : 0.36, fog = cz > 13 && cz < 44 ? [0.1, 0.07, 0.2] : [0.05, 0.03, 0.1], off = t >= OFF; gl.viewport(0, 0, W, H); gl.clearColor(fog[0], fog[1], fog[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(loc.m, false, matrix(camera(t))); gl.uniform3f(loc.f, fog[0], fog[1], fog[2]); gl.uniform4f(loc.g, off ? 0.42 : dark, off ? 0.5 : dark, off ? 0.95 : dark, FOG - 8);
+    bind(vb); gl.drawArrays(gl.TRIANGLES, 0, nS); const a = new Float32Array(live(t)); bind(db); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, a.length / F9); nd = a.length / F9;
+  }
+  /* ---------- running it ---------- */
+  function clock(t) { const k = cl((zAt(t) - Z0) / (Z1 - Z0), 0, 1), m = Math.round(6 * 60 + 59 - k * 498), q = (m + 1440) % 1440; return String(q / 60 | 0).padStart(2, '0') + ':' + String(q % 60).padStart(2, '0'); }
+  function start(after) { if (cardsOff || !load()) { drop(); after(); return; } T = { t: 0, after, last: '' }; state = 'rewind'; stateT = 0; M.stop(); M.muffle(false); clearEdges(); SND.tone(1200, 90, 0.5, 'sawtooth', 0.05); haptic(30); }
+  function done() { const f = T.after; T = null; drop(); f(); }
+  const rev = (d, v, f0, f1, at) => SND.nz({ d, v, f: f0, f1, type: 'bandpass', q: 0.9, atk: d * 0.6, at });
+  function step() {
+    const t = ++T.t, skip = (sceneSkipReq || tapped('k')) && t > 20; sceneSkipReq = false; clearEdges(); eat(['space', 'enter', 'j', 'k']); if (skip || t >= LEN) { done(); return; } if (!SND.on) return;
+    const v = (zAt(t) - zAt(t - 1)); if (t === GO) { SND.osc({ f0: 60, f1: 240, d: 1.6, v: 0.2, type: 'sawtooth', atk: 1 }); rev(1.7, 0.3, 200, 3200); }
+    if (t > GO && t < END && t % 9 === 0 && v > 0.03) SND.nz({ d: 0.3, v: 0.05 + v * 0.35, f: 380 + v * 2200, type: 'bandpass', q: 0.6, atk: 0.12 }); if (t > GO && t < END && v > 0.02 && t % Math.max(4, Math.round(1.2 / v)) === 0) SND.tone(t % 2 ? 1500 : 1150, 1500, 0.02, 'square', 0.025);
+    HOME.who.forEach((w, i) => { if (t === w.t0 - 22) rev(0.38, 0.4, 260, 1500); if (t === w.t0) { SND.osc({ f0: 90, f1: 60, d: 0.14, v: 0.35 }); } }); RO.slice(1).forEach(r => { if (zAt(t - 1) < r.a + 2.9 && zAt(t) >= r.a + 2.9) { SND.osc({ f0: 130, f1: 60, d: 0.16, v: 0.4, room: 0.6 }); SND.nz({ d: 0.08, v: 0.3, f: 500, room: 0.5 }); } });
+    if (t === LAND) { SND.osc({ f0: 110, f1: 50, d: 0.25, v: 0.5 }); SND.nz({ d: 0.2, v: 0.25, f: 700 }); haptic(40); } if (t > END && t % 60 === 0) SND.tone(900, 700, 0.02, 'square', 0.04); if (t === OFF) SND.tone(1300, 700, 0.03, 'square', 0.08);
+  }
+  function draw() {
+    const t = T.t; if (gl) { shoot(t); const s = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(cvs, 0, 0, LW, LH); ctx.imageSmoothingEnabled = s; } else { ctx.fillStyle = '#08060e'; ctx.fillRect(0, 0, LW, LH); }
+    const fast = cl((zAt(t) - zAt(t - 1)) * 5, 0, 1); drawTracking(0.25 + fast * 0.7); if (t < 16 || (t > GO - 6 && t < GO + 12)) drawStatic(0.35); if (t > LEN - 26) drawStatic((t - LEN + 26) / 30);
+    const c = clock(t), on = t > END ? (t >> 5) % 2 || t > OFF : true; ctx.textAlign = 'center'; softGlow(LW / 2 - 62, 8, 124, 44, '#ff3b3b', 0.4); bigText(on ? c : c.replace(':', ' '), LW / 2, 42, 34, '#ff5252');
+    ctx.textAlign = 'left'; ctx.font = 'bold 11px monospace'; const rw = t < GO ? 'STOP' : t < END ? 'REW' : 'PLAY', w0 = t < GO ? 0 : t < END ? -1 : 1; ctx.fillStyle = '#fff'; if ((t >> 4) % 2 || t < GO) { if (w0) [0, w0 < 0 ? 8 : 99].forEach(q => { if (q > 20) return; ctx.beginPath(); ctx.moveTo(w0 < 0 ? 12 + q : 12, w0 < 0 ? 17 : 12); ctx.lineTo(w0 < 0 ? 20 + q : 20, w0 < 0 ? 12 : 17); ctx.lineTo(w0 < 0 ? 20 + q : 12, 22); ctx.fill(); }); else ctx.fillRect(12, 12, 9, 9); } ctx.fillText(rw, 34, 21);
+    if (t > 20) drawSkipBtn(); ctx.textAlign = 'left';
+  }
+  return { start, step, draw, load, drop, on: () => !!T, at: t => { if (!T) { if (!load()) return 'no WebGL'; T = { t: 0, after: () => {} }; state = 'rewind'; } T.t = t; return clock(t); }, info: () => ({ nS, nd, bad, LEN }), get t() { return T && T.t; } };
 })();
 
 /* ============================== SPIN CLASS FROM HELL ==============================
@@ -20818,7 +21178,7 @@ const SECT = (() => {
   function barDue() { if (!barLeft() || state !== 'play') return false; BRAWL.load(); if (!(dungeon.rushT < 100)) dungeon.rushT = 100; if (dungeon.rushT > 60) { dungeon.rushT = 60; banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 60, T: 60, neon: true }; } return true; }      // (at the boss's door)
   const story = () => !!dungeon && dungeon.story && !cardsOff && !WRONG.on(), prize = (R, x, y) => { R.items = (R.items || []).concat([Object.assign(dgRollItem(false), { x, y, free: true })]); };
   function rideFirst(next) { if (!story() || dungeon.floor !== 1 || dungeon.rode1) return false; dungeon.rode1 = 1; start('ride', { done: r => { const D = dungeon; D.cash += r.score * 2; next(); if (r.win) { const R = dungeon.rooms.find(q => q.type === 'start'); prize(R, 130, 214); } } }); return true; }
-  function step() { if (dungeon && dungeon.floor === 1 && dgRoom() && dgRoom().type === 'boss' && !dungeon.rode1) RIDE.load(); if (!story() || dungeon.floor !== 2 || dungeon.rushed || state !== 'play') return; const R = dgRoom(); if (!R || !R.cleared || R.type === 'boss' || dungeon.next > 0 || dungeon.trans || introCard || lootCard || !barLeft()) return; /* (also if you've already walked on) */ if (dungeon.rushT === undefined) { dungeon.rushT = 200; BRAWL.load(); } if (dungeon.rushT === 110) banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 105, T: 105, neon: true }; if (--dungeon.rushT > 0) return; dungeon.rushed = 1;
+  function step() { if (dungeon && dungeon.floor === 1 && dgRoom() && dgRoom().type === 'boss' && !dungeon.rode1) RIDE.load(); if (!story() || dungeon.floor !== 2 || dungeon.rushed || state !== 'play') return; const R = dgRoom(); if (!R || !R.cleared || R.type === 'boss' || dungeon.next > 0 || dungeon.trans || introCard || lootCard || LORE.pending() || !barLeft()) return; /* (also if you've already walked on) */ if (dungeon.rushT === undefined) { dungeon.rushT = 200; BRAWL.load(); } if (dungeon.rushT === 110) banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 105, T: 105, neon: true }; if (--dungeon.rushT > 0) return; dungeon.rushed = 1;
     start('bar', { done: r => { const D = dungeon; D.cash += r.score * 7; if (r.win) { D.beat = D.beat || {}; D.beat.bulkerBoss = 1; prize(dgRoom(), CX, 214); player.x = CX - 40; player.y = 224; banner = { a: 'THE WAY OUT IS OPEN', b: 'a prize on the stand', t: 130, T: 130, neon: true }; } saveCheckpoint(); } }); }
   const toXY = t => { const r = cv.getBoundingClientRect(); return [(t.clientX - r.left) / r.width * LW, (t.clientY - r.top) / r.height * LH]; };
   addEventListener('touchstart', ev => { if (state !== 'mini' || !G || paused || menu) return; for (const t of ev.changedTouches) { const el = document.elementFromPoint(t.clientX, t.clientY); if (el && el.closest && el.closest('#bPause')) continue; A.init(); A.resume(); goLandscape(); const q = toXY(t); if (G.id === 'bar' && G.ph === 'play') { BRAWL.down(t.identifier, q[0], q[1]); ev.preventDefault(); continue; } G.taps.push(q); (G.down = G.down || new Map()).set(t.identifier, q[0] > CX ? G.id === 'ride' && G.S.tb >= 100 && q[1] < 138 ? 'turbo' : 'hit' : 'left'); ev.preventDefault(); } }, { capture: true, passive: false });
@@ -20856,10 +21216,10 @@ const POWER = (() => {
 
 function covered() {
   if (COVER.st !== state) { COVER.st = state; COVER.n = 0; } if (COVER.n < 4) { COVER.n++; return false; }
-  return state === 'select' || state === 'fp' || state === 'mini' || state === 'stage' || (state === 'eve' && !!eve) || (state === 'wake' && !!wake) || ((state === 'over' || state === 'win' || (state === 'dgend' && !!dungeon)) && stateT > 40);
+  return state === 'select' || state === 'fp' || state === 'mini' || state === 'stage' || (state === 'eve' && !!eve) || (state === 'wake' && !!wake) || (state === 'rewind' && REWIND.on()) || ((state === 'over' || state === 'win' || (state === 'dgend' && !!dungeon)) && stateT > 40);
 }
 function drawCovered() {
-  if (state === 'fp') TRAIN.draw(); else if (state === 'mini') GAMES4.draw(); else if (state === 'select') drawSelect(); else if (state === 'stage') drawStageCard(); else if (state === 'wake') drawWake(); else if (state === 'eve') { drawEve(); if (eve.t > 20) drawSkipBtn(); }
+  if (state === 'fp') TRAIN.draw(); else if (state === 'mini') GAMES4.draw(); else if (state === 'select') drawSelect(); else if (state === 'stage') drawStageCard(); else if (state === 'wake') drawWake(); else if (state === 'rewind') REWIND.draw(); else if (state === 'eve') { drawEve(); if (eve.t > 20) drawSkipBtn(); }
   else if (state === 'dgend') drawDgEnd(); else drawEndNow();
   if (paused) drawPause(); if (mapOpen) drawFloorMap(); if (menu) drawMenu();
 }
@@ -20891,7 +21251,7 @@ function render() {
   drawGym();
 
   drawWallDamage();
-  drawRuin(); drawDecor(); drawRaidFX();
+  drawRuin(); drawDecor(); drawRaidFX(); if (state === 'scene' && scene && scene.back) LORE.guests(clamp((stateT - scene.back) / 50, 0, 1));
   drawNight(); drawCritters(); drawTrain(); WRONG.skin(); WRONG.inside();
   drawBB(debrisLayer);
   props.forEach(o => { if (o.flat && !o.gone) drawProp(o); });   // yoga mats, under everything
@@ -21120,7 +21480,7 @@ function render() {
   if (state === 'dgend' && dungeon) drawDgEnd();
   if (state === 'scene' && scene) drawScene();
   if (state === 'credits' && credits) drawCredits();
-  if (state === 'wake' && wake) drawWake();
+  if (state === 'wake' && wake) drawWake(); if (state === 'rewind' && REWIND.on()) REWIND.draw();
   if (state === 'eve' && eve) { drawEve(); if (eve.t > 20) drawSkipBtn(); }
   if (state === 'select') drawSelect();
   if (state === 'loot' && lootCard) drawLootCard();
@@ -21449,6 +21809,7 @@ const FEATS = [
   { id: 'showoff',   n: 'SHOW-OFF',          d: 'taunt with three enemies close by' },
   { id: 'arcade',    n: 'HIGH SCORE',        d: 'beat the record on all four arcade machines' },
   { id: 'john',      n: 'NEVER CANCEL',      d: 'knock three times, and walk back out',      item: 'johnarm' },
+  { id: 'log',       n: 'THE LAST PAGE',     d: "find all twelve pages of the plan" },
   { id: 'openclass', n: 'THE OPEN CLASS',    d: 'find the key in four pieces, and wake up' },
   { id: 'secrets',   n: 'SECRET MEMBER',     d: 'find every hidden gold dumbbell' }
 ];
@@ -21840,7 +22201,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612252124', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612252219', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -22110,7 +22471,7 @@ function fit() {
 }
 let RES = 1;
 const COOL = { off: false, n: false, drawn: 0 };
-const stillScreen = () => paused || (state === 'fp' && TRAIN.still()) || (state === 'mini' && GAMES4.still()) || !!menu || mapOpen || ['levelup', 'bag', 'skills', 'loot'].includes(state) || (state === 'intro' && !!introCard && introCard.t > 64) || (state === 'eve' && !!eve && !!eve.held) || (state === 'wake' && !!wake && !!wake.held) || (state === 'stage' && STG.held);
+const stillScreen = () => paused || (state === 'fp' && TRAIN.still()) || (state === 'mini' && GAMES4.still()) || !!menu || mapOpen || ['levelup', 'bag', 'skills', 'loot'].includes(state) || (state === 'intro' && !!introCard && introCard.t > 64) || (state === 'eve' && !!eve && !!eve.held) || (state === 'wake' && !!wake && !!wake.held) || (state === 'stage' && STG.held) || LORE.still();
 
 function boot() {
   cv.width = LW; cv.height = LH;
@@ -22395,13 +22756,13 @@ function boot() {
     face: (who, fr) => { const c = portraitOf(who, fr); return c && c.toDataURL(); },
     story: (id, t) => { scene = null; if (id === 'eve') { startEve(() => {}); eve.t = t - 1; } else if (id === 'wake') { startWake(); wake.t = t - 1; } },
     lesson: () => lesson ? { i: lesson.i, t: lesson.t, say: lesson.i >= 0 ? LESSON[lesson.i].say : null, attack: lesson.attack, fight: lesson.fight, foe: lessonFoe() ? { hp: lesson.foe.hp, st: lesson.foe.st, x: lesson.foe.x, y: lesson.foe.y } : null } : null,
-    talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
+    rewind: t => REWIND.at(t), talk: () => { const sc = scene && scene.steps[scene.i], w = state === 'eve' ? eve : state === 'wake' ? wake : null; return { state, line: scene ? (sc && sc.say ? sc.s : null) : TALK.l && ['eve', 'wake', 'stage'].includes(state) ? TALK.l[3] : null, drawn: state === 'stage' || DLG.n >= 0, full: scene ? !!(sc && sc.say && scene.t / 2 >= sc.s.length) : TALK.full > 0, t: w ? w.t : stateT, i: scene ? scene.i : null }; },
     bannerNow: () => banner ? banner.a : null, stagFoeN: (i, t) => { const e = enemies.filter(z => !z.dead)[i]; if (e) e.setState('stagger', t || 120); },
     power: v => { if (dungeon) { if (v !== undefined) dungeon.pow = v; return dungeon.pow; } }, quest: () => QUEST, bar: () => BRAWL, sect: (id, n) => { if (id === 'skip') { if (SECT.on()) SECT.skip(); else GAMES4.skip(); return SECT.on(); } if (id === undefined) return SECT; SECT.start(id, { title: true }); for (let k = 0; k < (n || 0) && SECT.on(); k++) SECT.update(); return SECT.on(); }, pad: v => { if (v) { SET.pad = v; padLabels(); } return padTap() ? 'tap' : 'swipe'; }, tapState: () => ({ q: TAP.q.map(h => h.k).join(''), seq: player && player.seq || '', pend: player && player.seqPend || '', idle: TAP.idle, art: player && player.move && player.move.art ? player.move.art.id : null, mv: player && player.st === 'attack' && player.move ? player.move.step || player.move.name : null, seqT: player && player.seqT, x: player && player.x, st: player && player.st, on: tapOn() }), evlog: () => EVLOG.slice(), evclear: () => { EVLOG.length = 0; },
     cool: v => { if (v !== undefined) COOL.off = !v; return COOL.drawn; },
     redraw: () => { render(); return DLG.n; },
     stageNo: i => stageOf(i), sceneRound: k => ROUNDS.findIndex(r => r.scene === k),
-    stageWalk: r => { scene = null; round = r; state = 'stage'; stateT = 0; }, storyLines: () => ({ eve: EVE_ALL.map(l => l[3]), wake: WAKE_SAY.map(l => l[3]), key: QUEST.KEYWAKE.map(l => l[3]), open: QUEST.CLASS.steps.filter(q => q.say).map(q => q.s), stage: STAGE_SAY, scenes: Object.fromEntries(Object.keys(SCENES).map(k => [k, SCENES[k].steps ? SCENES[k].steps.filter(q => q.say).map(q => q.s) : null])) }),
+    stageWalk: r => { scene = null; round = r; state = 'stage'; stateT = 0; }, storyLines: () => ({ eve: EVE_1.map(LORE.eveL).map(l => l[3]), wake: LORE.wake().map(l => l[3]), key: QUEST.KEYWAKE.map(l => l[3]), open: QUEST.CLASS.steps.filter(q => q.say).map(q => q.s), stage: STAGE_SAY, scenes: Object.fromEntries(Object.keys(SCENES).map(k => [k, SCENES[k].steps ? SCENES[k].steps.filter(q => q.say).map(q => q.s) : null])) }),
     lessonReset: () => { SET.lessonDone = false; },
     lessonNext: () => { if (lesson && lesson.i >= 0) lesson.force = true; },
     fcam: () => ({ z: +FCAM.z.toFixed(3), x: Math.round(FCAM.x), y: Math.round(FCAM.y), on: FCAM.on, hold: FCAM.hold }),
