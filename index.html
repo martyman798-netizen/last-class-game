@@ -4131,7 +4131,8 @@ function stepLive(e) {
       if (near && !tired && !bike) { crW = 1.6 + Math.sin(t * 0.21 * m.seed + m.ph) * 1.5; elA = -0.3 + Math.sin(t * 0.21 * m.seed + m.ph + 0.9) * 0.16; elB = -0.34 + Math.sin(t * 0.21 * m.seed + m.ph + 2.2) * 0.16; }      // up on his toes, hands busy
       else { crW = 0.5 + Math.sin(t * 0.055 * m.seed + m.ph) * 0.45; wsx = Math.sin(t * 0.055 * m.seed + m.ph + 0.6) * 0.012; elA = -0.14 + Math.sin(w + 1) * 0.1; elB = -0.14 + Math.sin(w + 2.3) * 0.1; }        // breathing
       look = clamp((player.airY || 0) * -0.006, -0.25, 0);                                                  // his eyes follow you up
-      if (!e.hasToken && !e.crowd) { const q = stepFidget(e, m, near); if (q) { look += q.look || 0; want += q.lean || 0; armA += q.arm || 0; elA += q.el || 0; elB += q.el2 !== undefined ? q.el2 : q.el || 0; crW += q.cr || 0; } }
+      const po = TEMPER.pose(e, t); if (po) { want += po.lean; crW += po.cr; armA += po.arm; elA += po.el; elB += po.el2; look += po.look; }
+      if (!e.hasToken && !e.crowd && !(e.showT > 0)) { const q = stepFidget(e, m, near); if (q) { look += q.look || 0; want += q.lean || 0; armA += q.arm || 0; elA += q.el || 0; elB += q.el2 !== undefined ? q.el2 : q.el || 0; crW += q.cr || 0; } }
     } else m.fid = null;
     if (!stand && !bike && e.gaitCyc) {                                             // walking: the body goes over each foot, shoulders against the hips
       const g = (e.stepD || 0) / e.gaitCyc * Math.PI * 2, run = clamp(Math.hypot(e.mvx || 0, e.mvy || 0), 0.3, 1.4);
@@ -6218,7 +6219,7 @@ function groundHit(p, e, mv) {                               // on someone lying
   dust(e.x, e.y, big ? 9 : 4, p.face); burst(e.x, e.y - 8, big ? 8 : 4, null, 2.4); if (big) { ring(e.x, e.y - 4, '#ffd23f', 4, 30); PCAM.kick = Math.max(PCAM.kick, 0.12); }
   // (the body jumps by itself: stepLiveRag sees the health go)
   if (e.hp <= 0) { killEnemy(e); return; }
-  if (e.gndN >= 3 && e.st === 'down' && !RAGE.dazed(e)) { e.gndN = 0; if (!(e.kickAt > classTime - 240) && RAGE.kick(e)) return; if (flyRagOK(e) && (!e.t.boss || RAGE.can(e))) { say(e.x, e.y - 40, 'ROLLS CLEAR', '#9fd0ff'); startTechRoll(e); } else e.f = Math.min(e.f, 6); }
+  if (e.st === 'down' && !RAGE.dazed(e) && e.gndN >= TEMPER.hits(e)) { e.gndN = 0; if (!(e.kickAt > classTime - (TEMPER.on() ? 90 : 240)) && TEMPER.floor(e)) return; if (flyRagOK(e) && (!e.t.boss || RAGE.can(e))) { say(e.x, e.y - 40, 'ROLLS CLEAR', '#9fd0ff'); startTechRoll(e); } else e.f = Math.min(e.f, 6); }
 }
 const ART = { slow: 0, slowMax: 0, show: null, done: {}, known: null, force: false, drawT: 0 };
 const artWords = s => s.split('').map(c => tapOn() ? { L: 'TAP', H: 'HOLD', '-': 'WAIT' }[c] : c === 'L' ? 'LIGHT' : 'HEAVY').join('  ');
@@ -7076,7 +7077,7 @@ function bossRest(e) {                                         // how long befor
 }
 function bossFollow(e) {                                       // a combo is over: straight into another?
   if (!e.t.str || e.followed || e.phase < 2 || SPECIAL || player.dead || player.st === 'down' || (e.move && (e.move.special || e.move.roar))) return null;
-  if (Math.random() > (e.last ? 0.6 : e.phase === 3 ? 0.48 : 0.3) / bossEase()) return null;
+  if (Math.random() > (e.last ? 0.6 : e.phase === 3 ? 0.48 : 0.3) * TEMPER.bossOn(e) / bossEase()) return null;
   const dist = Math.abs(player.x - e.x), q = dist > e.t.gap[1] ? pickMoves(e, e.t.far, false) : pickMoves(e, e.t.near, true);
   if (!q.length) return null; e.followed = true;
   const m = EMOVES[q[0]]; if (m.dmg && !m.dash && dist > m.reach - 6) q.unshift(e.t.str.dash);
@@ -8532,6 +8533,7 @@ function fbDamage(n) { FB.dmg += n; FB.last = n; FB.pop = 8; FB.idle = 0; }
 function fbSay(txt, col, big) {
   const m = { txt: String(txt), col: col || '#fff', big: !!big, t: 0 };
   if (FB.msg && FB.msg.txt === m.txt) { FB.msg.t = Math.min(FB.msg.t, 12); return; }
+  if (FB.msg && FB.msg.life && FB.msg.t < FB.msg.life - 10) { FB.next = m; return; }      // something to learn: that one stays until it's read
   if (!FB.msg || FB.msg.t > 20 || (m.big && !FB.msg.big)) FB.msg = m; else if (!FB.next || m.big || !FB.next.big) FB.next = m;      // each one stays long enough to read; the newest waits its turn
 }
 function fbTake(txt, col, big) {
@@ -8546,7 +8548,7 @@ function stepFB() {                                        // once per game step
   if (mv && (mv !== FB.mv || p.f > FB.f) && (mv.dmg || mv.name === 'toss')) { FB.name = moveName(mv); FB.kick = !!mv.floor || /kick|knee|teep|lowK|spin/i.test(nameOfFr(strikeTL(mv).act[0])); FB.art = mv.art && !mv.art.simple ? mv.art : null; FB.nameT = 0; FB.landed = false; FB.idle = 0; }
   if (mv && p.hitLanded && !FB.landed) { FB.landed = true; FB.hit = 8; }
   FB.mv = mv; FB.f = p.f;
-  if (FB.msg) { FB.msg.t++; if (FB.msg.t > (FB.next ? 26 : 62)) { FB.msg = FB.next; FB.next = null; } }
+  if (FB.msg) { FB.msg.t++; if (FB.msg.t > (FB.msg.life || (FB.next ? 26 : 62))) { FB.msg = FB.next; FB.next = null; } }
   if (combo === 0 && FB.idle > 70) FB.dmg = 0;
   FB.hp.forEach(h => h.t++); FB.hp = FB.hp.filter(h => h.t < 50);
   const on = FB.idle < 90 || combo > 1; FB.k = clamp(FB.k + (on ? 0.25 : -0.06), 0, 1);
@@ -8575,7 +8577,7 @@ function drawFightBar() {
   }
   const M = art && FB.nameT < 60 && !(FB.msg && FB.msg.big) ? { txt: artWords(FB.art.seq), col: '#fff', t: 20, big: false } : FB.msg;
   if (M && state !== 'over' && state !== 'win') {
-    const a = Math.min(1, M.t / 4, (66 - M.t) / 10); if (a > 0) {
+    const a = Math.min(1, M.t / 4, ((M.life || 62) + 4 - M.t) / 10); if (a > 0) {
       let fs = M.big ? 10.67 : 8; ctx.font = 'bold ' + fs + 'px monospace'; let tw = ctx.measureText(M.txt).width; if (tw > 190) { fs = 8; ctx.font = 'bold 8px monospace'; tw = ctx.measureText(M.txt).width; }
       const my = y + (k > 0 ? h + 2 : 0), mh = fs > 8 ? 13 : 11; ctx.globalAlpha = a * 0.86; ctx.fillStyle = '#0d0a18'; ctx.fillRect(Math.round(cx - tw / 2 - 6), my, Math.round(tw + 12), mh); ctx.globalAlpha = a; ctx.fillStyle = M.col; ctx.fillRect(Math.round(cx - tw / 2 - 6), my, 2, mh);
       ctx.textAlign = 'center'; ctx.fillText(M.txt, cx, my + (fs > 8 ? 10 : 8)); ctx.globalAlpha = 1;
@@ -8737,7 +8739,7 @@ function guardChance(e) {
   if (e.crowd) return 0;                    // in a hurry, not on guard
   if (e.t.elite) g += 0.12;
   if (e.t.boss) g += 0.1;
-  return g;
+  return Math.min(0.62, g + TEMPER.guard(e));
 }
 // returns true if they blocked it
 function enemyGuard(e, mv) {
@@ -8762,8 +8764,9 @@ function playerHit(e, mv) {
     player.super = Math.min(player.maxsuper, player.super + 8 * (1 + perk('superK')));
     ring(e.x, e.y - e.h * 0.5, '#4fc3f7', 5, 34); A.crunch(0.8); shake = Math.max(shake, 7);
     logEv('guardbreak');
+  } else if (TEMPER.slips(e, mv)) { p0.vx += p0.face * 1.2; return;      // a COUNTER fighter: it went past their ear
   } else if (enemyGuard(e, mv)) {
-    e.f = Math.max(e.f, 14); e.flash = 3;
+    e.f = Math.max(e.f, 14); e.flash = 3; TEMPER.guarded(e);
     say(e.x, e.y - e.h - 6, 'BLOCKED', '#b8aed0');
     ring(e.x - e.face * -8, e.y - e.h * 0.6, '#fff', 3, 14); A.block();
     p0.vx -= p0.face * 2.4; hitStop = Math.max(hitStop, 3);
@@ -8909,7 +8912,7 @@ function playerHit(e, mv) {
   if (keystone('k_brawl') && mv.step && combo > 0 && combo % 3 === 0 && !e.t.boss && !e.crowd && !mv.knockdown) e.poise = 0;   // BRAWLER'S INSTINCT
   // keep hitting the same one and they fight their way out: shove off and get the guard up
   e.chainN = (classTime - (e.chainAt || -999) < 50 ? (e.chainN || 0) : 0) + 1; e.chainAt = classTime;
-  if (!mv.knockdown && !heavyHit && e.poise > 0 && !e.crowd && e.t.role !== 'dummy' && e.st !== 'stagger' && e.chainN >= (e.t.boss ? 5 : e.t.elite ? 3 : 4)) { breakOut(e); return; }
+  if (!mv.knockdown && !heavyHit && e.poise > 0 && !e.crowd && e.t.role !== 'dummy' && e.st !== 'stagger' && e.chainN >= TEMPER.limit(e, e.t.boss ? 5 : e.t.elite ? 3 : 4)) { breakOut(e); return; }
 
   if (!e.t.boss && e.chainN >= 6 && !mv.guardBreak && !mv.knockdown && !mv.launch && e.st !== 'stagger' && !(p0.furyT > 0) && e.t.role !== 'dummy' && !e.crowd && !lesson && !tutorial) { breakOut(e); return; }       // even big hits: nobody stands there for all of it (a guard breaker is the answer)
   if (mv.knockdown || e.poise <= 0) {
@@ -8917,6 +8920,7 @@ function playerHit(e, mv) {
     else { if (rooted) e.steadyAt = classTime + 400; e.setState('stagger', 56); e.poise = e.maxpoise; e.flash = 10;
            say(e.x, sy - 20, 'STAGGER', '#4fc3f7'); ring(sx, sy, '#4fc3f7', 4, 22); }
   } else if (rooted) { if (e.st === 'hurt') e.setState('idle'); if (e.cool > 8) e.cool -= 4; }      // no flinching a boss: they swing through it
+  else if (TEMPER.solid(e, mv)) tanked(e, sx, sy);
   else {
     e.setState('hurt', 11);
     if ((mv.dmg || 0) >= 14 || heavyHit) startFlinch(e, sgn(e.x - player.x) || -e.face, clamp((mv.dmg || 10) / 13, 0.6, 1.4));
@@ -8932,6 +8936,7 @@ function tanked(e, sx, sy) {                             // the hit lands, the s
   logEv('tanked');
 }
 function breakOut(e) {
+  if (TEMPER.corner(e)) { logEv('breakout'); return; }
   e.chainN = 0;
   e.face = sgn(player.x - e.x) || e.face;
   e.vx = -e.face * 4.2;                                  // shove clear
@@ -10468,7 +10473,7 @@ function startEMove(e, name) {
   if (e.rg) { e.rg = null; e.lrag = null; }
   let mv = EMOVES[name];
   const maimed = e.missing && e.missing.size ? 0.82 : 1;          // losing a limb makes them angrier, not slower
-  const wk = (e.windK || e.t.windK || 1) * maimed, dk = e.t.dmgK;
+  const wk = (e.windK || e.t.windK || 1) * maimed * TEMPER.wind(e), dk = e.t.dmgK;
   if (wk !== 1 || dk || e.extraShots) {                          // elites and an angry boss move quicker and hit harder
     mv = Object.assign({}, mv);
     if (wk) mv.wind = Math.max(8, Math.round(mv.wind * wk));
@@ -10584,7 +10589,7 @@ function steerEnemy(e, dx, dy, dist) {
     });
     const wary = !e.t.boss && e.hp < e.maxhp * 0.3;                 // badly hurt: keeps its distance
     e.waryR = (e.waryR || 0) + ((wary ? 26 : 0) - (e.waryR || 0)) * 0.05;
-    const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR + e.waryR;
+    const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR + e.waryR + TEMPER.room(e);
     tx = p.x + Math.cos(e.orbit) * R;
     ty = p.y + Math.sin(e.orbit) * R * 0.45 + e.laneBias * 0.3;
   }
@@ -10656,7 +10661,7 @@ function steerEnemy(e, dx, dy, dist) {
 
   const mx = tx - e.x, my = ty - e.y;
   const m = Math.hypot(mx, my * 2);
-  const sp = e.t.speed * (WIN && !e.t.boss && !e.crawl ? 1.28 : 1) * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
+  const sp = e.t.speed * TEMPER.pace(e) * (WIN && !e.t.boss && !e.crawl ? 1.28 : 1) * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
   if (e.feintT > 0) e.x += sgn(p.x - e.x) * (e.feintT > 10 ? 1.7 : -1.3);     // the fake: a sharp step in, then back out
   if (e.sideT > 0) { e.sideT--; e.y = clamp(e.y + e.sideV, DEPTH_TOP + 1, FLOOR_BOT - 1); e.sideV *= 0.9; }   // dodge step out of the lane
   if (m > 4) {
@@ -10684,7 +10689,7 @@ function landThud(e, k) {                              // coming down off a leap
   if (k * m >= 2) ring(e.x, e.y, '#d7c3a1', 4, 18 + 8 * m);
 }
 function updateEnemy(e) {
-  trackSteps(e); heavySteps(e); RAGE.step(e);
+  trackSteps(e); heavySteps(e); TEMPER.step(e); RAGE.step(e);
   if (e.sqT > 0) e.sqT--;
   if (e.rotT && !e.dead) { REMAINS.step(e); return; } if (e.hatchT && !e.dead && !e.held && !e.finLock) { REMAINS.hatch(e); return; }      // what's left of him, and what falls out of it (remains.js)
   if (e.boilT) { HELL.boil(e); return; }                             // DEMON JOHN between his two halves
@@ -10883,7 +10888,7 @@ function updateEnemy(e) {
       break;
     case 'techroll':
       stepTechRoll(e);
-      if (e.f <= 0) { e.setState('idle'); e.lrag = null; e.cool = 0; e.wakeT = 0; e.chainN = 0; }
+      if (e.f <= 0) { e.setState('idle'); e.lrag = null; e.cool = 0; e.wakeT = 0; e.chainN = 0; TEMPER.rolled(e); }
       break;
     case 'techland':
       stepTechLand(e);
@@ -10967,12 +10972,12 @@ function updateEnemy(e) {
       }
       if (mv.dmg && !e.hitDone && hitboxHits(e, p, mv.reach, mv.wide)) {
         e.hitDone = true;
-        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); if (res === 'block' || res === 'dodge') openUp(e);
+        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); if (res === 'block' || res === 'dodge') openUp(e); TEMPER.result(e, res);
         if (res === 'parry') { e.hasToken = false; break; }
         if (res === 'hit' && mv.hug && !player.dead) startPinned(e);
       }
       if (e.f <= 0) {
-        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50)) { openUp(e); if (WRONG.sickOn(mv)) WRONG.cure(1, 'CLEAN DODGE'); }      // ...or they swung at where you were
+        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50)) { openUp(e); TEMPER.result(e, 'whiff'); if (WRONG.sickOn(mv)) WRONG.cure(1, 'CLEAN DODGE'); }      // ...or they swung at where you were
         if (mv.leap || mv.leapfrog) { if (mv.leap) landThud(e, 1); e.airY = 0; e.lf = null; }
         if (e.moveName === 'flop') {                   // he lands
           shake = 8; ring(e.x, e.y, '#ff8a65', 6, 44); dust(e.x, e.y, 10, 0); A.land(true); quake(e.x, 1);
@@ -10985,11 +10990,11 @@ function updateEnemy(e) {
       if (e.move && e.move.dash < 0) e.x += e.move.dash * 0.5;
       if (e.f <= 0) {
         while (e.queue.length && !canDo(e, e.queue[0])) e.queue.shift();
-        const more = !e.queue.length && e.t.boss ? (e.move && e.move.special ? (bossWinded(e), 'rest') : bossFollow(e)) : null;
+        const more = !e.queue.length && e.t.boss ? (e.move && e.move.special ? (bossWinded(e), 'rest') : bossFollow(e)) : !e.queue.length ? TEMPER.follow(e) : null;
         if (more === 'rest') break;
         if (more) e.queue = more;
         if (e.queue.length) startEMove(e, e.queue.shift());
-        else { e.setState('idle'); e.hasToken = false; e.cool = e.t.boss ? bossRest(e) : WIN ? rnd(6, 18) : rnd(10, 28); if (e.punT > classTime) e.cool = Math.max(e.cool, 30); e.vx -= e.face * 2.2; e.pauseT = 0; }   // swing done: back out of range
+        else { e.setState('idle'); e.hasToken = false; e.cool = e.t.boss ? bossRest(e) : WIN ? rnd(6, 18) : rnd(10, 28); if (e.punT > classTime) e.cool = Math.max(e.cool, 30); e.vx -= e.face * 2.2; e.pauseT = 0; TEMPER.after(e); }   // swing done: back out of range
       }
       break;
     }
@@ -11006,6 +11011,7 @@ function updateEnemy(e) {
       if (e.climbCool > 0) e.climbCool--;
 
       if (stepChuck(e, dist)) break;
+      if (TEMPER.idle(e, dx, dy, dist)) break;
       dodgeThreats(e);
       if (e.t.agile && !e.hasToken && p.st === 'attack' && dist < 52 && Math.abs(dy) < 16 && e.cool <= 0 && Math.random() < 0.06) { startEMove(e, 'hopback'); break; }
       steerEnemy(e, dx, dy, dist);
@@ -11030,7 +11036,7 @@ function updateEnemy(e) {
             if (far.length && Math.random() < 0.35) e.queue = far;
             else e.cool = 7;
           } else {
-            e.queue = pickMoves(e, e.t.near, true);
+            e.queue = TEMPER.trim(e, pickMoves(e, e.t.near, true));
           }
         }
         if (e.queue.length) {
@@ -16908,7 +16914,7 @@ const EVE_IN = 100, EVE_OFF = 540, EVE_ALARM = 760, EVE_UP = 826, EVE_MIRROR = 1
 const EVE_BX = 150, EVE_BT = 214, EVE_BAG = 326, EVE_DOOR = 356, EVE_MIR = 290, EVE_WARD = 331;
 function startEve(after) { EVE_ALL = EVE_1.map(LORE.eveL); talkReset(); eve = { t: 0, v: 0, still: 0, after, mirror: false, swap: 0 }; state = 'eve'; stateT = 0; M.stop(); M.muffle(false); FCAM.z = 1; FCAM.on = false; FCAM.hold = 0; }
 const EVE_SAY = [[120, 196, 'think', '(tomorrow. my very first class.)'], [200, 272, 'you', "what if they don't like me?", 'frontIdle'], [276, 348, 'wife', "they're going to LOVE you."],
-  [352, 432, 'think', '(...the lucky whistle. it was in the bag when i bought it. there is a J on it.)'], [436, 512, 'wife', "now come to bed. it's late, coach."], [560, 610, 'you', 'night, love.'], [612, 652, 'wife', 'night.'],
+  [352, 432, 'think', "(...the lucky whistle. it was in the bag when i bought it. there's a J on it.)"], [436, 512, 'wife', "now come to bed. it's late, coach."], [560, 610, 'you', 'night, love.'], [612, 652, 'wife', 'night.'],
   [836, 890, 'you', "IT'S TODAY!", 'jabS'], [900, 966, 'wife', "mmh... knock 'em dead, love."], [984, 1046, 'think', '(what to wear... what to wear...)'],
   [EVE_POST + 4, EVE_POST + 58, 'think', '(...looking good, coach.)'], [EVE_POST + 100, EVE_POST + 176, 'think', '(smile. be positive.)', null, EVE_POST + 111]];
 const EVE_BEATS = [EVE_IN, 200, 276, 352, 436, 512, EVE_OFF, 612, 660, EVE_ALARM, EVE_UP, 900, 984, 1046, EVE_MIRROR, EVE_POST + 60, EVE_POST + 112, EVE_WALK, EVE_WALK + 110, EVE_WALK + 215, EVE_END - 30, EVE_END];
@@ -17683,10 +17689,10 @@ function drawActorBody(a, isP) {
   // hp bar
   if (!isP && a.type !== 'demon' && !(a.finLock && a === player.fin && BFIN.is(player.finMove))) {                      // (his is the big one: up there it would float in the middle of him)
     const w = a.t.boss ? 46 : 26, hp = clamp(a.hp / a.maxhp, 0, 1);
-    const top = gy - a.h - 7;
+    const top = gy - (ragOn(a) || a.st === 'down' || a.crawl ? a.h : Math.max(a.h, headTop(a.sprName) + 1)) - (a.tm ? 9 : 7);      // over the head, whatever hat is on it
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(a.x - w / 2, top, w, 3);
     ctx.fillStyle = hp > 0.4 ? '#8bc34a' : '#ff5252';
-    ctx.fillRect(a.x - w / 2, top, w * hp, 3);
+    ctx.fillRect(a.x - w / 2, top, w * hp, 3); TEMPER.draw(ctx, a, a.x - w / 2, top, w);
     if (a.liveT > 0) {                                  // going live
       ctx.fillStyle = '#e53935'; ctx.fillRect(Math.round(a.x - 11), top - 9, 22, 7);
       ctx.fillStyle = classTime % 30 < 15 ? '#fff' : '#ffcdd2'; ctx.fillRect(Math.round(a.x - 9), top - 7, 2, 3);
@@ -18952,10 +18958,10 @@ const ANGEL = (() => {
     const pose = n => run(() => { on.pose = n; }), up = run(() => { on.gone = 1; on.v = 0.6; on.tr = []; snd.flap(on.x, 2.4); snd.swish(on.x, 0.7); feathers(on.x, on.y, 60, 10, 1.4); });
     const J = enemies.find(e => e.type === 'demon'), fresh = !LORE.freed(), JC = Object.assign({}, LORE.JOHN_C, { x: J ? J.x : p.x, y: J ? J.y : p.y }); const words = LORE.DISMISS; LORE.free();      // (the first time he says it all, after that it's short)
     const steps = words.concat([{ cam: 'up' }, { wait: 50 }, TH('...the roof?'), { wait: 26 }, run(burst), { wait: 96 }, run(() => { player.pose = null; }), { cam: 'angel', k: 1.1 }], first ? [
-      A1('BE NOT AFRAID.'), Y('little late for that.'), pose('talk'), TH('(...i know that voice.)'), A1('You said it out loud. Do you know how long I have waited to hear that?'), run(freed), { cam: 'up' }, { wait: 70 }, A1('Ten people signed up for tomorrow. Not one of them is coming to see you fail.'), TH('(an angel. with abs.)'), A1('I heard that. And thank you.'),
+      A1('BE NOT AFRAID.'), Y('little late for that.'), pose('talk'), TH('(...i know that voice.)'), A1("You finally said it out loud. Do you know how long I've been waiting for that?"), run(freed), { cam: 'up' }, { wait: 70 }, A1("Ten people signed up for tomorrow. Not one of them is hoping you'll fail."), TH('(an angel. with abs.)'), A1('I heard that. Thank you.'),
       A1("I can't do your reps for you. But when it gets too much, call me. I'll finish it."), pose('glory'), { cam: 'up' }, run(() => { S.gift = 1; snd.choir(on.x, 1, 1.25); }), { wait: 62 }, { slam: 'HOLY RETRIBUTION' }, run(() => { player.pose = null; scene.anger = 0; }), pose('talk'),
-      A1('Your finishers are mine now. Both swords. You can switch it off in your SKILL TREE.'), Y('...do i know you?'), A1('You snore.'), pose('fly')] : [
-      A1('YOU AGAIN.'), Y('he started it.'), pose('talk')].concat(fresh ? [A1('You said it out loud. That is the whole trick, you know.')] : [], [A1('He does not stay gone, that one. Neither do I. Keep the swords, love.'), run(freed), pose('fly')]), [up, { cam: 'up' }, { wait: 74 }]);
+      A1('From now on I do your finishers. With both swords. You can turn it off in your SKILL TREE.'), Y('...do i know you?'), A1('You snore.'), pose('fly')] : [
+      A1('YOU AGAIN.'), Y('he started it.'), pose('talk')].concat(fresh ? [A1("You said it out loud. That's the whole trick, you know.")] : [], [A1("He never stays gone, that one. But neither do I. Keep the swords, love."), run(freed), pose('fly')]), [up, { cam: 'up' }, { wait: 74 }]);
     startScene({ steps, cast: [JC, { id: 'angel', name: 'THE ANGEL', spr: 'angel', x: ax, y: ay, face: on.f, look: 80, col: '#ffd76a', draw: () => {} }], you: { x: p.x, y: p.y, face: p.x < ax ? 1 : -1 }, tick, angel: true }, () => { give(); freed(); player.pose = null; if (on && !on.gone) on = null; state = 'play'; after(); }); M.muffle(false);
   }
   function face(sc) { const st = scene && scene.steps[scene.i] || {}, n = scene && scene.t / 2 < (st.s || '').length && (scene.t >> 2) & 1 ? 'talk1' : 'talk0'; if (FACES[n]) return FACES[n]; if (!load()) return null; const c = newCv(34, 34), i = IX[n], h = G.head[n]; c.getContext('2d').drawImage(IMG, (i % G.n) * G.w + G.px + Math.round(h[0]) - 17, Math.floor(i / G.n) * G.h + G.py + Math.round(h[1]) - 17, 34, 34, 0, 0, 34, 34); return (FACES[n] = c); }
@@ -19882,10 +19888,10 @@ const GAMES4 = (() => {
    THE SHELF = what he has brought home from all of it: small on the bedroom wall (`shelfSmall`), big on the title (menu kind 'shelf', `drawShelf`). One object, QUEST. */
 const QUEST = (() => {
   const RID = {
-    1: 'Lost gloves live behind a wall that sounds hollow. Hit it until it opens.',
-    2: 'The supply closet takes orders: something round, something thin, something wet.',
-    3: 'The last train has never once looked at you. Go down to the platform and TAUNT it.',
-    4: 'The way out is the way in. Go to your own bedroom and do nothing at all.' };
+    1: 'One wall here sounds hollow. Hit it until it opens. The lost gloves are inside.',
+    2: 'Supply closet, in this order: something round, something thin, something wet.',
+    3: 'The last train never stops for you. Go down to the platform and TAUNT it.',
+    4: 'The way out is your own bedroom. Go in there and do absolutely nothing.' };
   const LINE = { 1: 'it was with the lost gloves', 2: 'order number four, no onions', 3: 'somebody threw it out of the window', 4: 'it was under your pillow' };
   const keys = () => FEAT.keys || (FEAT.keys = []), have = f => keys().includes(f), whole = () => keys().length >= 4, live = () => !!dungeon && dungeon.story && !WRONG.on() && !!dgRoom(), BOARD = [330, 186], TILES = [[104, 192], [146, 192], [188, 192]];
   const riddle = f => RID[f] + (f !== 3 ? '' : isTouch() && !GP.active ? ' (Tap your own face, top left.)' : GP.active ? ' (Click the left stick.)' : ' (' + K('taunt') + ')');
@@ -19924,7 +19930,7 @@ const QUEST = (() => {
   const T = [
     { n: 'THE 6AM MUG', d: 'never been washed', from: 'beat THE 6AM REGULAR', ok: () => !!UNLOCKS.dance, g: ['............', '...s..s.....', '....s..s....', '...s..s.....', '.kkkkkkkk...', '.kwwwwwwkkk.', '.khwhwhwk.k.', '.kwhwhwwk.k.', '.khwhwhwkkk.', '.kwwwwwwk...', '..kkkkkk....'] },
     { n: 'BADGE NO. 1', d: 'employee of the month, 41 times', from: 'beat THE EMPLOYEE OF THE MONTH', ok: () => !!UNLOCKS.kick, g: ['.....kk.....', '....kSSk....', '.kkkkkkkkkk.', '.kyyyyyyyyk.', '.kykkkyoyyk.', '.kykfkyyyyk.', '.kykkkyooyk.', '.kyyyyyyyyk.', '.krrrrrrrrk.', '.kkkkkkkkkk.'] },
-    { n: "PETE'S OTHER LEG", d: 'nobody has asked him about it', from: 'beat LEGDAY PETE', ok: () => !!UNLOCKS.run, g: ['...kkkkk....', '...kyyyk....', '...kyyyk....', '....kyk.....', '....kyk.....', '....kyyk....', '....kyyyyk..', '...kyyyyyk..', '..kkkkkkkkk.', '..kNNNNNNNk.', '..kkkkkkkkk.'] },
+    { n: "PETE'S OTHER LEG", d: "he hasn't asked for it back", from: 'beat LEGDAY PETE', ok: () => !!UNLOCKS.run, g: ['...kkkkk....', '...kyyyk....', '...kyyyk....', '....kyk.....', '....kyk.....', '....kyyk....', '....kyyyyk..', '...kyyyyyk..', '..kkkkkkkkk.', '..kNNNNNNNk.', '..kkkkkkkkk.'] },
     { n: 'A YOGA MAT', d: 'not yours. never again', from: "beat THE WIFE'S YOGA INSTRUCTOR", ok: () => !!UNLOCKS.swim, g: ['............', '............', '............', '..kkkkkkkk..', '.kPppppppPk.', '.kpPkkkpphk.', '.kpkpPkpphk.', '.kpkkPpkphk.', '.kPppppkphk.', '..kkkkkkkk..'] },
     { n: 'AN UNSTAMPED TICKET', d: 'the inspector is still looking', from: 'ride THE LAST TRAIN', ok: () => !!SET.rode, g: ['............', '............', '.kkkkkkkkkk.', '.kwwwwkwwwk.', '.kwBBBkwrwk.', '..kwwwkrrk..', '.kwBBwkwrwk.', '.kwwwwkwwwk.', '.kkkkkkkkkk.'] },
     { n: 'THE HIGH SCORE CUP', d: 'four machines, one name', from: 'beat all four arcade records', ok: () => !!featHas('arcade'), g: ['.kkkkkkkkkk.', 'kykyyyyyykyk', 'kykyywyyykyk', '.kkyywyyykk.', '..kkyyyykk..', '....kyyk....', '.....kk.....', '....kyyk....', '...kkkkkk...', '..kNNNNNNk..', '..kkkkkkkk..'] },
@@ -19948,11 +19954,11 @@ const QUEST = (() => {
   function shelfTap(x, y) { if (LORE.count() && inR(x, y, LOG, 4)) { LORE.open(); return; } const i = T.findIndex((_, k) => inR(x, y, cell(k), 2)); if (i >= 0) { sel = i; A.tele(); } else closeMenu(); }
   function shelfKey(k) { if (k === 'r' && LORE.count()) { LORE.open(); return; } const d = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowup: -4, w: -4, arrowdown: 4, s: 4 }[k]; if (d) { sel = sel < 0 ? 0 : cl(sel + d, 0, T.length - 1); A.tele(); } else if (['escape', 'p', 'l', 'k', 'enter', ' ', 'j'].includes(k)) closeMenu(); }
   /* ---- the other ending ---- */
-  const KEYWAKE = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [474, 560, 'you', 'i had a KEY. it was in four pieces.'], [565, 650, 'wife', '...you found it? that was for sunday.'], [690, 760, 'you', 'found what?'], [765, 830, 'wife', 'look in your bag, love.']];
+  const KEYWAKE = [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', 'mmh... go back to sleep, love.'], [474, 560, 'you', 'there was this KEY. in four pieces.'], [565, 650, 'wife', '...you found it? that was supposed to be a surprise.'], [690, 760, 'you', 'found what?'], [765, 830, 'wife', 'look in your bag, love.']];
   const wakeSay = () => whole() ? KEYWAKE : LORE.wake();
   const CLASS = { open: true, you: { x: -20, y: 214, face: 1 }, cast: [{ id: 'reg', type: 'flower', x: 236, y: 196, face: -1 }, { id: 'wife', spr: 'wife', frame: 'idle', x: 268, y: 226, face: -1 }, { id: 'boss', type: 'manager', x: 306, y: 194, face: -1 }, { id: 'pete', type: 'pete', x: 342, y: 222, face: -1 }, { id: 'max', type: 'maxine', x: 372, y: 196, face: -1 }, { id: 'croc', type: 'binCroc', x: 410, y: 226, face: -1 }, { id: 'eom', type: 'bulkerBoss', x: 432, y: 198, face: -1 }],
-    steps: [{ wait: 50 }, { move: 'you', x: 150 }, { say: 'think', s: '(the key fits. she bought me the GYM.)' }, { say: 'wife', s: 'you were scared for a month. you never once said you would not go.' }, { pose: 'you', f: 'frontIdle' }, { say: 'you', s: 'good morning. welcome to MY gym.' }, { pose: 'you', f: null },
-      { say: 'reg', s: 'i have been outside since four.' }, { say: 'boss', s: 'is there a discount for managers?' }, { say: 'you', s: 'no.' }, { say: 'pete', s: 'which day is legs?' }, { say: 'you', s: 'every day, pete.' }, { hop: 'pete' }, { say: 'max', s: 'one more class. ONE more. go on.' }, { emo: 'croc', icon: '...' }, { wait: 40 }, { say: 'you', s: '...the crocodile can stay.' }, { hop: 'croc' }, { say: 'reg', s: 'the last one was taller.' }, { say: 'you', s: 'i bet he was. arms up.' }, { run: () => { if (LORE.freed()) scene.back = stateT; } }, { cam: 'wide' }, { wait: 80 }, { cam: 'wide' }, { say: 'think', s: '(linda. omar. kim and kai. mr. berg. rosa. steve. aisha. tom. ella. i know all their names.)', only: () => LORE.freed() },
+    steps: [{ wait: 50 }, { move: 'you', x: 150 }, { say: 'think', s: '(it fits. she actually bought me the GYM.)' }, { say: 'wife', s: "you've been scared for a month. and you never once said you weren't going." }, { pose: 'you', f: 'frontIdle' }, { say: 'you', s: 'good morning. welcome to MY gym.' }, { pose: 'you', f: null },
+      { say: 'reg', s: "i've been out here since four." }, { say: 'boss', s: 'do managers get a discount?' }, { say: 'you', s: 'no.' }, { say: 'pete', s: 'so which day is leg day?' }, { say: 'you', s: 'every day, pete.' }, { hop: 'pete' }, { say: 'max', s: 'can we do one more after this? just ONE?' }, { emo: 'croc', icon: '...' }, { wait: 40 }, { say: 'you', s: '...the crocodile can stay.' }, { hop: 'croc' }, { say: 'reg', s: 'the last guy was taller.' }, { say: 'you', s: 'i bet he was. arms up.' }, { run: () => { if (LORE.freed()) scene.back = stateT; } }, { cam: 'wide' }, { wait: 80 }, { cam: 'wide' }, { say: 'think', s: '(linda, omar, kim and kai, mr. berg, rosa, steve, aisha, tom, ella. i know all their names.)', only: () => LORE.freed() },
       { say: 'wife', s: 'so. couples yoga?' }, { emo: 'you', icon: 'sweat' }, { wait: 50 }, { say: 'you', s: '...fine. couples yoga.' }, { cam: 'wide' }, { party: 520 }] };
   function openClass() {
     state = 'scene'; dungeon = null; setWalls(0); ROUNDS = ROUNDS_MAIN; round = 0; enemies = []; spawnQ = []; shots = []; loot = []; pickups = []; parts = []; wifeOn = false; banner = null; player.dead = false; player.airY = 0; player.setState('idle'); layoutProps(); props = props.filter(o => o.y < 186 || o.flat); clearBlood(); FEAT.open = 1; saveJSON('lastclass.feats', FEAT);
@@ -19980,57 +19986,57 @@ const QUEST = (() => {
    One object, LORE. */
 const LORE = (() => {
   const PAGES = [
-    { c: 'THE PLAN', s: 'Smile. Learn their names. Do NOT say "moist". Do not say "moist muscles" either.', th: "(somebody's class plan. ...it's not a good plan.)", red: 'they will laugh.', rt: '(this red writing. was that here before? ...before what?)', x: 'you said it to me. i stayed. x', xt: '(...x?)' },
-    { c: 'THINGS TO BRING', s: 'Whistle. Water. Towel. A second towel, for crying. A third towel, for when the second one is wet.', red: 'a towel will not help.' },
-    { c: 'WARM-UP', s: 'What if nobody comes? Then I do the warm-up alone. That is fine. I have done that before.', red: 'i will come.', x: 'and i will come. x' },
-    { c: 'PLAN B', s: 'The burger place is always hiring. It is right across the road. I could be there by seven.', th: '(this person needs a hug.)', red: 'they kept your apron.' },
-    { c: 'LUNCH', s: 'Ate in there again. I order for two, so that nobody asks.', th: '(...poor guy.)', red: 'for two. you and me.' },
-    { c: 'PRACTICE', s: 'Practised my smile in the mirror. Forty times. The last one was not mine.', th: '(nope.)', red: 'did you like it?' },
-    { c: '03:10', s: 'It talks when I can\'t sleep. It says: they will see right through you. The worst part is the voice. It sounds nice.', red: 'i sound like whoever you believe.' },
-    { c: 'PLAN C', s: 'I could just not open. Lock the door, say I was ill. Nobody would even be surprised.', red: 'lock it. i am already inside.', x: 'then i will open it. x' },
-    { c: '05:50', s: 'There is a man outside with a mug. He looks at me like I am late. I have not even started yet.', th: '(a mug? ...wait. i know that man.)', red: 'he likes the other one better.' },
-    { c: 'ONE MORE', s: 'One more practice. One more. One more. If I stop I will hear it.', red: 'ONE MORE.' },
-    { c: 'THE DREAM', s: 'I had the dream about the class again. It went badly. I hit people. I felt better. I should not write that down.', th: '(...hang on. this is MY handwriting.)', red: 'we hit people.', rt: "(this isn't.)" },
-    { c: 'TOMORROW', s: 'Ten people signed up. TEN! I have counted the names four times. Please let me be good at this.', th: '(tomorrow. it is always tomorrow.)', red: 'eleven.', rt: '(i did not write that.)', x: 'twelve. x', xt: '(...i know who that is.)' }], WIFE = [0, 2, 7, 11];
+    { c: 'THE PLAN', s: 'Smile. Learn everybody\'s name. Do NOT say "moist". You said it in practice and it was awful.', th: "(is this somebody's class plan? ...it's not a very good one.)", red: "they're going to laugh.", rt: "(the red writing wasn't there last time. ...last time?)", x: 'said it to me once. i stayed. x', xt: "(...who's x?)" },
+    { c: 'THINGS TO BRING', s: 'Whistle, water, towel. An extra towel in case I cry. Maybe one more after that.', red: "you'll need more towels." },
+    { c: 'WARM-UP', s: "If nobody shows up I'll just do the warm-up by myself. I practise alone every day anyway, so what's the difference?", red: "i'll be there.", x: 'so will i. x' },
+    { c: 'PLAN B', s: "The burger place across the road is always hiring. If they fire me at half past six, I can start there at seven.", th: '(this guy needs a hug.)', red: 'they still have your apron.' },
+    { c: 'LUNCH', s: "Had lunch over there again. I always order for two, so it looks like I'm waiting for somebody.", th: '(oh, buddy.)', red: "i'll sit with you." },
+    { c: 'PRACTICE', s: 'Spent an hour practising my smile in the mirror. I stopped when it smiled before I did.', th: '(okay. nope.)', red: "you've got a nice smile." },
+    { c: '03:10', s: "Can't sleep. It's talking again. It says they'll all see I have no idea what I'm doing. It's so friendly about it.", red: "i'm just trying to help." },
+    { c: 'PLAN C', s: "Or I just don't open. I lock the door and say I've got a stomach bug. Who's going to check?", red: 'good idea. stay here with me.', x: "i've got a spare key. x" },
+    { c: '05:50', s: "There's already a man outside with a mug. He looked at his watch, then at me. We don't even open until six!", th: '(a mug? hang on. i know that guy.)', red: 'he liked the last one better.' },
+    { c: 'ONE MORE', s: "One more run-through and then I'm going to bed. Okay, one more. Last one. That one didn't count.", red: 'again.' },
+    { c: 'THE DREAM', s: 'Had that dream about the class again. I ended up punching everybody. I actually slept really well.', th: '(wait. this is MY handwriting.)', red: "let's do that again.", rt: "(that part isn't mine.)" },
+    { c: 'TOMORROW', s: "Ten people signed up! Ten! I keep checking the list in case it's a mistake. Please let this go well.", th: "(it's tomorrow. why is it always tomorrow?)", red: 'eleven people.', rt: "(i didn't write that.)", x: "twelve. i'm coming too. x", xt: '(...i know that handwriting.)' }], WIFE = [0, 2, 7, 11];
   const TALK = {
-    flower: [[['b', "you're not him."], ['you', 'not who?'], ['b', 'the one before you. he was better. the one before is ALWAYS better.'], ['you', 'sir, this is the cooldown.'], ['b', "i've been outside since four. i didn't want to miss you failing."]],
-      [['b', 'you again. he knew my name, you know.'], ['you', "your name is... it's... regular?"], ['b', 'HE would have known.']],
-      [['b', 'go on. ask me what he was like.'], ['you', 'there was nobody before me. was there?'], ['b', 'then who have you been trying to beat?']]],
-    maxine: [[['b', "don't touch my rack. i'm on my last rep."], ['you', 'you said that an hour ago.'], ['b', "it wasn't good enough. so it doesn't COUNT."], ['you', 'how many have you done?'], ['b', 'not enough. how many have YOU done?']],
-      [['b', 'you came back. so it was not enough either.'], ['you', 'i beat you. i think. last time?'], ['b', 'ONCE. once is an accident. one more.']],
-      [['you', 'maxine. when is it enough?'], ['b', '...nobody ever asked me that.'], ['b', 'one more, and i will tell you.']]],
-    manager: [[['b', "you're late for your shift."], ['you', "i don't work here."], ['b', 'not YET. gyms close, my friend. people will always need fries.'], ['b', 'i kept your apron.'], ['think', '(...it has my name on it.)']],
-      [['b', 'back already? so the class went badly.'], ['you', "it hasn't even started."], ['b', 'it never does. APRON. NOW.']],
-      [['b', 'you DID work here. eight years. you never tell anybody.'], ['you', 'it was a summer job.'], ['b', 'EIGHT SUMMERS.']]],
-    bulkerBoss: [[['b', 'employee of the month. eleven times. look at the wall.'], ['you', 'those are eleven different people.'], ['b', 'they change the face. nobody ever noticed.'], ['b', "they'll do it to you too. NEXT!"]],
-      [['b', 'NEXT! ...i think i have served you. or somebody like you.'], ['you', 'that was me.'], ['b', 'are you SURE?']],
-      [['b', 'they took my picture down today.'], ['you', "...who's up there now?"], ['b', 'nice photo. big smile. whistle.']]],
-    binCroc: [[['b', '*HSSSSSS*'], ['you', 'why is there a crocodile.'], ['b', '*HSSSSSS*'], ['you', '...fair enough.']],
-      [['b', '*HSSSSSS*'], ['you', 'YOU i remember.']],
+    flower: [[['b', "you're not him."], ['you', 'not who?'], ['b', 'the guy before you. now HE was good.'], ['you', 'sir, class is over. this is the cooldown.'], ['b', "i've been out here since four. i wasn't going to miss your first day."]],
+      [['b', "oh. it's you again. he always remembered my name, you know."], ['you', "you're... it's... regular?"], ['b', "see, HE would've got that."]],
+      [['b', 'go on, ask me what he was like.'], ['you', "there wasn't anybody before me, was there?"], ['b', 'so who are you trying so hard to beat?']]],
+    maxine: [[['b', "hands off my rack. i'm on my last rep."], ['you', 'you said that an hour ago.'], ['b', "that one didn't count. my back wasn't straight."], ['you', 'how many have you done?'], ['b', 'not enough. you?']],
+      [['b', "back again? so last time wasn't enough for you either."], ['you', "i'm pretty sure i beat you last time."], ['b', 'ONCE. anybody can do it once.']],
+      [['you', 'maxine, when do you get to stop?'], ['b', "...huh. nobody's ever asked me that."], ['b', "let me do one more and i'll think about it."]]],
+    manager: [[['b', "you're late for your shift."], ['you', "i don't work here."], ['b', 'not yet. but gyms close all the time, and people always want fries.'], ['b', 'i kept your apron for you.'], ['think', "(...it's got my name on it.)"]],
+      [['b', 'back already? class went that badly, huh?'], ['you', "it hasn't even started."], ['b', "sure. your apron's on the hook."]],
+      [['b', 'you DID work here, you know. you just never tell anyone.'], ['you', 'it was a summer job.'], ['b', 'it was EIGHT summers.']]],
+    bulkerBoss: [[['b', "employee of the month, eleven months in a row. it's all up on the wall."], ['you', 'those are eleven different people.'], ['b', "huh. you're the first one who's noticed."], ['b', 'just wait until they put somebody else in YOUR shirt. NEXT!']],
+      [['b', "NEXT! ...wait, didn't i already serve you? or was that some other guy?"], ['you', 'that was me.'], ['b', 'you all look the same to me, pal.']],
+      [['b', 'they took my picture down today.'], ['you', "...who's up there now?"], ['b', 'some guy with a whistle. nice smile.']]],
+    binCroc: [[['b', '*HSSSSSS*'], ['you', 'why is there a CROCODILE in here?'], ['b', '*HSSSSSS*'], ['you', '...okay, fair enough.']],
+      [['b', '*HSSSSSS*'], ['you', 'oh, YOU i remember.']],
       [['b', '*hss.*'], ['you', '...rough night?'], ['b', '*hss.*']]],
-    pete: [[['b', 'go on. say it. everybody says it.'], ['you', '...you skipped leg day.'], ['b', 'ONE leg day. and what did YOU skip, coach?'], ['you', '...nothing.'], ['b', "ha! that's the face of a man who looked up 'how to teach a class'."]],
-      [['b', 'hey, fake.'], ['you', 'hey, legs.'], ['b', 'that certificate on your wall. has anybody ever READ it?'], ['think', "(...it says 'participant'.)"]],
-      [['b', "want to hear something? nobody ever noticed my legs. i TOLD them."], ['you', '...why would you do that?'], ['b', 'waiting for them to find out was worse.']]],
-    demon: [[['b', "you're awake."], ['you', 'who ARE you?'], ['b', 'the only one who tells you the truth.'], ['b', "don't go tomorrow."]],
-      [['b', 'you said you were going anyway.'], ['you', 'i am.'], ['b', 'then why are you HERE?']]] };
-  const NAMES = ['LINDA. bought new shoes for this.', 'OMAR. brings a towel. brings you one too.', 'KIM. first class ever. same as you.', 'KAI. only coming because kim is.', "MR. BERG, 71. his doctor said 'find something fun'.", 'ROSA. laughs at everything. even your jokes.', 'BIG STEVE. more nervous than you are.', 'AISHA. took the morning off for this.', 'TOM. honestly just here for the showers.', "ELLA. asked twice if it's really you teaching."];
+    pete: [[['b', 'go on, say it. everybody does.'], ['you', '...you skip leg day.'], ['b', 'i skipped ONE. what about you, coach? what are you hiding?'], ['you', '...nothing.'], ['b', "ha! you looked up 'how to teach a class' last night, didn't you?"]],
+      [['b', "well, if it isn't the fake."], ['you', 'hey, legs.'], ['b', 'that certificate on your wall. has anybody ever actually read it?'], ['think', "(...it says 'participant'.)"]],
+      [['b', 'want to know something? nobody ever noticed my legs. i told them myself.'], ['you', '...why would you do that?'], ['b', "i couldn't stand waiting for somebody to notice."]]],
+    demon: [[['b', "oh, good. you're awake."], ['you', 'who ARE you?'], ['b', "i'm the only one who's honest with you."], ['b', 'stay home tomorrow.']],
+      [['b', 'you said you were going anyway.'], ['you', 'i am.'], ['b', 'so what are you doing back here with me?']]] };
+  const NAMES = ['LINDA. bought new shoes for this.', 'OMAR. always brings a spare towel.', "KIM. never been to a class either.", 'KAI. only coming because kim is.', "MR. BERG, 71. his doctor told him to find a hobby.", 'ROSA. laughs at everything, even your jokes.', 'BIG STEVE. more nervous than you are.', 'AISHA. swapped shifts so she could come.', 'TOM. honestly just here for the showers.', "ELLA. called twice to ask if you're really teaching it."];
   /* what changes the next time round: [the second night, the third and later] */
   const AGAIN = {
-    '(first class ever. smile. be positive. they are going to LOVE you.)': ['(first class ever. smile. ...why do my knuckles hurt?)', '(first class ever. again. smile like it is the first time.)'],
-    "...sorry, i'm on the phone. who even are you?": ["...sorry, i'm on the phone. wait. do i know you?", "...sorry, i'm on the phone. yes. him. AGAIN."],
+    '(first class ever. smile. be positive. they are going to LOVE you.)': ['(first class ever. smile. ...why do my knuckles hurt?)', "(first class ever. again. smile like it's the first time.)"],
+    "...sorry, i'm on the phone. who even are you?": ["...sorry, i'm on the phone. wait, do i know you?", "...sorry, i'm on the phone. yeah. him. AGAIN."],
     "can you NOT stand there? you're blocking my mirror.": ["can you NOT stand there? you ALWAYS stand there."],
-    'i am... not... a waiter.': ['i am... wait. you throw a bottle now. right?', 'the bottle. every time, the bottle.'],
-    "you are the worst instructor i've ever had. and you've been here two minutes.": ["you are the worst instructor i've ever had. and i've had you TWICE.", 'you are getting better at this. it is still terrible.'],
-    '(food. finally. a burger the size of my head. and then a nap.)': ["(they're going to say they're out of burgers. ...how do i know that?)", '(no burgers. 49.99. no receipt. okay. breathe.)'],
-    '(home. shower. bed. not ONE single word from anyone.)': ['(home. there is going to be a kid on a bike. why do i know there is a kid on a bike?)', '(home. the kid. the photos. home.)'],
-    '...honey?': ["...honey? i think i've had this conversation before.", '...honey? i know what it sounds like. i know it is not that.'],
-    'namaste.': ['namaste. you are early tonight.', 'namaste. shall we skip the talking?'],
-    'she had a very tight lower back. it is a private practice.': ["you talk in your sleep, she says. 'one more. one more.'", 'she is not going anywhere. you know that. so why am i always in here?'],
-    'he started it.': ['he ALWAYS starts it.', '...i started it. i think i always start it.'] };
-  const EVE2 = [['(tomorrow. my very first class. ...tomorrow?)', '(tomorrow. i know how tomorrow goes.)'], ["didn't we already talk about this?", 'what if i am not good at it?'], ['every night this week, love.', 'then you are not good at it. and then you do it again.'],
-    ['(the lucky whistle. there is a J on it. ...who is J?)', '(the whistle. J. that is not my letter. so why does it fit my hand?)'], [0, 'come to bed. let him knock.'], ['if i start kicking, wake me up.', 'you hear that too?'], ['you always kick.', 'hear what?'],
-    ["IT'S TODAY! ...it IS today, right?", "IT'S TODAY. AGAIN."], ['mmh... be gentle this time.', 'mmh... say hi to pete.'], ['(something easy to wash.)'], ['(...did the mirror blink first?)', '(...morning, john.)'], ['(smile. duck. be positive.)', '(smile. or do not. just go in.)'],
-    ['(same day. same me.)', '(same street. same bus. same cat.)'], ['(do not lose it. do not lose it. do not lose it.)', '(i do not have to be good. i have to go in.)'], ['(...here we go again.)']];
+    'i am... not... a waiter.': ['i am... wait. this is where the bottle comes, right?', "here comes the bottle. there's always a bottle."],
+    "you are the worst instructor i've ever had. and you've been here two minutes.": ["you are the worst instructor i've ever had. and i've had you TWICE.", "you're getting better at this. it's still terrible, though."],
+    '(food. finally. a burger the size of my head. and then a nap.)': ["(they're going to be out of burgers. ...how do i know that?)", '(no burgers. 49.99. no receipt. okay. breathe.)'],
+    '(home. shower. bed. not ONE single word from anyone.)': ['(home. and watch out for the kid on the bike. ...what kid on a bike?)', '(kid on a bike. creepy photos. then home.)'],
+    '...honey?': ["...honey? haven't we done this already?", "...honey? i know what it sounds like. and i know it isn't that."],
+    'namaste.': ["namaste. you're early tonight.", 'namaste. want to skip the talking this time?'],
+    'she had a very tight lower back. it is a private practice.': ["she says you talk in your sleep. 'one more. one more.'", "she's not going anywhere, you know. so why do you keep finding me in here?"],
+    'he started it.': ['he ALWAYS starts it.', '...okay, maybe i started it.'] };
+  const EVE2 = [['(tomorrow. my very first class. ...tomorrow?)', '(tomorrow. i think i know how this goes.)'], ["didn't we already talk about this?", "what if i'm just not good at it?"], ['every night this week, love.', "then you'll be bad at it once. you'll live, love."],
+    ["(the lucky whistle. there's a J on it. ...who's J?)", "(the whistle. J. that's not me. so why does it fit my hand so well?)"], [0, 'come to bed. let him knock.'], ['if i start kicking, wake me up.', 'do you hear that too?'], ['you always kick.', 'hear what?'],
+    ["IT'S TODAY! ...it IS today, right?", "IT'S TODAY. AGAIN."], ['mmh... go easy on them this time.', 'mmh... say hi to pete.'], ['(maybe something that washes easily.)'], ['(...did my reflection just blink first?)', '(...morning, john.)'], ['(smile. duck. be positive.)', "(smile. or don't. just get in there.)"],
+    ["(i've walked down this street today. haven't i?)", '(same street. same bus. same cat.)'], ["(don't lose it. don't lose it. don't lose it.)", "(i don't have to be good at it. i just have to go in.)"], ['(...here we go again.)']];
   const N = PAGES.length, ALL = N * 2 + WIFE.length, finds = () => Math.min(ALL, FEAT.pages || 0), count = () => Math.min(N, finds()), night = () => 1 + (FEAT.nights === undefined ? featHas('win') ? 1 : 0 : FEAT.nights), later = L => { const n = Math.min(night() - 2, L.length - 1); return n >= 0 && L[n] || null; }, again = st => { const L = st.say && !cardsOff && AGAIN[st.s]; if (L) st.s = later(L) || st.s; return st; }, eveL = (l, i) => { const w = !cardsOff && EVE2[i] && later(EVE2[i]); return w ? [l[0], l[1], l[2], w].concat(l.slice(4)) : l; };
   const of = f => f < N ? [f, 0] : f < N * 2 ? [f - N, 1] : [WIFE[f - N * 2], 2], textOf = f => { const [p, k] = of(f), Q = PAGES[p]; return k === 0 ? Q.s : k === 1 ? Q.red : Q.x; }, after1 = f => { const [p, k] = of(f), Q = PAGES[p]; return k === 0 ? Q.th : k === 1 ? Q.rt : Q.xt; }, live = () => !quiet && !!dungeon && dungeon.story && !WRONG.on() && !cardsOff && !!dgRoom(), key = () => dungeon.floor + ':' + dungeon.cur, lin = (a, b, k) => a + (b - a) * k;
   let quiet = false, P = null, told = {}, fresh = 0;                       // P = the page lying in the room, told = who has said their piece in this run
@@ -20121,13 +20127,13 @@ const LORE = (() => {
   }
   const crossed = id => { const c = NAMES[id]; return !c || cardsOff ? null : { a: 'TOMORROW, 06:00   ' + (id + 1) + ' OF 10', b: c, t: 0, T: 230 }; };
   /* John, on the floor, all of it out of him; then he says it (the angel's scene starts with this) */
-  const J1 = s => ({ say: 'john', s }), Y1 = s => ({ say: 'you', s }), DISMISS = [J1('...they will... laugh at you...'), Y1('maybe.'), J1('...you are... scared...'), Y1("yeah. i'm scared."), { wait: 34 }, Y1("i'm going anyway."), { wait: 50 }, J1('...see you... tomorrow night... then.')], DISMISS2 = [J1('...still... scared...?'), Y1('still scared. still going.'), J1('...tomorrow... then...')], JOHN_C = { id: 'john', name: 'JOHN', type: 'demon', x: 0, y: 0, draw: () => {} };
+  const J1 = s => ({ say: 'john', s }), Y1 = s => ({ say: 'you', s }), DISMISS = [J1("...they'll... laugh at you..."), Y1('maybe.'), J1("...you're... scared..."), Y1("yeah. i'm scared."), { wait: 34 }, Y1("i'm going anyway."), { wait: 50 }, J1('...see you... tomorrow night...')], DISMISS2 = [J1('...still... scared...?'), Y1('yep. still going, though.'), J1('...tomorrow... then...')], JOHN_C = { id: 'john', name: 'JOHN', type: 'demon', x: 0, y: 0, draw: () => {} };
   const freed = () => !!FEAT.johnFree, free = () => { if (!FEAT.johnFree) { FEAT.johnFree = 1; saveJSON('lastclass.feats', FEAT); } };
 
   /* ---------- waking up ---------- */
   /* THE BED AGAIN: 22:41, dark. It isn't morning; it's the night before, once more (the clock and the light: drawWake, `nightWake`) */
-  const W = (last, far) => [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', far ? 'mmh... how far did you get?' : 'mmh... go to sleep, love. big day tomorrow.'], [474, 560, 'you', far ? '...what?' : 'tomorrow? i already HAD tomorrow.'], [565, 650, 'wife', far ? 'hm? nothing. sleep.' : 'had what?'], [690, 760, 'think', far ? '(...it is going again. hold on to it. hold on to-)' : '(...i do not know. it is going.)'], [765, 830, 'think', last]];
-  const WK = {}, wake = () => { const f = freed(), far = night() > 3, k = (f ? 1 : 0) + (far ? 2 : 0); return WK[k] || (WK[k] = W(f ? "(i'm scared. i'm going anyway.)" : '(...who is that knocking?)', far)); }      // (always the same list: talkTick knows a line by the array it's in)
+  const W = (last, far) => [[290, 380, 'think', '(...the gym. the burger place. the ARMY...?)'], [390, 470, 'wife', far ? 'mmh... how far did you get?' : "mmh... go to sleep, love. you've got a big day tomorrow."], [474, 560, 'you', far ? '...what?' : 'tomorrow? i already HAD tomorrow.'], [565, 650, 'wife', far ? 'hm? nothing. go to sleep.' : 'what do you mean?'], [690, 760, 'think', far ? "(...it's fading again. hold on to it. hold on to-)" : "(...i can't remember. it's already fading.)"], [765, 830, 'think', last]];
+  const WK = {}, wake = () => { const f = freed(), far = night() > 3, k = (f ? 1 : 0) + (far ? 2 : 0); return WK[k] || (WK[k] = W(f ? "(i'm scared. i'm going anyway.)" : '(...is somebody knocking?)', far)); }      // (always the same list: talkTick knows a line by the array it's in)
   const nightWake = () => !QUEST.whole(), wakeTick = t => { if (nightWake() && !freed() && [764, 780, 796].includes(t)) { A.osc({ f0: 190, f1: 120, d: 0.12, v: 0.34, room: 0.7 }); A.nz({ d: 0.05, v: 0.3, f: 420, type: 'bandpass', q: 1.4 }); shake = Math.max(shake, 2); } };
   const rewound = () => { if (cardsOff) return; FEAT.nights = night(); saveJSON('lastclass.feats', FEAT); };      // (night() is one more than the nights he has had)
   function guests(k) { const b = classTime * 0.16; ctx.save(); ROW.forEach((q, i) => { ctx.globalAlpha = 0.66 * k; const x = 44 + i * 43, y = 182 - Math.abs(Math.sin(b + i * 0.7)) * 5, s = sprOf(q); if (!ATQ.low) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * k; ctx.drawImage(glowOf([255, 224, 150]), x - 26, y - 46, 52, 56); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.66 * k; } drawCharFrame(s, 'idle' + ((classTime >> 4) & 1), x, y, x > LW / 2 ? -1 : 1, null, 0, null); });
@@ -20343,6 +20349,8 @@ const RAGE = (() => {
     kipW: { a: -1.2, armN: 1.95, armF: -2.5, legN: -0.95, legF: -1.25, head: 0.25 }, kipA: { a: -1.5, armN: 1.85, armF: -2.9, legN: -0.05, legF: -0.3, head: 0.35 }, kipB: { a: -1.0, armN: 1.8, armF: -2.2, legN: 0.5, legF: 0.9, head: 0.2 }, kipR: { a: 0.35, armN: 0.5, armF: 2.6, legN: 1.15, legF: 2.0, head: -0.2 },
     // head towards you: up on the hands, upside down, and the legs come over the top
     hanW: { a: 2.55, armN: 1.35, armF: 1.85, legN: -2.2, legF: -1.75, head: -0.2 }, hanA: { a: 3.2, armN: 1.5, armF: 1.75, legN: -0.12, legF: -0.55, head: -0.1 }, hanB: { a: 4.4, armN: 1.7, armF: 2.0, legN: 0.95, legF: 0.5, head: 0 }, hanR: { a: TAUP(0.3), armN: 0.4, armF: 2.6, legN: 1.2, legF: 2.0, head: -0.1 },
+    // low on one hand, one leg folded, the other whips round along the floor
+    swpW: { a: -1.15, armN: 1.85, armF: 2.5, legN: -0.55, legF: 0.62, head: 0.35 }, swpA: { a: -1.42, armN: 1.95, armF: -2.7, legN: 0.2, legF: 0.5, head: 0.5 },
     up: { a: 0 }, up2: { a: Math.PI * 2 },
     roar: { a: -0.3, armN: -0.75, armF: -2.4, legN: 1.05, legF: 2.1, head: -0.45 },
     tacW: { a: 0.62, armN: 2.5, armF: 2.8, legN: 1.0, legF: 2.35, head: -0.35 }, tacA: { a: 1.0, armN: 0.12, armF: -0.2, legN: 1.2, legF: 2.2, head: -0.7 },
@@ -20369,7 +20377,7 @@ const RAGE = (() => {
     const k = e.st === 'tele' ? 1 - e.f / m.wind : e.st === 'act' ? 1 - e.f / m.act : 1 - e.f / Math.max(1, m.rec), u = cl(k, 0, 1); fx(e, g, u);
     if (g.k === 'rage' && e.st === 'tele') { if (e.f > 9) e.y += cl(player.y - e.y, -0.9, 0.9); e.vx = 0; }
     if (g.k === 'rage' && e.st === 'act') rush(e, g, m);
-    if (g.kick && !g.done && !e.hitDone && (e.st === 'act' ? e.f > m.act - 5 : e.st === 'tele' && Math.abs(player.x - e.x) > 44 && Math.abs(player.x - e.x) < 96)) { const q = e.face * (e.st === 'act' ? 2.4 : 1.1); e.x += q; if (g.pin) g.px += q; }      // shuffles closer on the hand
+    if ((g.kick || g.sweep) && !g.done && !e.hitDone && (e.st === 'act' ? e.f > m.act - 5 : e.st === 'tele' && Math.abs(player.x - e.x) > 44 && Math.abs(player.x - e.x) < 96)) { const q = e.face * (e.st === 'act' ? 2.4 : 1.1); e.x += q; if (g.pin) g.px += q; }      // shuffles closer on the hand
     if (e.sprName === 'demon') return; const r = e.lrag, rig = rigOf(e.sprName); if (!r || !r.sk) { e.rg = null; return; }
     const Q = n => P[n], K = FLATTER[e.sprName] || 1, on = (A, B, q, lift, pin) => { let O = mix(rig, A, B, q); if (K !== 1 && Math.abs(O.a) < 1.7) O = Object.assign(O, { a: O.a * K }); set(e, O, lift, pin); };
     const sh = Math.sin(g.t * 2.3) * 0.05;
@@ -20378,6 +20386,8 @@ const RAGE = (() => {
       else if (e.st === 'act') on(W, A, Math.min(1, u * 2.6 + 0.25), g.over ? 0 : 2, 'armN');
       else if (u < 0.34) on(A, B, ez(u / 0.34), 0, 'armN'); else if (u < 0.7) on(B, R, ez((u - 0.34) / 0.36), Math.sin((u - 0.34) / 0.36 * Math.PI) * 7, null); else on(R, U, ez((u - 0.7) / 0.3), 0, 'legN');
       return; }
+    if (g.sweep) { const W = P.swpW, q = ez(Math.min(1, u * 1.7)); if (e.st === 'tele') on(g.from, Object.assign({}, W, { a: W.a + (u > 0.55 ? sh : 0) }), q, 0, u > 0.3 ? 'armN' : null); else if (e.st === 'act') { on(W, P.swpA, Math.min(1, u * 2.4 + 0.3), 0, 'armN'); if (g.t % 2 === 0) dust(e.x + e.face * (14 + u * 40), e.y + 3 - u * 6, 2, e.face); if (!g.arc) { g.arc = 1; ring(e.x, e.y, '#ff8a80', 8, 62); } }
+      else if (u < 0.5) on(P.swpA, P.kipR, ez(u / 0.5), 0, null); else on(P.kipR, P.up, ez((u - 0.5) / 0.5), 0, 'legN'); return; }
     const n = g.how === 'tackle' ? 'tac' : g.how === 'kick' ? 'kic' : 'fis', W = Q(n + 'W'), A = Q(n + 'A');
     if (e.st === 'tele') { if (u < 0.2) on(g.from, P.roar, ez(u / 0.2), 0); else if (u < 0.52) on(P.roar, P.roar, 1, Math.abs(sh) * 20); else { const q = ez(Math.min(1, (u - 0.52) / 0.26)), w = Object.assign({}, W, { a: W.a + sh * 1.2 }); on(P.roar, w, q, 0); } }
     else if (e.st === 'act') { const st = Math.sin(g.t * 0.85) * 0.75, w = g.how === 'tackle' ? Object.assign({}, A, { legN: D + st, legF: D - st }) : A, q = Math.min(1, (m.act - e.f) / (g.how === 'fist' ? 5 : 4)); on(W, w, g.hit || g.done ? 1 : g.how === 'fist' && Math.abs(player.x - e.x) > 62 ? q * 0.25 : q, g.how === 'kick' ? 5 + Math.sin(u * Math.PI) * 13 : 0); }
@@ -20393,14 +20403,15 @@ const RAGE = (() => {
     g.t = 0; e.rg = g; e.move = m; e.moveName = m.name; e.setState('tele', m.wind); if (e.lrag) { g.from = capture(e); g.over = !!g.kick && Math.sin(g.from.a) > 0.25; }
   }
   const angry = e => cl(e.windK || e.t.windK || 1, 0.86, 1) * (SET.diff === 0 ? 1.2 : SET.diff === 2 ? 0.9 : 1);
-  function kick(e) {
+  function kick(e, sweep) {                                // the kick-off, or a leg sweep along the floor (red: jump it)
     if (!can(e) || busy(e) || dazed(e) || e.held || e.finLock || e.brokenT > 0 || player.dead) return false;
     e.kickAt = classTime; e.gndN = 0; e.rage = Math.min(94, (e.rage || 0) + 6);
+    if (sweep && e.sprName !== 'demon') { begin(e, { k: 'sweep', kick: 0, sweep: 1 }, { name: 'rgkick', kind: 'red', wind: Math.round(34 * angry(e)), act: 9, rec: 30, dmg: 9, reach: 64, wide: true, knockdown: true, label: 'leg sweep' }); A.land(false); A.whoosh && A.whoosh(0.8); dust(e.x, e.y, 6, 0); logEv('sweepstart'); return true; }
     begin(e, { k: 'kick', kick: 1 }, { name: e.sprName === 'demon' ? 'rgswat' : 'rgkick', rage: 1, kind: 'white', wind: Math.round(32 * angry(e)), act: 9, rec: 30, dmg: 9, reach: e.sprName === 'demon' ? 78 : 66, wide: true, label: 'kick-off' });
     A.land(false); A.whoosh && A.whoosh(0.8); dust(e.x, e.y, 6, 0); if (Math.random() < 0.6) say(e.x, e.y - 46, pick(['GET OFF ME', 'ENOUGH', 'OFF!', 'NOT ON THE FLOOR']), '#9fd0ff'); logEv('kickoff'); return true;
   }
   function snap(e) {
-    const p = player, [how, name] = kindOf(e), d = -away(e); e.rage = 0; e.rageAt = classTime;
+    const p = player, K0 = kindOf(e), alt = TEMPER.on() && !!e.lastHow && Math.random() < 0.55, how = alt ? pick(['tackle', 'kick', 'fist'].filter(q => q !== e.lastHow)) : K0[0], name = how === K0[0] ? K0[1] : { tackle: 'OUT OF THE WAY', kick: 'BOTH FEET', fist: 'ENOUGH' }[how], d = -away(e); e.lastHow = how; e.rage = 0; e.rageAt = classTime;
     const m = { name: e.sprName === 'demon' ? 'rgrun' : 'rg' + how, rage: 1, kind: 'white', wind: Math.round(66 * angry(e)), act: how === 'kick' ? 26 : 30, rec: 34, dmg: 18, frac: e.t.boss ? 0.2 : 0.14, reach: how === 'fist' ? 44 : 38, dash: how === 'fist' ? 7 : 7.6, knockdown: true, label: name.toLowerCase() };
     begin(e, { k: 'rage', how, name }, m); e.dashV = 0;
     const c = '#ff3b3b'; shake = Math.max(shake, 9); hitStop = Math.max(hitStop, 5); flashScreen = Math.max(flashScreen, 3); PCAM.kick = Math.max(PCAM.kick, 0.16); [0, 1].forEach(i => ring(e.x, e.y - 22, i ? '#ffffff' : c, 6 + i * 8, 80 + i * 40)); thump(e.x, 1); dust(e.x, e.y, 12, 0); jolt(e.x, 0.8);
@@ -20439,11 +20450,11 @@ const RAGE = (() => {
     if (res === 'block') { g.done = true; p.vx += d * (g.kick ? 2 : 8); if (!g.kick) { e.vx = -d * 3; shake = Math.max(shake, 8); dust(p.x, p.y, 8, d); ring(p.x - d * 10, p.y - 28, '#9fd0ff', 5, 44); logEv('rageblock'); } }
   }
   function took(e, mv) {                                   // you hit them in the middle of it: it lands, it doesn't stop them
-    if (!busy(e)) return false; if (e.st === 'rec' && !e.rg.kick) { e.rg = null; e.lrag = null; return false; }
+    if (!busy(e)) return false; if (e.st === 'rec' && !e.rg.kick && !e.rg.sweep) { e.rg = null; e.lrag = null; return false; }
     const d = Math.max(1, Math.round(mv.dmg * C().dmg * (1 + perk('dmg')) * 0.35)); e.hp -= d; e.flash = 4; say(e.x, e.y - 40, String(d), '#fff'); addCombo(); gainXP(d * (e.xpK || 1)); burst(e.x, e.y - 24, 4, '#ffb74d', 1.8); A.light(0.7); hitStop = Math.max(hitStop, 2); logEv('rgtook'); e.rgHp = e.hp; if (e.hp <= 0) { e.rg = null; killEnemy(e); } return true;
   }
   function press(e) {                                      // hit while getting up: once is fine
-    if (!can(e) || dazed(e)) return false; if (!(e.gndAt > classTime - 140)) e.gndN = 0; e.gndAt = classTime; if ((e.gndN = (e.gndN || 0) + 1) < 3 || e.kickAt > classTime - 60) return false; return kick(e);
+    if (!can(e) || dazed(e)) return false; if (!(e.gndAt > classTime - 140)) e.gndN = 0; e.gndAt = classTime; e.gndN = (e.gndN || 0) + 1; if (e.gndN < TEMPER.hits(e) || e.kickAt > classTime - 60) return false; e.gndN = 0; return TEMPER.floor(e);
   }
   function grabbed(e) {                                    // picked up twice in a row: not again
     if (!can(e) || dazed(e)) return false; if (e.grabAt > classTime - 480) { if (kick(e)) return true; } e.grabAt = classTime; return false;
@@ -20476,6 +20487,173 @@ const RAGE = (() => {
   const glow = e => S.off || e.dead ? 0 : e.rg && e.rg.k === 'rage' && e.st !== 'rec' ? 0.42 + 0.14 * Math.sin(classTime * 0.7) : e.rage > 30 && !dazed(e) ? (e.rage - 30) / 70 * 0.36 * (0.75 + 0.25 * Math.sin(classTime * (0.12 + e.rage * 0.003))) : 0;      // how red they are
   const k = e => dazed(e) ? 1.6 : 1;
   return { S, KIND, can, step, pose, kick, snap, result, took, press, grabbed, glow, dazed, busy, k };
+})();
+
+/* ============================== EVERYBODY FIGHTS THEIR OWN WAY ==============================
+   The owner: "It needs to be more dynamic. Maybe by giving enemies stamina, rage and/or a trait, like warrior, tank, passive aggressive... It needs more than a strict every third hit activates a kick."
+     A STYLE (`e.tm`)   bosses, elites, champions and ringleaders always have one, regulars now and then (more on every floor, more every night). Each kind of person has a favourite (`OF`, about two times in three).
+                        A boss changes style with every phase (`BOSS`). What to do about it is in `ST[..].how`, said once, the first time you meet it.
+     BREATH (`e.br`)    0-100, the thin blue line under their health. Swings, blocks and every trick cost some; missing you costs more, being blocked perfectly most. It comes back while they rest.
+                        Empty = OUT OF BREATH: they stand there wobbling, wide open. So waiting them out is as good as hitting them.
+     ANSWERS            what they do when you don't let go of them, standing (`corner`, from breakOut) or lying down (`floor`, from groundHit and RAGE.press). How many hits they take first is rolled for every fall and never shown; which
+                        answer they pick depends on their style, and hardly ever the same one twice. Too tired = no answer at all.
+   Off in test mode (__LC.intros(false)) unless `TEMPER.S.force` is true, so the older tests still meet plain enemies. Rage itself is rage.js. */
+const TEMPER = (() => {
+  const S = { force: false, only: null, n: {} }, R = Math.random, cl = (v, a, b) => v < a ? a : v > b ? b : v;
+  const ST = {
+    warrior: { n: 'WARRIOR',     c: '#ff6b5a', how: "BLOCK UNTIL THEY'RE OUT OF BREATH", cost: 13, back: 0.17, i: ['#.....#', '##...##', '.##.##.', '..###..', '..###..', '.#.#.#.', '#.....#'] },
+    tank:    { n: 'TANK',        c: '#9fb4d8', how: 'A HEAVY BREAKS THE GUARD',            cost: 15, back: 0.24, i: ['#######', '#..#..#', '#..#..#', '#######', '#..#..#', '.#.#.#.', '..###..'] },
+    dart:    { n: 'HIT AND RUN', c: '#8bff5a', how: 'BLOCK, AND THEY CAN\'T GET AWAY',     cost: 14, back: 0.26, i: ['..#.#..', '.##.##.', '#######', '.##.##.', '..#.#..', '.......', '#.#.#.#'] },
+    counter: { n: 'COUNTER',     c: '#ce93d8', how: 'EXPECTS A JAB. GO HEAVY',                      cost: 12, back: 0.26, i: ['.####..', '#....#.', '#....#.', '#..#.#.', '#.#####', '#..###.', '.#..#..'] },
+    sneak:   { n: 'SNEAK',       c: '#ffb74d', how: 'KEEP THEM IN FRONT OF YOU',     cost: 14, back: 0.24, i: ['.......', '..###..', '.#...#.', '#..#..#', '.#...#.', '..###..', '.......'] },
+    show:    { n: 'SHOW-OFF',    c: '#ffd23f', how: 'HIT THEM WHILE THEY CELEBRATE',         cost: 14, back: 0.22, i: ['...#...', '...#...', '#######', '.#####.', '..###..', '.##.##.', '.#...#.'] }
+  };
+  const OF = {
+    shades: ['dart', 'warrior'], dino: ['warrior', 'sneak'], blonde: ['tank', 'show'], bulker: ['tank', 'show'], influ: ['show', 'sneak'], mascot: ['tank', 'show'], parkour: ['dart', 'show'], neigh: ['counter', 'tank'], lifeg: ['tank', 'counter'],
+    commut: ['warrior', 'sneak'], inspec: ['counter', 'tank'], busker: ['show', 'sneak'], guest: ['sneak', 'show'], clark: ['sneak', 'dart'], chef: ['warrior', 'counter'], cook: ['warrior', 'dart'], cashier: ['dart', 'sneak'], heckler: ['show', 'sneak'],
+    spotter: ['counter', 'tank'], physio: ['counter', 'dart'], cop: ['tank', 'counter'], swat: ['tank', 'warrior'], soldier: ['warrior', 'tank'] };
+  const BOSS = { flower: ['warrior', 'show', 'warrior'], maxine: ['tank', 'warrior', 'tank'], manager: ['counter', 'sneak', 'warrior'], bulkerBoss: ['tank', 'show', 'warrior'], binCroc: ['dart', 'sneak', 'warrior'], pete: ['show', 'tank', 'warrior'], yoga: ['counter', 'dart', 'warrior'] };
+  const CHAMP = { BRUISER: 'tank', SPEEDY: 'dart' };
+
+  const on = () => S.force || (!cardsOff && !tutorial && !lesson);
+  const special = e => !!(e.t.boss || e.t.elite || e.champ);
+  const fit = e => !e.crowd && !e.t.role && !e.t.bike && !e.t.husk && e.sprName !== 'demon' && !e.crawl && !e.hatchT && !e.rotKid;
+  const pw = e => e.t.boss ? 0.8 : special(e) ? 1 : 0.65;                            // how much of their style shows
+  const is = (e, k) => e.tm === k && on();
+  const chance = () => cl([0.35, 0.5, 0.62, 0.72][(dungeon ? dungeon.floor : 1) - 1] + 0.12 * Math.min(2, LORE.night() - 1), 0, 0.9);
+  function choose(e) {
+    if (S.only) return S.only; if (e.t.boss) { const L = BOSS[e.type]; return L ? L[cl((e.phase || 1) - 1, 0, 2)] : null; }
+    if (!special(e) && R() > chance()) return null; if (CHAMP[e.champ]) return CHAMP[e.champ];
+    const L = OF[e.type] || OF[e.t.base] || OF[e.t.spr]; if (!L) return special(e) ? 'warrior' : null; return R() < 0.66 ? L[0] : L[1] || L[0];
+  }
+  function news(e, again) {                                  // the first time you meet a style: its name and what to do. A boss who changes says so
+    const q = ST[e.tm], told = SET.tmTold || (SET.tmTold = []); if (told.includes(e.tm)) { if (again) say(e.x, e.y - e.h - 16, 'NOW: ' + q.n, q.c, true); return; }
+    told.push(e.tm); saveSet(); FB.msg = { txt: q.n + ': ' + q.how, col: q.c, big: true, t: 0, life: 230 }; logEv('style-' + e.tm);
+  }
+
+  /* ---------- breath ---------- */
+  function spend(e, n) { if (!e.tm || !on()) return; e.br = Math.max(0, e.br - n * (e.t.boss ? 0.78 : 1)); e.brAt = classTime; }
+  const low = e => !!e.tm && on() && e.br < 14;                                   // no answers left in them
+  function puffed(e) {
+    if (e.puffAt > classTime - (e.t.boss ? 780 : 300)) { e.br = Math.max(e.br, 20); return; }
+    e.puffAt = classTime; e.br = 45; e.gndN = 0; e.showT = 0; e.queue = []; e.hasToken = false; e.followN = 0; if (e.t.boss) bossStop(e); e.setState('stagger', e.t.boss ? 84 : 104); e.poise = e.maxpoise;
+    say(e.x, e.y - e.h - 14, 'OUT OF BREATH', '#6fd3ff', true); A.tone(480, 190, 0.4, 'triangle', 0.08); logEv('puffed');
+  }
+  function step(e) {                                         // every tick, before anything else
+    if (e.dead || !fit(e) || !on()) { return; }
+    if (e.tm === undefined && e.st !== 'enter' || e.tm && e.t.boss && (e.phase || 1) !== e.tmPh || e.tmCh !== e.champ) {
+      const was = e.tm; e.tm = choose(e); e.tmPh = e.phase || 1; e.tmCh = e.champ; e.showT = 0; if (e.br === undefined) e.br = 100;
+      if (e.tm && e.tm !== was) { if (e.t.boss && was) e.br = Math.max(e.br, 70); e.tmNews = was ? 2 : 1; }
+    }
+    if (!e.tm) return; if (e.tmNews && ['idle', 'tele'].includes(e.st) && Math.abs(e.x - player.x) < 150 && !(MOM && MOM.bossIn)) { news(e, e.tmNews === 2); e.tmNews = 0; }
+    const q = ST[e.tm], m = e.move; if (e.brHp !== undefined && e.hp < e.brHp - 0.5) { spend(e, 2.5); if (e.showT > 0) { e.showT = 0; logEv('showoff'); } } e.brHp = e.hp;
+    if (e.st === 'act' && e.brSt !== 'act' && m && !m.special && !m.roar && (m.dmg || m.shots || m.pat)) { spend(e, q.cost + (m.kind === 'red' ? 5 : 0)); logEv('tmswing'); } e.brSt = e.st;
+    if (e.br <= 0 && ['idle', 'rec', 'eblock'].includes(e.st) && !e.rg && !e.finLock && !e.held && !(e.move && e.st === 'rec' && e.move.special) && !SPECIAL) { puffed(e); return; }
+    if (!(e.brAt > classTime - 50) && ['idle', 'eblock', 'enter', 'down'].includes(e.st)) e.br = Math.min(100, e.br + q.back * (e.st === 'down' ? 0.4 : e.showT > 0 ? 0.5 : 1));
+    if (e.br < 30 && classTime % 14 === 0 && e.st !== 'down') parts.push({ x: e.x + e.face * 5, y: e.y - e.h + 6, vx: e.face * rnd(0.2, 0.6), vy: -0.35, g: 0.02, life: 18, col: '#bfe9ff', s: 1 });      // blowing hard
+  }
+  function result(e, res) {                                  // how their swing went: from updateEnemy
+    if (!e.tm || !on()) return; if (res === 'parry') spend(e, 30); else if (res === 'block') spend(e, 9); else if (res === 'dodge' || res === 'whiff') spend(e, 12);
+    if (res === 'hit') { e.br = Math.min(100, e.br + 8); e.tmHit = true; }
+  }
+
+  /* ---------- how they move about ---------- */
+  const infront = e => sgn(e.x - player.x) === player.face;
+  const room = e => !e.tm || !on() ? 0 : e.tm === 'dart' ? 26 * pw(e) : e.tm === 'sneak' ? (infront(e) ? 20 : -8) * pw(e) : e.tm === 'warrior' ? -8 : e.tm === 'counter' ? -4 : 0;
+  const pace = e => !e.tm || !on() ? 1 : (e.br < 22 ? 0.72 : 1) * (e.tm === 'dart' ? 1.18 : e.tm === 'warrior' ? 1.12 : e.tm === 'tank' ? 0.86 : e.tm === 'sneak' && infront(e) ? 1.2 : 1);
+  const wind = e => { if (!e.tm || !on()) return 1; const k = e.quick || 1; e.quick = 0; return k * (e.tm === 'sneak' && !infront(e) ? 0.9 : 1); };
+  function idle(e, dx, dy, dist) {                           // in the open, before they decide anything. true = that's all for now
+    if (!e.tm || !on()) return false; const p = player;
+    if (e.showT > 0) {                                        // celebrating: hit them now, or they come out of it faster
+      if (--e.showT === 0) { e.hypeT = Math.max(e.hypeT || 0, 240); say(e.x, e.y - e.h - 8, pick(['STILL GOT IT', 'ON FIRE', "CAN'T TOUCH ME"]), '#ffd23f'); logEv('hyped'); }
+      if (e.showT % 12 === 0) parts.push({ x: e.x + rnd(-14, 14), y: e.y - e.h - rnd(0, 8), vx: 0, vy: -0.3, g: 0, life: 20, col: pick(['#ffd23f', '#fff6c8', '#ff80ab']), s: 2 }); if (e.showT === 40) dust(e.x, e.y, 3, 0); e.cool = Math.max(e.cool, 4); return true;
+    }
+    if (e.tm === 'sneak' && !e.t.boss) { if (e.orbit !== undefined) { const d = Math.atan2(Math.sin((p.face > 0 ? Math.PI : 0) - e.orbit), Math.cos((p.face > 0 ? Math.PI : 0) - e.orbit)); if (Math.abs(d) > 0.5) { e.orbit += sgn(d) * 0.035; e.pauseT = 0; } }      // round behind you, wherever you turn
+      if (!infront(e) && e.cool > 0 && dist < 110) e.cool--; if (e.chuckCool > 0) e.chuckCool--; }
+    if (e.tm === 'dart' && !e.hasToken && p.st === 'attack' && dist < 50 && Math.abs(dy) < 16 && e.br > 25 && R() < 0.05 * pw(e)) { hop(e); return true; }
+    if (e.tm === 'counter' && !e.t.boss && e.cool > 0 && e.cool < 900 && dist < 80 && classTime % 3 === 0) e.cool++;      // in no hurry
+    return false;
+  }
+  function hop(e) { spend(e, 5); e.queue = []; e.hasToken = false; startEMove(e, 'hopback'); e.vx -= e.face * 3.4; dust(e.x, e.y, 4, e.face); logEv('tmhop'); }
+  function trim(e, q) {                                      // what they picked, their way
+    if (!e.tm || !on() || !q.length) return q; if (e.tm === 'dart' && !e.t.boss) { const i = q.findIndex(n => EMOVES[n] && (EMOVES[n].dmg || EMOVES[n].shots)); return i < 0 ? q : q.slice(0, i + 1); } return q;
+  }
+  function follow(e) {                                       // a combo is over. More? -> the next one, or null
+    if (!is(e, 'warrior') || e.t.boss || e.crawl) return null; const p = player, dist = Math.abs(p.x - e.x), n = (e.followN || 0) + 1;
+    if (e.br < 20 || p.dead || p.st === 'down' || n > (special(e) ? 4 : 2) || dist > 120 || R() > 0.8) { e.followN = 0; return null; }
+    const q = pickMoves(e, e.t.near, true); if (!q.length) return null; e.followN = n; e.quick = 0.86; const m = EMOVES[q[0]]; if (m.dmg && !m.dash && dist > m.reach - 6) q.unshift('dashin'); logEv('relentless'); return q;
+  }
+  const bossOn = e => is(e, 'warrior') ? 1.45 : is(e, 'counter') || is(e, 'dart') ? 0.6 : 1;      // bossFollow: how often straight into another
+  function after(e) {                                        // ...and back out of range
+    if (!e.tm || !on() || e.st !== 'idle') return; const hit = e.tmHit; e.tmHit = false; const m = e.move || {};
+    if (e.tm === 'show' && hit && !player.dead && e.showT !== undefined && !e.rg && !(e.showAt > classTime - 200)) { e.showAt = classTime; e.showT = e.t.boss ? 50 : 66; openUp(e); e.punT = classTime + e.showT; e.vx = 0; say(e.x, e.y - e.h - 8, pick(['TOO EASY!', 'DID YOU SEE THAT?', 'WHO WANTS A PHOTO?', "THAT'S HOW IT'S DONE"]), '#ffd23f'); logEv('showtime'); return; }
+    if (e.tm === 'dart' && m.dmg && !(e.punT > classTime) && !e.crawl) { hop(e); e.cool = rnd(34, 70) * (e.t.boss ? 0.6 : 1); return; }
+    if (e.tm === 'counter') e.cool += rnd(8, 26) * (e.t.boss ? 0.5 : 1); if (e.tm === 'warrior') e.cool *= 0.6; if (e.br < 25) e.cool += 26;
+  }
+
+  /* ---------- how they defend ---------- */
+  const guard = e => !e.tm || !on() ? 0 : e.br < 12 ? -1 : e.tm === 'tank' ? (e.t.boss ? 0.16 : 0.4 * pw(e)) : e.tm === 'warrior' ? -0.12 : e.tm === 'show' ? -0.08 : 0;
+  function guarded(e) { if (!e.tm || !on()) return; spend(e, is(e, 'tank') ? 7 : 9); if (e.tm === 'tank' && e.f < 20) e.f = 20; if (e.br <= 0) { e.blockPunish = false; e.f = 1; } }
+  function slips(e, mv) {                                    // COUNTER: your jab goes past their ear and theirs is on its way. Heavies, combos and hits from behind land
+    if (!is(e, 'counter') || e.st !== 'idle' || e.br < 18 || mv.art || mv.guardBreak || mv.launch || mv.knockdown || (mv.dmg || 0) > 13 || roundHit(mv) || player.furyT > 0 || e.face !== sgn(player.x - e.x) || e.slipAt > classTime - 40) return false;
+    if (R() > (e.t.boss ? 0.26 : 0.42 * pw(e) + 0.08)) return false;
+    const q = e.t.near.filter(l => EMOVES[l[0]] && EMOVES[l[0]].dmg && EMOVES[l[0]].kind === 'white' && canDo(e, l[0])); if (!q.length) return false;
+    e.slipAt = classTime; spend(e, 9); e.hasToken = true; e.queue = []; e.quick = 0.8; startEMove(e, pick(q)[0]); e.vx = -e.face * 1.6; if (e.mo && !e.mo.demon) { e.mo.lv -= 0.22; e.mo.hv -= 0.3; } say(e.x, e.y - e.h - 8, 'SLIPPED IT', '#ce93d8'); A.whoosh && A.whoosh(0.6); logEv('slip'); return true;
+  }
+  const solid = (e, mv) => is(e, 'tank') && !e.t.boss && e.br > 25 && !(mv.dmg >= 14) && R() < 0.7 * pw(e);      // TANK: a light hit doesn't rock them
+  function limit(e, base) { if (!e.tm || !on()) return base; if (low(e)) return base + 3; if (e.chainN <= 1 || !e.lim) e.lim = base - 1 + (R() * 3.4 | 0); return e.lim; }      // hits in a row before they do something about it: never the same
+  function corner(e) {                                       // you didn't stop. true = they did something of their own (otherwise: guard up, shove)
+    if (!e.tm || !on() || low(e)) return false; const same = e.lastCor, k = e.tm === 'warrior' ? 'through' : e.tm === 'counter' ? 'through' : e.tm === 'dart' ? 'hop' : e.tm === 'sneak' ? 'past' : e.tm === 'show' ? 'hop' : 'guard';
+    let a = R() < (same === k ? 0.35 : 0.72) ? k : pick(['guard', 'through', 'hop', 'past']); if (a === 'past' && (e.t.boss || !flyRagOK(e))) a = 'through'; e.lastCor = a; e.chainN = 0; e.poise = e.maxpoise; e.flash = 5; if (a === 'guard') return false;
+    e.face = sgn(player.x - e.x) || e.face; logEv('cor-' + a); spend(e, 8);
+    if (a === 'hop' && !e.t.boss) { e.setState('idle'); hop(e); e.vx = -e.face * 6; e.cool = 14; return true; }
+    if (a === 'past') { rollPast(e); return true; }
+    const q = pickMoves(e, e.t.near, true).filter(n => EMOVES[n] && EMOVES[n].dmg); if (!q.length) return false; e.setState('idle'); e.hasToken = true; e.queue = q.slice(1, 2); e.quick = 0.85; startEMove(e, q[0]); e.wakeT = 26; say(e.x, e.y - e.h - 8, pick(['MY TURN', 'IS THAT ALL?', 'COME HERE']), '#ffb74d'); return true;
+  }
+  function rollPast(e) {                                     // a roll the other way: right past your legs, up behind you
+    const d = sgn(player.x - e.x) || 1, to = player.x + d * 46; if (to < WALL_L + 16 || to > WALL_R - 16) { startTechRoll(e); return; }
+    startTechRoll(e); const r = e.lrag; if (r) { r.dir = d; r.tx = to; e.face = -d; } e.y = cl(e.y + (e.y > player.y ? 7 : -7), DEPTH_TOP + 2, FLOOR_BOT - 2); e.back = classTime; say(e.x, e.y - e.h - 6, 'BEHIND YOU', '#ffb74d'); logEv('rollpast');
+  }
+  function rolled(e) { if (!e.back) return; e.back = 0; if (!e.tm || !on() || player.dead) return; e.face = sgn(player.x - e.x) || 1; e.hasToken = true; e.cool = 2; e.quick = 0.95; }      // on their feet again after a roll: and straight at you
+
+  /* ---------- on the floor ---------- */
+  function hits(e) {                                         // how many hits on this fall before they do something
+    if (!on()) return 3; if (low(e)) { if (!(e.lowAt > classTime - 200)) { e.lowAt = classTime; say(e.x, e.y - 40, 'TOO TIRED TO GET UP', '#6fd3ff', true); logEv('tootired'); } return 8; }
+    if (e.gndN <= 1 || !e.fallN) e.fallN = RAGE.can(e) ? pick([1, 2, 2, 3, 3, 4, 5]) : pick([2, 3, 3, 4]); return Math.max(e.fallN, 1);
+  }
+  function floor(e) {                                        // which answer. true = done
+    if (!on()) return RAGE.kick(e); if (!RAGE.can(e)) { if (!e.tm || !flyRagOK(e)) return false; if (e.tm === 'sneak' || R() < 0.3) { rollPast(e); return true; } return false; }
+    const W = { kick: 3, sweep: 2.4, roll: 1.4, past: 1.4 }, f = { warrior: 'past', tank: 'kick', dart: 'roll', counter: 'sweep', sneak: 'past', show: 'sweep' }[e.tm]; if (f) W[f] += 2.4; if (e.lastFl) W[e.lastFl] *= 0.22;
+    if (e.sprName === 'demon') { W.sweep = W.past = W.roll = 0; } if (!flyRagOK(e)) W.roll = W.past = 0;
+    let t = Object.values(W).reduce((a, b) => a + b, 0) * R(), k = 'kick'; for (const n in W) { t -= W[n]; if (t <= 0) { k = n; break; } }
+    if (k === 'kick' || k === 'sweep') { if (!RAGE.kick(e, k === 'sweep')) return false; } else { if (RAGE.dazed(e) || e.kickAt > classTime - 60) return false; e.kickAt = classTime; if (k === 'past') rollPast(e); else { startTechRoll(e); e.back = classTime; logEv('rollaway'); } }
+    e.lastFl = k; e.fallN = 0; spend(e, k === 'kick' || k === 'sweep' ? 16 : 10); logEv('fl-' + k); return true;
+  }
+
+  /* ---------- what you see ---------- */
+  const PO = { lean: 0, cr: 0, arm: 0, el: 0, el2: 0, look: 0 };
+  function pose(e, t) {                                      // how they stand (stepLive adds it): you can tell them apart before the first swing
+    if (!e.tm || !on()) return null; const o = PO; o.lean = o.cr = o.arm = o.el = o.el2 = o.look = 0;
+    if (e.showT > 0) { const b = Math.sin(t * 0.42); o.lean = -0.16; o.arm = -1.5 + b * 0.3; o.el = -0.5 + b * 0.4; o.el2 = -0.5 - b * 0.4; o.cr = 1 + Math.abs(b) * 3; o.look = -0.25; return o; }
+    if (e.br < 25) { o.lean = 0.2; o.cr = 2.4; o.look = 0.2; o.el = 0.25; o.el2 = 0.25; o.arm = 0.15; return o; }
+    if (e.tm === 'warrior') { o.lean = 0.1; o.cr = Math.abs(Math.sin(t * 0.16)) * 2; o.el = -0.35; o.el2 = -0.35; }
+    else if (e.tm === 'tank') { o.lean = -0.05; o.cr = 3; o.arm = -0.45; o.el = -0.6; o.el2 = -0.6; o.look = 0.12; }
+    else if (e.tm === 'dart') { o.cr = Math.abs(Math.sin(t * 0.28)) * 4.4; o.el = -0.3; o.el2 = -0.3; }
+    else if (e.tm === 'counter') { o.lean = -0.13; o.arm = -0.3; o.el = -0.1; o.el2 = -0.7; o.cr = 1.5; }
+    else if (e.tm === 'sneak') { o.lean = 0.17; o.cr = 3.6; o.look = -0.2; o.el = -0.5; o.el2 = -0.5; }
+    else if (e.tm === 'show') { o.lean = -0.1; o.look = -0.14; o.el = 0.1; o.el2 = -0.5; }
+    return o;
+  }
+  const PIC = {};
+  function icon(k) {                                         // 9 x 9: the picture with a dark edge, made once
+    if (PIC[k]) return PIC[k]; const c = document.createElement('canvas'); c.width = c.height = 9; const g = c.getContext('2d'), q = ST[k]; for (const [col, L] of [['#0a0714', [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1], [-1, -1]]], [q.c, [[0, 0]]]]) { g.fillStyle = col; q.i.forEach((r, y) => { for (let x = 0; x < 7; x++) if (r[x] === '#') L.forEach(([a, b]) => g.fillRect(x + 1 + a, y + 1 + b, 1, 1)); }); }
+    return (PIC[k] = c);
+  }
+  function draw(c, e, x, y, w) {                             // beside and under their health bar
+    if (!e.tm || !on()) return; const b = cl(e.br / 100, 0, 1), out = e.br < 25; c.drawImage(icon(e.tm), Math.round(x - 11), Math.round(y - 3)); c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(x, y + 3, w, 2); c.fillStyle = out ? (classTime >> 3) & 1 ? '#ffffff' : '#ff8a65' : '#5cc8ff'; c.fillRect(x, y + 3, w * b, 1.4);
+  }
+  const main = type => { const t = TYPES[type]; return !t || t.role || t.bike || t.husk ? null : t.boss ? BOSS[type] && BOSS[type][0] : t.elite ? (OF[type] || OF[t.base] || [])[0] : null; };      // for the poster: the ones who always have one
+  return { S, ST, OF, BOSS, on, step, result, room, pace, wind, idle, trim, follow, bossOn, after, guard, guarded, slips, solid, limit, corner, rolled, hits, floor, pose, icon, draw, main, low, spend, rollPast, puffed };
 })();
 
 /* ============================== SPIN CLASS FROM HELL ==============================
@@ -21793,7 +21971,8 @@ function drawBossBar() {
   ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x - 3, y - 11, w + 6, 20);
   ctx.font = 'bold 7px monospace'; ctx.textAlign = 'left';
   ctx.fillStyle = b.phase === 3 ? '#ff5252' : '#ffd23f';
-  ctx.fillText(b.t.label + (b.hell || b.boilT > 58 ? '  - HELL WANTS OUT' : b.phase === 3 ? '  - ENRAGED' : ''), x, y - 3);
+  { const nm = b.t.label + (b.hell || b.boilT > 58 ? '  - HELL WANTS OUT' : b.phase === 3 ? '  - ENRAGED' : ''); ctx.fillText(nm, x, y - 3);
+    if (b.tm && TEMPER.on()) { const q = TEMPER.ST[b.tm], nx = x + ctx.measureText(nm).width + 6; ctx.drawImage(TEMPER.icon(b.tm), nx, y - 10); ctx.fillStyle = q.c; ctx.fillText(q.n, nx + 12, y - 3); ctx.fillStyle = b.br < 25 && (classTime >> 3) & 1 ? '#ffffff' : '#5cc8ff'; ctx.fillRect(x, y + 7, w * clamp(b.br / 100, 0, 1), 1.4); } }
   ctx.fillStyle = '#3a3a4a'; ctx.fillRect(x, y, w, 6);
   ctx.fillStyle = b.hell || b.boilT ? '#ff7a2c' : b.phase === 3 ? '#ff3b3b' : b.phase === 2 ? '#ff9800' : '#e91e63';
   ctx.fillRect(x, y, w * k, 6);
@@ -21867,7 +22046,8 @@ function drawIntro() {
   ctx.restore();
   // who: the tag, then the name, landing with a thump
   const tx = 206, W = LW - tx - 14; ctx.textAlign = 'left';
-  { const k = cardEase(T, 9, 8), x = tx + (1 - k) * 200, tag = cardTag(t); ctx.font = 'bold 9px monospace'; const w = ctx.measureText(tag).width + 14; ctx.fillStyle = A0; ctx.beginPath(); ctx.moveTo(x + 4, 27); ctx.lineTo(x + w + 4, 27); ctx.lineTo(x + w, 40); ctx.lineTo(x, 40); ctx.fill(); ctx.fillStyle = '#140a1e'; ctx.fillText(tag, x + 8, 37); }
+  { const k = cardEase(T, 9, 8), x = tx + (1 - k) * 200, tag = cardTag(t); ctx.font = 'bold 9px monospace'; const w = ctx.measureText(tag).width + 14; ctx.fillStyle = A0; ctx.beginPath(); ctx.moveTo(x + 4, 27); ctx.lineTo(x + w + 4, 27); ctx.lineTo(x + w, 40); ctx.lineTo(x, 40); ctx.fill(); ctx.fillStyle = '#140a1e'; ctx.fillText(tag, x + 8, 37);
+    const sk = TEMPER.on() && TEMPER.main(c.type); if (sk) { const q = TEMPER.ST[sk], x2 = x + w + 8, w2 = ctx.measureText(q.n).width + 26; ctx.fillStyle = 'rgba(8,5,18,.9)'; ctx.beginPath(); ctx.moveTo(x2 + 4, 27); ctx.lineTo(x2 + w2 + 4, 27); ctx.lineTo(x2 + w2, 40); ctx.lineTo(x2, 40); ctx.fill(); ctx.drawImage(TEMPER.icon(sk), Math.round(x2 + 7), 29); ctx.fillStyle = q.c; ctx.fillText(q.n, x2 + 19, 37); } }
   if (T >= 14) { let fs = 34; ctx.font = fs + 'px "LC Display"'; while (fs > 14 && ctx.measureText(t.label).width > W) ctx.font = --fs + 'px "LC Display"';
     const s = cardPop(T, 14, 9), y = 72 - (34 - fs) * 0.35; ctx.save(); ctx.translate(tx, y); ctx.scale(s, s); ctx.fillStyle = A0; ctx.font = fs + 'px "LC Display"'; ctx.fillText(t.label, 3, 3); bigText(t.label, 0, 0, fs, '#fff', { grad: '#fff', shadow: B0, glow: A0 }); ctx.restore(); }
   // what they say, what they do, what to do about it
@@ -22488,7 +22668,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612260136', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612260219', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -22819,6 +22999,7 @@ function boot() {
   }
 
   window.__LC = {
+  temper: (v, only) => { if (v !== undefined) TEMPER.S.force = !!v; if (only !== undefined) TEMPER.S.only = only; return enemies.map(e => [e.type, e.tm || '-', Math.round(e.br || 0), e.st]); },
   rage(kick) { let n = 0; enemies.forEach(e => { if (!RAGE.can(e) || e.rg) return; n++; if (kick) RAGE.kick(e); else { e.rage = 100; e.rageHit = classTime + 200; } }); return n; },      // everybody who can snaps (or kicks) now
     info: () => ({ shots: shots.length, state, round, score, slowMo, paused, combo, enemies: enemies.length, queue: spawnQ.length,
                    hp: Math.round(player.hp), stam: Math.round(player.stam), st: player.st }),
