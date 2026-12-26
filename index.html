@@ -1758,6 +1758,7 @@ function drawSkeleton(e, mode, rr) {
    swing and twist the whole time, harder the longer you hold on, until they wriggle free. */
 const FLY_ST = new Set(['held', 'thrown', 'air']);
 const LRAG_ST = new Set(['down', 'getup', 'held', 'thrown', 'air', 'hurt', 'techroll', 'techland']);
+const ragOn = e => LRAG_ST.has(e.st) || !!e.rg;          // (the rig is what's drawn; e.rg = rage.js is posing it)
 function flyRagOK(e) { return !!rigOf(e.sprName) && !e.crawl && !(e.t && (e.t.noRag || e.t.bike)) && !e.finLock; }
 function holdLimit(e) { if ((lesson && lesson.foe === e) || e.t.role === 'dummy' || tutorial) return 99999; return e.t.boss ? 80 : (e.maxhp >= 90 ? 130 : 175) + (e.missing && e.missing.size ? 50 : 0); }
 function flailMotor(r, k) {
@@ -1860,6 +1861,7 @@ let TECH_FORCE = null;                                 // (test hook: always / n
 function techChance(e) { return e.t.boss ? 0.5 : e.t.agile ? 0.3 : 0.05; }
 function tryTech(e) {
   if (e.dead || e.crawl || e.held || e.hp <= 0 || !flyRagOK(e) || e.t.role === 'dummy' || tutorial || (lesson && lesson.foe === e)) return false;
+  if (RAGE.dazed(e)) return false;
   if (TECH_FORCE !== null) return TECH_FORCE;
   return Math.random() < techChance(e);
 }
@@ -4052,7 +4054,7 @@ function stepLive(e) {
   if (e.t && e.t.husk && m.fr && (e.st === 'idle' || e.st === 'enter') && e.hp >= m.hp - 0.5) { if ((classTime + (e.id || 0)) % 5) return; if (Math.random() < 0.09) { m.hd = rnd(-0.6, 0.6); m.ar += rnd(-0.5, 0.5); m.lean += rnd(-0.2, 0.2); } }
   const f = e.face || 1, flat = LV_FLAT[e.sprName] || 1;
   // on the physics rig (knocked about, thrown, down): remember its pose, so standing up again starts from it
-  if (e.lrag && e.lrag.sk && LRAG_ST.has(e.st)) {
+  if (e.lrag && e.lrag.sk && ragOn(e)) {
     const rig = rigOf(e.sprName), sk = e.lrag.sk; m.rag = { b: wrapA(sk.ang * f), a: [null, null, null, null, null] };
     rig.limbs.forEach((l, i) => { const th = sk.L[i].th; m.rag.a[LV_I[l.k]] = wrapA(f === 1 ? th - l.a0 : (Math.PI - l.a0) - th); });   // turn from how it's drawn, facing right
     m.rag.fr = rig.fname; m.hp = e.hp; m.fr = null; m.st = e.st; m.bx = null; m.fo[0] = m.fo[1] = m.fl[0] = m.fl[1] = 0; m.fs[0] = m.fs[1] = null; m.cr = 5; m.cv = 0; m.px = m.pv = 0; return;      // (back on his feet: knees still bent)
@@ -6210,13 +6212,13 @@ function floorMove(p, mv, kind) {                            // the nearest one 
 function groundHit(p, e, mv) {                               // on someone lying down: hurts, bounces, once per fall
   // any attack works; three on the same fall and they've had enough: they scramble away. A light one hurts half, a heavy or the pattern made for it more.
   if (!(e.gndAt > classTime - 100)) e.gndN = 0; e.gndAt = classTime; e.gndN++;
-  const big = mv.dmg > 12 || !!mv.art || /^air/.test(mv.name || ''), own = mv.art && mv.art.ground, d = Math.max(3, Math.round(mv.dmg * C().dmg * (1 + perk('dmg')) * (own ? 0.9 : big ? 0.7 : 0.5) * (e.t.boss ? 0.75 : 1)));
+  const big = mv.dmg > 12 || !!mv.art || /^air/.test(mv.name || ''), own = mv.art && mv.art.ground, d = Math.max(3, Math.round(mv.dmg * C().dmg * (1 + perk('dmg')) * (own ? 0.9 : big ? 0.7 : 0.5) * (e.t.boss ? 0.75 : 1) * RAGE.k(e)));
   e.hp -= d; e.flash = 8; say(e.x + rnd(-5, 5), e.y - 30, String(d), big ? '#ffd23f' : '#fff'); gainXP(d * (e.xpK || 1)); addCombo(); styleAdd('stomp', big ? 8 : 4); logEv('ground');
   big ? A.heavy(0.7) : A.light(0.85); hitStop = Math.max(hitStop, big ? 6 : 3); shake = Math.max(shake, big ? 6 : 2.5); haptic(big ? [16, 0.5] : [7, 0.25], true);
   dust(e.x, e.y, big ? 9 : 4, p.face); burst(e.x, e.y - 8, big ? 8 : 4, null, 2.4); if (big) { ring(e.x, e.y - 4, '#ffd23f', 4, 30); PCAM.kick = Math.max(PCAM.kick, 0.12); }
   // (the body jumps by itself: stepLiveRag sees the health go)
   if (e.hp <= 0) { killEnemy(e); return; }
-  if (e.gndN >= 3 && e.st === 'down') { e.gndN = 0; if (flyRagOK(e) && !e.t.boss) { say(e.x, e.y - 40, 'ROLLS CLEAR', '#9fd0ff'); startTechRoll(e); } else e.f = Math.min(e.f, 6); }
+  if (e.gndN >= 3 && e.st === 'down' && !RAGE.dazed(e)) { e.gndN = 0; if (!(e.kickAt > classTime - 240) && RAGE.kick(e)) return; if (flyRagOK(e) && (!e.t.boss || RAGE.can(e))) { say(e.x, e.y - 40, 'ROLLS CLEAR', '#9fd0ff'); startTechRoll(e); } else e.f = Math.min(e.f, 6); }
 }
 const ART = { slow: 0, slowMax: 0, show: null, done: {}, known: null, force: false, drawT: 0 };
 const artWords = s => s.split('').map(c => tapOn() ? { L: 'TAP', H: 'HOLD', '-': 'WAIT' }[c] : c === 'L' ? 'LIGHT' : 'HEAVY').join('  ');
@@ -7122,7 +7124,7 @@ function closeCall(h) {                                        // it would have 
 function drawBossAura(a, efr, x, y) {
   if (!a.t.boss || (a.phase || 1) < 2 || !a.mo || ATQ.low || a.st === 'stagger') return;
   const c = hex6(BCOL[a.t.spr] || '#ff5252'), k = (a.phase === 3 ? 0.75 : 0.45) * (0.75 + 0.25 * Math.sin(classTime * (a.last ? 0.35 : 0.16)));
-  ctx.save(); ctx.globalAlpha *= k; drawLive(a, efr, x, y, c); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= k; if (a.lrag && a.lrag.sk && ragOn(a) && a.sprName !== 'demon') drawSkeleton(a, c, a.lrag); else drawLive(a, efr, x, y, c); ctx.restore();
   if (a.phase === 3 && classTime % 3 === 0 && !frozen) parts.push({ x: a.x + rnd(-a.w * 0.4, a.w * 0.4), y: a.y - rnd(4, a.h), vx: rnd(-0.2, 0.2), vy: rnd(-1.6, -0.7), g: -0.01, life: rnd(12, 22) | 0, col: Math.random() < 0.3 ? '#ffffff' : c, s: rnd(1, 2) });
 }
 function drawBossHeart() {                                     // the last stand: the edges beat
@@ -8750,7 +8752,7 @@ function enemyGuard(e, mv) {
   return true;
 }
 function playerHit(e, mv) {
-  const p0 = player; if (e.boilT) return; if (e.rotT) { REMAINS.hit(e, mv); return; }
+  const p0 = player; if (e.boilT) return; if (e.rotT) { REMAINS.hit(e, mv); return; } if (e.rg && RAGE.took(e, mv)) return;
   if (e.st === 'techroll') { if (!(e.missT > classTime)) { e.missT = classTime + 20; say(e.x, e.y - 40, 'MISS', '#9fd0ff'); } return; }
   if (!e.crowd) haptic(mv.knockdown || mv.name === 'heavy' ? [16, 0.5] : [7, 0.25], true);
   if (mv.name === 'l3' && perk('kick3') && !mv.knockdown) mv = Object.assign({}, mv, { knockdown: true });
@@ -8806,7 +8808,7 @@ function playerHit(e, mv) {
   const flexing = e.armorT > 0;
   const punish = !e.crowd && e.punT > classTime && ['idle', 'rec', 'hurt'].includes(e.st);                     // PUNISH: you blocked, dodged or jumped their swing: it's your turn, and it hurts
   if (punish && !e.punSaid) { e.punSaid = true; p0.stam = Math.min(p0.maxstam, p0.stam + 18); say(e.x, e.y - e.h - 18, 'PUNISH x1.6', '#7fffd4', true); A.tone(700, 1100, 0.1, 'triangle', 0.08); logEv('punish'); }
-  const opening = punish ? 1.6 : !e.crowd && (e.st === 'stagger' || witchT > 0) ? 1.5 : 1;     // a parried, guard-broken or dodged enemy is wide open
+  const opening = punish ? 1.6 : !e.crowd && (RAGE.dazed(e) ? 1.6 : e.st === 'stagger' || witchT > 0) ? 1.5 : 1;     // a parried, guard-broken or dodged enemy is wide open
   const dmg = Math.round(mv.dmg * mult * (flexing ? 0.25 : 1) * opening);
   if (opening > 1 && (!e.openT || classTime - e.openT > 60)) { e.openT = classTime; say(e.x, e.y - e.h - 18, 'OPENING x1.5', '#4fc3f7'); }
   e.hp -= dmg;
@@ -8889,6 +8891,7 @@ function playerHit(e, mv) {
   if (e.st === 'air') return;                        // juggled: keep floating
   if (e.lrag && e.st === 'down' && !mv.knockdown) { e.f = Math.min(e.f + 8, 70); return; }   // kicked on the floor: stays down, body flies
   if (e.lrag && e.st === 'getup') {                                                          // knocked back over mid get-up -
+    if (RAGE.press(e)) return;
     if ((e.lrag.reDown = (e.lrag.reDown || 0) + 1) <= 2) { e.setState('down', 40); return; }   // twice; then they fight through it
     return;
   }
@@ -9055,7 +9058,7 @@ function tauntPay(p) {
   if (near.length >= 3) featDone('showoff');
 }
 // in the Wrong Gym a hit does less, but it leaves THE SICKNESS behind (wrong.js)
-function hitPlayer(e, mv) { if (!WRONG.sickOn(mv)) return hitPlayer0(e, mv); const r = hitPlayer0(e, Object.assign({}, mv, { dmg: mv.dmg * WRONG.SICK.dmg })); WRONG.infect(r, mv); return r; }
+function hitPlayer(e, mv) { if (!WRONG.sickOn(mv)) return hitPlayer0(e, mv); const r = hitPlayer0(e, Object.assign({}, mv, { dmg: mv.dmg * WRONG.SICK.dmg, frac: (mv.frac || 0) * WRONG.SICK.dmg })); WRONG.infect(r, mv); return r; }
 function hitPlayer0(e, mv) {
   const p = player;
   if (p.god) return 'ignore';
@@ -9072,7 +9075,7 @@ function hitPlayer0(e, mv) {
   }
 
   if (p.blocking && !unblockable) {
-    if (has('parry') && p.blockT <= C().parry + perk('parry')) {          // PARRY
+    if ((has('parry') || mv.rage) && p.blockT <= C().parry + perk('parry')) {          // PARRY
       A.parry(); p.blockEnd = -1e9;                                     // a parry earns the next clean press straight away
       hitStop = 11; shake = 5; flashScreen = 6;
       ring(p.x + p.face * 14, p.y - 30, '#fff', 5, 30);
@@ -9142,7 +9145,7 @@ function hitPlayer0(e, mv) {
   const paceWas = p.pace || 0; if (CLS === 'run') p.pace = Math.max(0, (p.pace || 0) - (passives.r_pace ? 30 : 90));
   if (passives.r_tail && paceWas >= 299) mv = Object.assign({}, mv, { dmg: mv.dmg * 0.7 });
   p.hurtAt = classTime;                                  // (TITAN: the regen only doubles when nothing has hit you for a while)
-  const dmg = Math.max(1, Math.round(mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : tutorial || lesson ? 1 : curveAt(e && e.t && !e.t.boss ? 'dmg' : 'bdmg')) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
+  const dmg = Math.max(1, Math.round(mv.frac ? p.maxhp * mv.frac * (1 - perk('tough')) * DIFF().dmg : mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : tutorial || lesson ? 1 : curveAt(e && e.t && !e.t.boss ? 'dmg' : 'bdmg')) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
   // bodybuilder: a heavy swing being wound up or thrown can't be interrupted (red attacks still land)
   if (C().armor && p.st === 'attack' && p.move && p.move.name === 'heavy' && !unblockable) {
     const left = p.move.wind + p.move.act + p.move.rec - p.f;
@@ -9213,12 +9216,13 @@ function hitPlayer0(e, mv) {
 /* ============================== PLAYER ============================== */
 /* THROWN INTO THINGS: knocked off your feet you go wherever the blow sends you, through whatever stands there. It costs the furniture its life and you your breath (and a longer lie-down), not extra health. */
 function stepHurl(p) {
-  p.hurl--; const d = sgn(p.vx || -p.face), v = Math.abs(p.vx); if (v < 1.2 || !dungeon) return;
+  p.hurl--; const far = p.hurl > 0 && p.hurlV && p.st === 'down' ? p.hurlV : 0; if (far) p.vx = far; else p.hurlV = 0;      // (a rage hit: all the way to the wall)
+  const d = sgn(p.vx || -p.face), v = Math.abs(p.vx); if (v < 1.2 || (!dungeon && !far)) return;
   for (const o of props) {
     if (o.gone || o.held || !o.solid || o.flat || !(o.hp > 0) || Math.abs(o.y - p.y) > o.d + 9) continue;
     const a = (o.x - p.x) * d; if (a < -4 || a > o.w + 15) continue;
-    p.hurl = 0; A.from(o.x, () => A.smash(matOf(o), 0.9)); dentProp(o, -d, Math.min(o.h - 2, 16), 1); damageProp(o, 34, d); logEv('hurl');
-    shake = Math.max(shake, 9); hitStop = Math.max(hitStop, 5); hurtVig = 16; dust(p.x + d * 10, p.y, 9, -d); p.f += 14; p.stam = Math.max(0, p.stam - 18); p.vx *= o.gone ? 0.55 : -0.25;
+    if (!far) p.hurl = 0; A.from(o.x, () => A.smash(matOf(o), 0.9)); dentProp(o, -d, Math.min(o.h - 2, 16), 1); damageProp(o, far ? 70 : 34, d); logEv('hurl'); if (far && !o.gone) { p.hurl = 0; p.hurlV = 0; }
+    shake = Math.max(shake, 9); hitStop = Math.max(hitStop, 5); hurtVig = 16; dust(p.x + d * 10, p.y, 9, -d); p.f += 14; p.stam = Math.max(0, p.stam - 18); p.vx *= o.gone ? (far ? 0.9 : 0.55) : -0.25;
     say(p.x, p.y - 60, 'THROUGH THE ' + (o.type.length < 9 ? (PROPT[o.type].name || o.type).toUpperCase() : 'FURNITURE'), '#ff8a65'); return;
   }
   if ((p.x <= WALL_L + 3 && d < 0) || (p.x >= WALL_R - 3 && d > 0)) { p.hurl = 0; crackWall(d < 0 ? WALL_L : WALL_R); quake(p.x, 1); A.crunch(0.7); shake = Math.max(shake, 10); hitStop = Math.max(hitStop, 5); dust(p.x, p.y, 10, -d); p.f += 14; p.stam = Math.max(0, p.stam - 18); p.vx = -d * 2; logEv('hurl'); }
@@ -9608,6 +9612,7 @@ function tryGrab() {
   });
   if (!best) return false;
 
+  if (kind === 'foe' && RAGE.grabbed(best)) return true;
   best.held = true;
   p.carry = { kind, ref: best };
   p.setState('attack', PMOVES.grab.wind + PMOVES.grab.act + PMOVES.grab.rec);
@@ -10460,6 +10465,7 @@ function pressOn() {
 }
 
 function startEMove(e, name) {
+  if (e.rg) { e.rg = null; e.lrag = null; }
   let mv = EMOVES[name];
   const maimed = e.missing && e.missing.size ? 0.82 : 1;          // losing a limb makes them angrier, not slower
   const wk = (e.windK || e.t.windK || 1) * maimed, dk = e.t.dmgK;
@@ -10678,7 +10684,7 @@ function landThud(e, k) {                              // coming down off a leap
   if (k * m >= 2) ring(e.x, e.y, '#d7c3a1', 4, 18 + 8 * m);
 }
 function updateEnemy(e) {
-  trackSteps(e); heavySteps(e);
+  trackSteps(e); heavySteps(e); RAGE.step(e);
   if (e.sqT > 0) e.sqT--;
   if (e.rotT && !e.dead) { REMAINS.step(e); return; } if (e.hatchT && !e.dead && !e.held && !e.finLock) { REMAINS.hatch(e); return; }      // what's left of him, and what falls out of it (remains.js)
   if (e.boilT) { HELL.boil(e); return; }                             // DEMON JOHN between his two halves
@@ -10765,7 +10771,7 @@ function updateEnemy(e) {
     return;
   }
 
-  if (e.lrag && !LRAG_ST.has(e.st)) e.lrag = null;
+  if (e.lrag && !ragOn(e)) e.lrag = null;
   switch (e.st) {
     case 'maimed':
       if (e.f <= 0) { e.setState('idle'); e.cool = rnd(10, 24); }
@@ -10904,7 +10910,7 @@ function updateEnemy(e) {
         e.airY = e.f <= 0 ? 0 : Math.sin(k * Math.PI) * e.move.leapH;
         if (e.f <= e.move.leapW && Math.abs(player.x - e.x) > 10) e.x += sgn(player.x - e.x) * 1.1;
       }
-      if (!e.t.boss && e.move.dmg && !e.move.dash && !e.move.shots && !e.move.leapW && e.f > 3 && !lesson && !tutorial && Math.abs(dx) > e.move.reach - 16 && Math.abs(dx) < e.move.reach + 60) {
+      if (!e.t.boss && !e.rg && e.move.dmg && !e.move.dash && !e.move.shots && !e.move.leapW && e.f > 3 && !lesson && !tutorial && Math.abs(dx) > e.move.reach - 16 && Math.abs(dx) < e.move.reach + 60) {
         e.x += sgn(dx) * 1.5; if (Math.abs(dy) > 4) e.y += sgn(dy) * 0.6;      // the step in: stops for the last beat, so the tell still reads
       }
       if (e.move.dash && e.f <= 0) e.vx = e.face * 0 ;
@@ -10961,7 +10967,7 @@ function updateEnemy(e) {
       }
       if (mv.dmg && !e.hitDone && hitboxHits(e, p, mv.reach, mv.wide)) {
         e.hitDone = true;
-        const res = hitPlayer(e, mv); if (res === 'block' || res === 'dodge') openUp(e);
+        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); if (res === 'block' || res === 'dodge') openUp(e);
         if (res === 'parry') { e.hasToken = false; break; }
         if (res === 'hit' && mv.hug && !player.dead) startPinned(e);
       }
@@ -11042,6 +11048,7 @@ function updateEnemy(e) {
       break;
     }
   }
+  if (e.rg) RAGE.pose(e);
   if (e.t.boss && !e.dead) bossPhase(e);
 
   e.x += e.vx; e.vx *= 0.84;
@@ -11331,7 +11338,7 @@ function stepTrails() {
   enemies.forEach(e => {
     if (e.dead) { e.trail = null; return; }
     const f = (e.st === 'act' && e.move && (e.move.dash > 0 || e.move.kind === 'red')) || e.st === 'thrown';
-    trailTick(e, f, () => snap(e, enemyFrame(e)));
+    trailTick(e, f, () => { const g = snap(e, enemyFrame(e)), k = e.lrag && e.lrag.sk; if (k && ragOn(e) && e.sprName !== 'demon') g.rig = { e: { x: e.x, y: e.y, face: e.face, sprName: e.sprName, missing: e.missing }, sk: { cz: k.cz, ang: k.ang, L: k.L.map(l => ({ th: l.th, X: l.X, Y: l.Y })) } }; return g; });
   });
 }
 function trailTick(a, fast, make) {
@@ -14654,7 +14661,7 @@ function drawBody(a, isP, x, y, mode) {
   if (a.dead) return; const fr = isP ? playerFrame(a) : enemyFrame(a);
   if (isP) drawPlayerFrame(a, x, y, mode);
   else if (!FS[a.sprName]) return;
-  else if (a.lrag && a.lrag.sk && LRAG_ST.has(a.st) && !a.finLock) { DC.save(); DC.translate(x - a.x, y - a.y + (a.airY || 0) + (a.baseZ || 0)); drawSkeleton(a, mode, a.lrag); DC.restore(); }
+  else if (a.lrag && a.lrag.sk && ragOn(a) && !a.finLock) { DC.save(); DC.translate(x - a.x, y - a.y + (a.airY || 0) + (a.baseZ || 0)); drawSkeleton(a, mode, a.lrag); DC.restore(); }
   else if (a.mo) drawLive(a, fr, x, y, mode); else drawCharFrame(a.sprName, fr, x, y, a.face, mode, 0, a.missing);
 }
 const SHD = { c: null, g: null };
@@ -17540,7 +17547,7 @@ function drawActorBody(a, isP) {
   if (a.trail && a.trail.length) {                       // afterimages on fast moves
     a.trail.forEach((g, i) => {
       ctx.globalAlpha = 0.12 + 0.09 * i;
-      drawCharFrame(g.who, g.fr, g.x, g.y, g.face, isP ? 'ghostB' : 'ghostR', 0, g.missing);
+      if (g.rig) drawSkeleton(g.rig.e, 'ghostR', g.rig); else drawCharFrame(g.who, g.fr, g.x, g.y, g.face, isP ? 'ghostB' : 'ghostR', 0, g.missing);
     });
     ctx.globalAlpha = 1;
   }
@@ -17566,13 +17573,14 @@ function drawActorBody(a, isP) {
       const ex = a.x + lean + push + (a.gaitOff || 0), ey = gy + yoff, wm = warnGlow.red ? 'warnR' : 'warnB';
       const pulse = warnGlow.hot ? (a.f % 4 < 2 ? 1 : 0.75) : 0.35 + 0.5 * warnGlow.k, d = warnGlow.hot ? 2 : 1;
       ctx.save(); ctx.globalAlpha = pulse;
-      if (a.mo) drawLive(a, efr, ex, ey, wm);          // (one ring round the outline)
+      if (a.rg && a.lrag && a.lrag.sk) drawSkeleton(a, wm, a.lrag);
+      else if (a.mo) drawLive(a, efr, ex, ey, wm);     // (one ring round the outline)
       else for (const [ox, oy] of [[-d, 0], [d, 0], [0, -d], [0, d]]) drawCharFrame(a.sprName, efr, ex + ox, ey + oy, a.face, wm, 0, a.missing);
       ctx.restore();
     }
     const sq = !isP && a.sqT > 0 ? a.sqT / 7 * 0.16 : 0;           // landing squash: wider and shorter for a moment, from the feet
     if (sq) { ctx.save(); ctx.translate(a.x, gy); ctx.scale(1 + sq, 1 - sq); ctx.translate(-a.x, -gy); }
-    if (a.lrag && a.lrag.sk && LRAG_ST.has(a.st) && !a.finLock) inked(a, () => drawSkeleton(a, mode, a.lrag));
+    if (a.lrag && a.lrag.sk && ragOn(a) && !a.finLock) inked(a, () => drawSkeleton(a, mode, a.lrag));
     else if (a.finPose && a.finLock) {                        // mid-finisher: lifted, flipped, spun
       const fp = a.finPose, fr = FS[a.sprName] && FS[a.sprName].f[fp.fr] ? fp.fr : efr, bent = fp.sx || fp.sy || fp.cut !== undefined;
       if (bent) { ctx.save(); if (fp.cut !== undefined) { ctx.beginPath(); ctx.rect(-200, -300, LW + 400, a.y + fp.cut + 300); ctx.clip(); } ctx.translate(a.x, a.y); ctx.scale(fp.sx || 1, fp.sy || 1); ctx.translate(-a.x, -a.y); }      // squashed, or sunk into the floor
@@ -17584,6 +17592,8 @@ function drawActorBody(a, isP) {
     else if (a.mo) inked(a, () => drawLive(a, efr, a.x + lean + push + (a.gaitOff || 0), gy + yoff + (a.dipT > 0 ? 2 : 0), mode));
     else
     inked(a, () => drawCharFrame(a.sprName, efr, a.x + lean + push + (a.gaitOff || 0), gy + yoff + (a.dipT > 0 ? 2 : 0), a.face, mode, 0, a.missing));
+    { const rk = mode || impactFrame || a.sprName === 'demon' ? 0 : RAGE.glow(a);                // how angry they are: the red shows through
+      if (rk > 0.02) { ctx.save(); ctx.globalAlpha *= rk; if (a.lrag && a.lrag.sk && ragOn(a) && !a.finLock) drawSkeleton(a, 'red', a.lrag); else if (a.mo && !a.finLock) drawLive(a, efr, a.x + lean + push + (a.gaitOff || 0), gy + yoff + (a.dipT > 0 ? 2 : 0), 'red'); ctx.restore(); } }
     if (sq) ctx.restore();
   } else if (s.rig && a.st !== 'down') {
     drawRigged(s, s.rig, a.x + lean, gy + yoff, a.face, squash, stretch, mode, poseFor(a, isP));
@@ -17772,6 +17782,7 @@ const JOHN = (() => {
     bite(P, w, a, r) { P.kH = 0.4; const u = ez(Math.min(1, w * 1.25)); if (!a) { P.head = [lin(22, -8, u), lin(59, 70, u)]; P.ha = lin(0, -0.5, u); P.mo = u; P.neck = [lin(-5, -14, u), 34]; P.NH = [46, 38]; P.wob = 1.6; } else { const q = ez(1 - r); P.head = [lin(20, 70, q), lin(56, 20, q)]; P.neck = [lin(-5, 14, q), 32]; P.ha = 0.3 * q; P.mo = r ? 0.1 * q : 0.02; P.kH = r ? 0.16 : 0.8; P.hip = [6, 15]; } },
     run(P, w, a, r) { if (!a) { const u = ez(Math.min(1, w * 1.3)); P.hip = [lin(0, -10, u), lin(17, 12, u)]; P.neck = [-12, lin(37, 24, u)]; P.head = [lin(22, 10, u), lin(59, 38, u)]; P.ha = -0.15; P.NH = [lin(40, 6, u), 12]; P.FH = [-44, 16]; P.FS = [-24, 24]; P.NS = [10, 24]; P.wob = 2 + 3 * w; P.mo = 0.35 * u; } else { P.hip = [0, 14]; P.neck = [6, 28]; P.head = [40, lin(38, 52, r)]; P.ha = 0.1; P.mo = 0.8 * (1 - r); P.NS = [20, 30]; P.NH = r ? [44, 28] : [62, 44]; P.FS = [-10, 32]; P.FH = r ? [-37, 50] : [54, 62]; P.ca = -0.5; P.cf = 0.2; P.wob = 3; P.kN = P.kF = 0.3; P.kH = 0.3; P.gait = a ? 1 - r : 0; } },
     roar(P, w, a) { const u = a ? 1 : w; P.head = [lin(22, 4, u), lin(59, 78, u)]; P.ha = -0.75 * u; P.mo = a ? 1 : 0.2; P.NH = [50, 78]; P.FH = [-56, 78]; P.NS = [26, 42]; P.FS = [-26, 42]; P.ca = -1.4; P.cf = -0.3; P.wob = a ? 4 : 1; },
+    swat(P, w, a, r) { P.hip = [-4, 8]; P.neck = [-8, 17]; P.FH = [-40, 3]; P.FS = [-22, 16]; P.cf = 1.2; P.kN = 0.5; const u = ez(Math.min(1, w * 1.5)); if (!a) { P.head = [lin(16, -6, u), lin(12, 30, u)]; P.NH = [lin(30, -20, u), lin(6, 40, u)]; P.NS = [6, 26]; P.ca = -1.2 * u; P.mo = u * 0.8; } else { const q = ez(1 - r); P.hip = [lin(0, 4, q), lin(17, 10, q)]; P.neck = [lin(-5, 0, q), lin(37, 20, q)]; P.NH = [lin(49, 88, q), lin(27, 16, q)]; P.NS = [36, 22]; P.head = [lin(22, 26, q), lin(59, 34, q)]; P.mo = q; P.ca = 0.4 * q; P.kN = r ? 0.2 : 0.75; } },
     kneel(P) { P.hip = [0, 10]; P.neck = [4, 20]; P.head = [24, 13]; P.ha = 0.95; P.mo = 0.25; P.NH = [36, 3]; P.FH = [-30, 3]; P.NS = [18, 18]; P.FS = [-14, 18]; P.ca = 1.1; P.cf = 1.1; P.wob = 0.15; P.spread = 22; },
     swell(P) { P.hip = [0, 13]; P.neck = [-3, 27]; P.head = [22, 27]; P.ha = 0.75; P.mo = 0.55; P.NH = [16, 21]; P.FH = [2, 24]; P.NS = [26, 24]; P.FS = [-26, 24]; P.ca = 0.5; P.cf = 0.4; P.wob = 3.6; P.spread = 28; },
     split(P) { P.hip = [6, 20]; P.neck = [-2, 42]; P.head = [-16, 74]; P.ha = -1.15; P.mo = 1; P.NH = [56, 58]; P.FH = [-60, 60]; P.NS = [30, 42]; P.FS = [-32, 42]; P.ca = -1.7; P.cf = -0.6; P.wob = 5; P.spread = 32; P.kN = P.kF = P.kH = 0.4; },
@@ -17779,7 +17790,7 @@ const JOHN = (() => {
     lurk(P) { P.hip = [0, 12]; P.neck = [-8, 24]; P.head = [14, 34]; P.NH = [30, 10]; P.FH = [-40, 12]; P.NS = [18, 20]; P.FS = [-22, 20]; P.wob = 0.5; },
     fall(P) { P.hip = [0, 34]; P.neck = [0, 46]; P.head = [6, 20]; P.ha = 0.9; P.mo = 1; P.NH = [34, 2]; P.FH = [-34, 4]; P.NS = [18, 40]; P.FS = [-18, 40]; P.ca = 0.9; P.cf = 1.2; P.wob = 2; }
   };
-  const ANIM = { jslice: 'slice', jquick: 'slice2', jheld: 'slice', jcross: 'cross', jbite: 'bite', jrun: 'run', dashJ: 'run', roarJ: 'roar', bbackJ: 'lurk', jdark: 'roar', jceil: 'lurk', dinner: 'roar', jboil: 'swell', jsouls: 'split', jhands: 'cross', jpour: 'pour', hellout: 'split', jlurk: 'lurk', jfall: 'fall' };
+  const ANIM = { rgswat: 'swat', rgrun: 'run', jslice: 'slice', jquick: 'slice2', jheld: 'slice', jcross: 'cross', jbite: 'bite', jrun: 'run', dashJ: 'run', roarJ: 'roar', bbackJ: 'lurk', jdark: 'roar', jceil: 'lurk', dinner: 'roar', jboil: 'swell', jsouls: 'split', jhands: 'cross', jpour: 'pour', hellout: 'split', jlurk: 'lurk', jfall: 'fall' };
   function aim(e, b) {
     if (e.hfn) { const Q = rest(); e.hfn(Q, b, e); return Q; }      // what's left of him (remains.js)
     const P = rest(), t = b.t, sp = Math.hypot(e.mvx || 0, e.mvy || 0), mv = e.move, low = e.maxhp > 0 && e.hp < e.maxhp * 0.3 ? 1 : 0;
@@ -20304,6 +20315,169 @@ const REWIND = (() => {
   return { start, step, draw, load, drop, on: () => !!T, at: t => { if (!T) { if (!load()) return 'no WebGL'; T = { t: 0, after: () => {} }; state = 'rewind'; } T.t = t; return clock(t); }, info: () => ({ nS, nd, bad, LEN }), get t() { return T && T.t; } };
 })();
 
+/* ============================== THEY FIGHT BACK ==============================
+   The owner: bosses could be knocked down and tapped to death. Now bosses, mid-bosses and special enemies (elites, champions, ringleaders) have two answers, and both can be blocked:
+     THE KICK-OFF   the third hit on the same fall: a hand on the floor, the legs come round and kick you off them (blue ring). Blocked perfectly they drop flat again, dazed.
+     RAGE           every hit they take without getting a real swing in goes into `e.rage` (0-100: they go red, shake, steam); a swing of their own cools it. At 100 nothing stops them:
+                    they shove you off, roar, and come at you with a tackle, a kick or a fist (`KIND`, blue ring). It lands = through the furniture and into the wall. Blocked = you slide, it's even again.
+                    Blocked PERFECTLY = they are blasted backwards through the room and lie there dazed: your turn. They miss = they run into the wall themselves.
+   Both are an ordinary wind-up / hit / way back ('tele', 'act', 'rec'), so the ring, the block and the bots work as always; `e.rg` = one of these is going on. The body is the jointed rig (`e.lrag`) posed by `pose`:
+   angles as if looking right (0 = forward, PI / 2 = down, -PI / 2 = up), `a` = the torso (minus = leaning back), always resting on whatever touches the floor first; `pin` = that hand or foot stays where it is.
+   DEMON JOHN has no rig: he uses poses of his own (demon.js `swat`, `run`). */
+const RAGE = (() => {
+  const S = { off: false }, D = Math.PI / 2, ez = k => k * k * (3 - 2 * k), cl = (v, a, b) => v < a ? a : v > b ? b : v;
+  const KIND = {                                          // what they do when they've had enough
+    flower: ['tackle', 'RUSH HOUR'], maxine: ['tackle', 'NO SPOTTER'], manager: ['kick', 'TERMINATED'], bulkerBoss: ['tackle', 'SUPERSIZED'], pete: ['fist', 'ARM DAY'], binCroc: ['tackle', 'FEEDING FRENZY'], yoga: ['kick', 'FLYING WARRIOR'], demon: ['tackle', 'COME HERE'],
+    shades: ['kick', 'FULL SPRINT'], dino: ['tackle', 'DEATH CHARGE'], blonde: ['fist', 'NEW RECORD'], bulker: ['tackle', 'SECOND HELPING'], parkour: ['kick', 'BOTH FEET'], influ: ['fist', 'UNFOLLOWED'], mascot: ['tackle', 'COMBO MEAL'], neigh: ['fist', 'OFF MY LAWN'], lifeg: ['tackle', 'RESCUE'],
+    commut: ['kick', 'MIND THE GAP'], inspec: ['fist', 'FINAL NOTICE'], busker: ['fist', 'ENCORE'], guest: ['tackle', 'GOOD NIGHT'], clark: ['kick', 'NO PHOTOS'], chef: ['fist', 'ORDER UP'], cook: ['fist', 'WELL DONE'], cashier: ['kick', 'NEXT PLEASE']
+  };
+  const kindOf = e => KIND[e.type] || KIND[e.t.base] || KIND[e.t.spr] || ['fist', 'ENOUGH'];
+  const can = e => !S.off && !!e && !e.dead && !e.crowd && !!(e.t.boss || e.t.elite || e.champ) && !e.t.role && !e.t.bike && !e.t.husk && !e.crawl && !e.rotT && !e.boilT && !e.hatchT && !e.sil && !e.domT && !tutorial && !lesson && (e.sprName === 'demon' || !!rigOf(e.sprName));
+  const thump = (x, k) => { jolt(x, Math.min(1, k)); shake = Math.max(shake, k * 4); };      // (never quake(): that drops the ceiling on you as well)
+  const dazed = e => e.dazeAt > classTime, busy = e => !!e.rg && (e.st === 'tele' || e.st === 'act' || e.st === 'rec');
+  const away = e => sgn(e.x - player.x) || player.face || 1;
+
+  /* ---------- the poses ---------- */
+  const P = {
+    // on their back, feet towards you: a hand down behind them, knees up, and both feet into your chest
+    kipW: { a: -1.2, armN: 1.95, armF: -2.5, legN: -0.95, legF: -1.25, head: 0.25 }, kipA: { a: -1.5, armN: 1.85, armF: -2.9, legN: -0.05, legF: -0.3, head: 0.35 }, kipB: { a: -1.0, armN: 1.8, armF: -2.2, legN: 0.5, legF: 0.9, head: 0.2 }, kipR: { a: 0.35, armN: 0.5, armF: 2.6, legN: 1.15, legF: 2.0, head: -0.2 },
+    // head towards you: up on the hands, upside down, and the legs come over the top
+    hanW: { a: 2.55, armN: 1.35, armF: 1.85, legN: -2.2, legF: -1.75, head: -0.2 }, hanA: { a: 3.2, armN: 1.5, armF: 1.75, legN: -0.12, legF: -0.55, head: -0.1 }, hanB: { a: 4.4, armN: 1.7, armF: 2.0, legN: 0.95, legF: 0.5, head: 0 }, hanR: { a: TAUP(0.3), armN: 0.4, armF: 2.6, legN: 1.2, legF: 2.0, head: -0.1 },
+    up: { a: 0 }, up2: { a: Math.PI * 2 },
+    roar: { a: -0.3, armN: -0.75, armF: -2.4, legN: 1.05, legF: 2.1, head: -0.45 },
+    tacW: { a: 0.62, armN: 2.5, armF: 2.8, legN: 1.0, legF: 2.35, head: -0.35 }, tacA: { a: 1.0, armN: 0.12, armF: -0.2, legN: 1.2, legF: 2.2, head: -0.7 },
+    kicW: { a: -0.15, armN: 0.2, armF: 2.7, legN: 1.3, legF: 2.3, head: 0.1 }, kicA: { a: -0.75, armN: 2.5, armF: -2.4, legN: -0.02, legF: 1.0, head: 0.3 },
+    fisW: { a: -0.5, armN: 2.9, armF: -0.15, legN: 1.0, legF: 2.3, head: 0.35 }, fisA: { a: 0.62, armN: -0.05, armF: 2.6, legN: 0.95, legF: 2.35, head: -0.35 }
+  };
+  function TAUP(v) { return Math.PI * 2 + v; }
+  const FLATTER = { dino: 0.72, dino_x: 0.72, dino_b: 0.72 };      // long low bodies turn less
+  function capture(e) { const r = e.lrag, f = e.face || 1, rig = rigOf(e.sprName), o = { a: wrapA(r.sk.ang * f) }; rig.limbs.forEach((l, i) => { const th = r.sk.L[i].th; o[l.k] = l.k === 'head' ? wrapA(f === 1 ? th - l.a0 : Math.PI - l.a0 - th) - o.a : f === 1 ? th : Math.PI - th; }); return o; }
+  function mix(rig, A, B, k) {                             // from one pose to the next, each limb the short way round
+    const o = { a: lerpN(A.a, B.a, k) }; rig.limbs.forEach(l => { const d = l.k === 'head' ? 0 : l.a0, a = A[l.k] === undefined ? d + (l.k === 'head' ? 0 : A.a) : A[l.k], b = B[l.k] === undefined ? d + (l.k === 'head' ? 0 : B.a) : B[l.k]; o[l.k] = a + wrapA(b - a) * k; }); return o;
+  }
+  function set(e, O, lift, pin) {                          // put the body there, standing on whatever is lowest
+    const r = e.lrag, rig = rigOf(e.sprName), sk = r.sk, f = e.face || 1, a = O.a * f, c = Math.cos(a), s = Math.sin(a); let low = rig.hl * Math.abs(c) * 0.9 + rig.hw * Math.abs(s) * 0.8, tip = null;
+    rig.limbs.forEach((l, i) => { if (e.missing && e.missing.has(l.k)) return; const dx = (l.px - rig.tcx) * SCALE * f, dy = (l.py - rig.tcy) * SCALE, th = l.k === 'head' ? (f === 1 ? l.a0 : Math.PI - l.a0) + a + O.head * f : f === 1 ? O[l.k] : Math.PI - O[l.k];
+      const L = sk.L[i]; L.th = th; L.w = 0; L.ox = dx * c - dy * s; L.oy = dx * s + dy * c; if (l.k !== 'head') low = Math.max(low, L.oy + l.len * Math.sin(th) * 0.94); if (l.k === pin) tip = L.ox + l.len * Math.cos(th); });
+    if (tip !== null) { const g = e.rg; if (g.pin !== pin) { g.pin = pin; g.px = e.x + tip; } e.x += cl(g.px - tip - e.x, -5, 5); } else e.rg.pin = null;
+    e.x = cl(e.x, WALL_L + 4, WALL_R - 4);
+    const cz = low + (lift || 0); sk.cz += (cz - sk.cz) * (e.rg.t < 6 ? 0.35 : 0.8); sk.ang = a; sk.sleep = false; const cy = e.y - sk.cz;
+    sk.L.forEach(L => { L.X = e.x + L.ox; L.Y = cy + L.oy; L.vx = L.vy = 0; }); r.rot = a; r.rotV = r.vx = r.vz = 0; r.z = Math.max(0, sk.cz - rig.hl); r.grounded = true;
+  }
+  function pose(e) {                                       // every tick of it, after the state machine
+    const g = e.rg, m = e.move; if (!busy(e)) return; g.t++;
+    const k = e.st === 'tele' ? 1 - e.f / m.wind : e.st === 'act' ? 1 - e.f / m.act : 1 - e.f / Math.max(1, m.rec), u = cl(k, 0, 1); fx(e, g, u);
+    if (g.k === 'rage' && e.st === 'tele') { if (e.f > 9) e.y += cl(player.y - e.y, -0.9, 0.9); e.vx = 0; }
+    if (g.k === 'rage' && e.st === 'act') rush(e, g, m);
+    if (g.kick && !g.done && !e.hitDone && (e.st === 'act' ? e.f > m.act - 5 : e.st === 'tele' && Math.abs(player.x - e.x) > 44 && Math.abs(player.x - e.x) < 96)) { const q = e.face * (e.st === 'act' ? 2.4 : 1.1); e.x += q; if (g.pin) g.px += q; }      // shuffles closer on the hand
+    if (e.sprName === 'demon') return; const r = e.lrag, rig = rigOf(e.sprName); if (!r || !r.sk) { e.rg = null; return; }
+    const Q = n => P[n], K = FLATTER[e.sprName] || 1, on = (A, B, q, lift, pin) => { let O = mix(rig, A, B, q); if (K !== 1 && Math.abs(O.a) < 1.7) O = Object.assign(O, { a: O.a * K }); set(e, O, lift, pin); };
+    const sh = Math.sin(g.t * 2.3) * 0.05;
+    if (g.kick) { const n = g.over ? 'han' : 'kip', W = Q(n + 'W'), A = Q(n + 'A'), B = Q(n + 'B'), R = Q(n + 'R'), U = g.over ? P.up2 : P.up;
+      if (e.st === 'tele') { const q = ez(Math.min(1, u * 1.7)), w = Object.assign({}, W, { a: W.a + (u > 0.55 ? sh : 0), legN: W.legN - (u > 0.7 ? (u - 0.7) * 0.9 : 0), legF: W.legF - (u > 0.7 ? (u - 0.7) * 0.9 : 0) }); on(g.from, w, q, 0, u > 0.3 ? 'armN' : null); }
+      else if (e.st === 'act') on(W, A, Math.min(1, u * 2.6 + 0.25), g.over ? 0 : 2, 'armN');
+      else if (u < 0.34) on(A, B, ez(u / 0.34), 0, 'armN'); else if (u < 0.7) on(B, R, ez((u - 0.34) / 0.36), Math.sin((u - 0.34) / 0.36 * Math.PI) * 7, null); else on(R, U, ez((u - 0.7) / 0.3), 0, 'legN');
+      return; }
+    const n = g.how === 'tackle' ? 'tac' : g.how === 'kick' ? 'kic' : 'fis', W = Q(n + 'W'), A = Q(n + 'A');
+    if (e.st === 'tele') { if (u < 0.2) on(g.from, P.roar, ez(u / 0.2), 0); else if (u < 0.52) on(P.roar, P.roar, 1, Math.abs(sh) * 20); else { const q = ez(Math.min(1, (u - 0.52) / 0.26)), w = Object.assign({}, W, { a: W.a + sh * 1.2 }); on(P.roar, w, q, 0); } }
+    else if (e.st === 'act') { const st = Math.sin(g.t * 0.85) * 0.75, w = g.how === 'tackle' ? Object.assign({}, A, { legN: D + st, legF: D - st }) : A, q = Math.min(1, (m.act - e.f) / (g.how === 'fist' ? 5 : 4)); on(W, w, g.hit || g.done ? 1 : g.how === 'fist' && Math.abs(player.x - e.x) > 62 ? q * 0.25 : q, g.how === 'kick' ? 5 + Math.sin(u * Math.PI) * 13 : 0); }
+    else on(A, P.up, ez(u), 0);
+  }
+
+  /* ---------- the moves ---------- */
+  function begin(e, g, m) {
+    e.queue = []; e.combo = null; e.fold = null; e.airY = 0; e.airV = 0; e.vx = 0; e.armorT = 0; e.counterT = 0; e.landOnFeet = e.techCatch = false; e.wakeT = 0; e.chainN = 0; e.poise = e.maxpoise; e.hasToken = true; if (e.t.boss) bossStop(e);
+    e.hitDone = false; e.shotsLeft = 0; e.face = sgn(player.x - e.x) || e.face; e.lf = null;
+    if (e.sprName === 'demon') e.lrag = null;
+    else { const rig = rigOf(e.sprName); let r = e.lrag; if (!r || !r.sk) { r = { z: 0, vz: 0, vx: 0, vy: 0, rot: 0, rotV: 0, grounded: true, flail: 0 }; skelInit(e, r, rig); e.lrag = r; } ['fly', 'blendZ', 'px', 'syncVx', 'upFrom', 'upLen', 'gu', 'on', 'pile', 'off'].forEach(k => delete r[k]); r.sk.sleep = false; }
+    g.t = 0; e.rg = g; e.move = m; e.moveName = m.name; e.setState('tele', m.wind); if (e.lrag) { g.from = capture(e); g.over = !!g.kick && Math.sin(g.from.a) > 0.25; }
+  }
+  const angry = e => cl(e.windK || e.t.windK || 1, 0.86, 1) * (SET.diff === 0 ? 1.2 : SET.diff === 2 ? 0.9 : 1);
+  function kick(e) {
+    if (!can(e) || busy(e) || dazed(e) || e.held || e.finLock || e.brokenT > 0 || player.dead) return false;
+    e.kickAt = classTime; e.gndN = 0; e.rage = Math.min(94, (e.rage || 0) + 6);
+    begin(e, { k: 'kick', kick: 1 }, { name: e.sprName === 'demon' ? 'rgswat' : 'rgkick', rage: 1, kind: 'white', wind: Math.round(32 * angry(e)), act: 9, rec: 30, dmg: 9, reach: e.sprName === 'demon' ? 78 : 66, wide: true, label: 'kick-off' });
+    A.land(false); A.whoosh && A.whoosh(0.8); dust(e.x, e.y, 6, 0); if (Math.random() < 0.6) say(e.x, e.y - 46, pick(['GET OFF ME', 'ENOUGH', 'OFF!', 'NOT ON THE FLOOR']), '#9fd0ff'); logEv('kickoff'); return true;
+  }
+  function snap(e) {
+    const p = player, [how, name] = kindOf(e), d = -away(e); e.rage = 0; e.rageAt = classTime;
+    const m = { name: e.sprName === 'demon' ? 'rgrun' : 'rg' + how, rage: 1, kind: 'white', wind: Math.round(66 * angry(e)), act: how === 'kick' ? 26 : 30, rec: 34, dmg: 18, frac: e.t.boss ? 0.2 : 0.14, reach: how === 'fist' ? 44 : 38, dash: how === 'fist' ? 7 : 7.6, knockdown: true, label: name.toLowerCase() };
+    begin(e, { k: 'rage', how, name }, m); e.dashV = 0;
+    const c = '#ff3b3b'; shake = Math.max(shake, 9); hitStop = Math.max(hitStop, 5); flashScreen = Math.max(flashScreen, 3); PCAM.kick = Math.max(PCAM.kick, 0.16); [0, 1].forEach(i => ring(e.x, e.y - 22, i ? '#ffffff' : c, 6 + i * 8, 80 + i * 40)); thump(e.x, 1); dust(e.x, e.y, 12, 0); jolt(e.x, 0.8);
+    A.tone(62, 190, 0.55, 'sawtooth', 0.2); A.tone(96, 55, 0.7, 'square', 0.08); A.noise(0.5, 0.4, 700); haptic([[60, 30, 90], 1]);
+    if (!p.dead && Math.abs(p.x - e.x) < 96 && Math.abs(p.y - e.y) < 46) { p.vx += d * 9.5; p.iframes = Math.max(p.iframes || 0, 16); if (p.st === 'attack' && !(p.airY > 0)) p.setState('idle'); TAP.q.length = 0; if (p.carry && p.carry.ref === e) p.carry = null; }      // it shoves you off, it doesn't hurt
+    props.forEach(o => { if (!o.gone && o.heavy < 9 && Math.abs(o.x - e.x) < 80) punt(o, sgn(o.x - e.x || 1) * 4, 0, 2.6); });
+    say(e.x, e.y - e.h - 14, name + '!', '#ff5252', true); if (!SET.rageTold) { SET.rageTold = 1; saveSet(); say(e.x, e.y - e.h - 30, 'THEY SNAPPED - BLOCK IT', '#4fc3f7', true); } logEv('rage');
+  }
+  function smash(e, d, x) {                                // whatever stands in the way
+    props.forEach(o => { if (o.gone || o.held || o.flat || Math.abs(o.x - x) > o.w + 10 || Math.abs(o.y - e.y) > o.d + 11) return; if (o.heavy < 9) { punt(o, d * 7, 0, 3); damageProp(o, 8, d); return; } if (!(o.hp > 0) || e.rg.hits && e.rg.hits.has(o)) return; (e.rg.hits = e.rg.hits || new Set()).add(o); dentProp(o, -d, Math.min(o.h - 2, 18), 1); damageProp(o, 60, d); shake = Math.max(shake, 8); hitStop = Math.max(hitStop, 3); logEv('ragesmash'); });
+  }
+  const wallHit = (e, d) => { crackWall(d < 0 ? WALL_L : WALL_R, e.y - 30, 1); thump(e.x, 2); jolt(e.x, 1); A.crunch(0.9); A.heavy(1); shake = Math.max(shake, 13); hitStop = Math.max(hitStop, 8); dust(e.x + d * 10, e.y, 14, -d); };
+  function rush(e, g, m) {                                 // the run itself
+    const p = player, d = e.face; if (g.done) { e.dashV *= 0.8; return; }
+    if (g.carry) {                                         // you're on their shoulder: through it all, into the wall
+      g.carry++; e.dashV = d * 7.4; e.f = Math.max(e.f, 3); p.x = e.x + d * 17; p.y += cl(e.y + 0.4 - p.y, -2, 2); p.vx = 0; p.setState('hurt', 6); p.iframes = Math.max(p.iframes, 10); smash(e, d, p.x);
+      if (p.x <= WALL_L + 8 || p.x >= WALL_R - 8 || g.carry > 46) { const wall = g.carry <= 46; p.x = cl(p.x, WALL_L + 8, WALL_R - 8); e.x = p.x - d * 22; g.done = true; g.carry = 0; e.dashV = 0; e.f = 1; if (wall) wallHit(p, d); p.setState('down', 62); p.vx = -d * 2.4; p.iframes = 66; p.hurl = 0; hurtVig = 16; bloodSpray(p.x, p.y - 30, p.y, 8, -d, 1.2); say(p.x, p.y - 60, 'INTO THE WALL', '#ff8a65', true); }
+      return; }
+    e.dashV = d * m.dash * Math.min(1, (m.act - e.f + 2) / 4) * (g.how === 'fist' && Math.abs(p.x - e.x) < 40 && Math.abs(p.y - e.y) < 14 ? 0.4 : 1); smash(e, d, e.x + d * 14);
+    if (!e.hitDone && (e.x <= WALL_L + 9 && d < 0 || e.x >= WALL_R - 9 && d > 0)) {      // you weren't there: the wall was
+      g.done = true; wallHit(e, d); e.rg = null; e.lrag = null; e.hasToken = false; e.setState('stagger', 74); e.poise = e.maxpoise; e.vx = -d * 3; e.calmAt = classTime + 200; say(e.x, e.y - e.h - 12, 'MISSED YOU', '#9fd0ff', true); logEv('ragemiss'); }
+  }
+  function blast(e, k) {                                   // blocked perfectly: it all goes back into them
+    const d = away(e), p = player; e.rg = null; e.dazeAt = classTime + (k > 1 ? 190 : 120); e.rage = 0; e.techTried = true; e.landOnFeet = e.techCatch = false; e.hasToken = false; e.queue = []; e.gndN = 0;
+    if (e.lrag && e.lrag.sk) e.lrag.sk.L.forEach(l => { l.w = rnd(-0.5, 0.5); });
+    if (k > 1) { e.setState('thrown', 200); e.techTried = true; e.flyV = d * 11.5; e.airY = Math.max(e.airY || 0, 12); e.airV = 3.4; e.dropH = 0; e.baseZ = 0; [0, 1, 2].forEach(i => ring((p.x + e.x) / 2, p.y - 28, i === 1 ? '#4fc3f7' : '#ffffff', 6 + i * 8, 70 + i * 36)); shake = 15; hitStop = 15; flashScreen = 9; CHROMA.t = Math.max(CHROMA.t, 12); PCAM.kick = Math.max(PCAM.kick, 0.24); ART.slow = Math.max(ART.slow, 26); ART.slowMax = 26; jolt(e.x, 1); A.heavy(1.1); A.crunch(0.8); A.tone(320, 1500, 0.22, 'triangle', 0.12); haptic([[20, 30, 90], 1]); say(e.x, e.y - e.h - 10, 'BLASTED BACK', '#4fc3f7', true); styleAdd('rageparry', 40); p.super = Math.min(p.maxsuper, p.super + 20); logEv('rageparry'); }
+    else { e.lrag = e.sprName === 'demon' ? null : e.lrag; e.setState('down', 80); e.vx = d * 5; if (e.lrag) { e.lrag.vx = d * 5; e.lrag.vz = 2.2; e.lrag.rotV = 0; e.lrag.grounded = false; e.lrag.lastHp = e.hp; } shake = Math.max(shake, 7); say(e.x, e.y - 46, 'BACK DOWN', '#4fc3f7', true); styleAdd('kickparry', 20); logEv('kickparry'); }
+  }
+  function result(e, m, res) {                             // from the hit itself (updateEnemy, 'act')
+    const g = e.rg, p = player; if (!g) return; const d = -away(e);
+    if (res === 'parry') { blast(e, g.kick ? 1 : 2); return; }
+    if (res === 'hit') { g.hit = true; logEv(g.kick ? 'kickhit' : 'ragehit');
+      if (g.kick) { p.vx = d * 10; dust(p.x, p.y, 6, d); }
+      else if (p.st === 'down' && !p.dead && p.hp > 0) { if (g.how === 'tackle') { g.carry = 1; } else { p.vx = d * 9; p.hurlV = d * 8.5; p.hurl = 44; p.airY = Math.max(p.airY || 0, 0); g.done = true; } } else g.done = true;
+      return; }
+    if (res === 'block') { g.done = true; p.vx += d * (g.kick ? 2 : 8); if (!g.kick) { e.vx = -d * 3; shake = Math.max(shake, 8); dust(p.x, p.y, 8, d); ring(p.x - d * 10, p.y - 28, '#9fd0ff', 5, 44); logEv('rageblock'); } }
+  }
+  function took(e, mv) {                                   // you hit them in the middle of it: it lands, it doesn't stop them
+    if (!busy(e)) return false; if (e.st === 'rec' && !e.rg.kick) { e.rg = null; e.lrag = null; return false; }
+    const d = Math.max(1, Math.round(mv.dmg * C().dmg * (1 + perk('dmg')) * 0.35)); e.hp -= d; e.flash = 4; say(e.x, e.y - 40, String(d), '#fff'); addCombo(); gainXP(d * (e.xpK || 1)); burst(e.x, e.y - 24, 4, '#ffb74d', 1.8); A.light(0.7); hitStop = Math.max(hitStop, 2); logEv('rgtook'); e.rgHp = e.hp; if (e.hp <= 0) { e.rg = null; killEnemy(e); } return true;
+  }
+  function press(e) {                                      // hit while getting up: once is fine
+    if (!can(e) || dazed(e)) return false; if (!(e.gndAt > classTime - 140)) e.gndN = 0; e.gndAt = classTime; if ((e.gndN = (e.gndN || 0) + 1) < 3 || e.kickAt > classTime - 60) return false; return kick(e);
+  }
+  function grabbed(e) {                                    // picked up twice in a row: not again
+    if (!can(e) || dazed(e)) return false; if (e.grabAt > classTime - 480) { if (kick(e)) return true; } e.grabAt = classTime; return false;
+  }
+
+  /* ---------- the meter: every tick, first thing ---------- */
+  function step(e) {
+    if (e.rg && (!busy(e) || e.finLock || e.dead || e.held)) { e.rg = null; if (!LRAG_ST.has(e.st) && !e.finLock) e.lrag = null; }
+    const hp0 = e.rgHp; e.rgHp = e.hp; if (!can(e)) { e.rage = 0; return; }
+    if (dazed(e)) { e.rage = 0; if (e.st === 'down' && e.f < 2) e.f = 2; if (classTime % 16 === 0) parts.push({ x: e.x + rnd(-12, 12), y: e.y - 22, vx: rnd(-0.3, 0.3), vy: -0.7, g: 0, life: 22, col: pick(['#ffd23f', '#ffffff', '#9fd0ff']), s: 1 }); return; }
+    if (e.rage === undefined) e.rage = 0; if (e.finLock || player.st === 'finish') { if (e.finLock) e.rage *= 0.96; return; }
+    if (e.hitDone && !e.rgHd && e.st === 'act' && !e.rg && player.st !== 'block') e.rage = Math.max(0, e.rage - 22); e.rgHd = e.hitDone;      // ...and it landed
+    const lost = hp0 - e.hp;
+    if (lost > 0.5 && !e.rg) { const fair = e.punT > classTime || e.brokenT > 0 || e.calmAt > classTime; e.rage += ((HELPLESS.has(e.st) ? 10 : 7) + 55 * Math.min(0.12, lost / e.maxhp)) * (fair ? 0.45 : 1) * (e.t.boss ? 1 : 1.15); e.rageHit = classTime; }
+    else if (!(e.rageHit > classTime - 120)) e.rage = Math.max(0, e.rage - 0.35);
+    if (e.st === 'act' && e.rgSt !== 'act' && !e.rg && e.move && (e.move.dmg || e.move.shots || e.move.pat)) e.rage = Math.max(0, e.rage - 20); e.rgSt = e.st;      // they got one in: it cools
+    // (their red pictures are made before they're needed)
+    e.rage = Math.min(100, e.rage); if (e.rage > 8 && !e.rgWarm) { e.rgWarm = true; if (e.sprName !== 'demon') for (const c of ['t#ff4d4d', 't#ff5a5a']) ATQ2.push([e.sprName, () => c]); } steam(e); if (e.rage < 100) return;
+    const p = player; if (p.dead || p.st === 'down' || p.st === 'pinned' || state !== 'play' || SPECIAL || e.brokenT > 0 || bpats.some(q => q.e === e && !q.arena) || enemies.some(q => q !== e && q.rg && q.rg.k === 'rage' && !q.dead)) return;
+    if (e.held) { breakFree(e); return; } if (e.st === 'air') { if (!e.landOnFeet && e.airV < 1) e.landOnFeet = true; return; } if (e.st === 'thrown') { e.techCatch = e.techTried = true; return; }
+    if (['down', 'getup', 'stagger', 'hurt', 'idle', 'rec', 'eblock'].includes(e.st) && Math.abs(p.x - e.x) < 200 && !(e.baseZ > 0) && !(p.airY > 0 && e.st === 'down')) snap(e);
+  }
+  function steam(e) {
+    if (e.rage < 45 || classTime % (e.rage > 75 ? 5 : 10)) return; parts.push({ puff: true, x: e.x + rnd(-7, 7), y: e.y - (e.st === 'down' ? 16 : e.h), vx: rnd(-0.4, 0.4), vy: rnd(-1.3, -0.7), g: 0, life: rnd(12, 20), col: pick(['#ffffff', '#ffd6d0', '#ff9e8f']), s: rnd(1, 1.8), grow: 0.06 }); if (e.rage > 70 && classTime % 10 === 0) e.vibeUntil = Math.max(e.vibeUntil || 0, stateT + 4);
+  }
+  function fx(e, g, u) {
+    if (g.k !== 'rage') return; if (e.st === 'tele') { if (g.t % 4 === 0) parts.push({ x: e.x + rnd(-e.w * 0.5, e.w * 0.5), y: e.y - rnd(2, e.h), vx: rnd(-0.3, 0.3), vy: rnd(-2, -1), g: -0.01, life: 18, col: pick(['#ff3b3b', '#ff8a65', '#ffffff']), s: rnd(1, 2) }); if (g.t % 12 === 0) { thump(e.x, 0.6); shake = Math.max(shake, 1.5 + u * 2); } if (u > 0.55 && g.t % 5 === 0) dust(e.x - e.face * 8, e.y, 2, -e.face); }
+    else if (e.st === 'act') { dust(e.x - e.face * 8, e.y, 2, -e.face * 0.7); if (g.t % 2 === 0) parts.push({ streak: true, x: e.x - e.face * 6, y: e.y - rnd(8, e.h), vx: e.face * 7, vy: 0, g: 0, life: 8, col: '#ff8a80' }); }
+  }
+  const glow = e => S.off || e.dead ? 0 : e.rg && e.rg.k === 'rage' && e.st !== 'rec' ? 0.42 + 0.14 * Math.sin(classTime * 0.7) : e.rage > 30 && !dazed(e) ? (e.rage - 30) / 70 * 0.36 * (0.75 + 0.25 * Math.sin(classTime * (0.12 + e.rage * 0.003))) : 0;      // how red they are
+  const k = e => dazed(e) ? 1.6 : 1;
+  return { S, KIND, can, step, pose, kick, snap, result, took, press, grabbed, glow, dazed, busy, k };
+})();
+
 /* ============================== SPIN CLASS FROM HELL ==============================
    The chase between floor 1 and 2 (SECT in sections.js starts it, counts it and shows the cards; this is the ride itself). Pictures: ride_art.py -> RIDE_FX / RIDE_BG / RIDE_GEO, the
    riding poses of every class are in their own sheets (r*, instructor_frames.py), the class's bodies are taken apart and put on a bike (`body`).
@@ -22314,7 +22488,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612260051', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612260136', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -22645,6 +22819,7 @@ function boot() {
   }
 
   window.__LC = {
+  rage(kick) { let n = 0; enemies.forEach(e => { if (!RAGE.can(e) || e.rg) return; n++; if (kick) RAGE.kick(e); else { e.rage = 100; e.rageHit = classTime + 200; } }); return n; },      // everybody who can snaps (or kicks) now
     info: () => ({ shots: shots.length, state, round, score, slowMo, paused, combo, enemies: enemies.length, queue: spawnQ.length,
                    hp: Math.round(player.hp), stam: Math.round(player.stam), st: player.st }),
     kill: () => enemies.forEach(e => { if (!e.dead) { e.hp = 0; killEnemy(e); } }),
