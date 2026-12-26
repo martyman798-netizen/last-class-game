@@ -4945,18 +4945,19 @@ const HP_K = 3.2, BOSS_HP_K = 1.75;
    Per floor: how much more health the regulars and the bosses have, and how much harder everybody hits, because the tree makes you stronger all the way. */
 const CURVE = { hp: [1.2, 1.55, 1.85, 2], boss: [2.7, 2.6, 2.3, 1.65], dmg: [1.3, 1.5, 1.65, 1.75], bdmg: [0.76, 0.73, 0.7, 0.62] };      // (dmg = regulars, bdmg = bosses and what they throw)
 const curveAt = k => CURVE[k][clamp((dungeon ? dungeon.floor : stageOf(round)) - 1, 0, 3)];
-/* BOSSES GROW WITH YOU (the owner: "scaling with the player"): `might()` = how much harder you hit than somebody who just walked in (stats, combos, abilities, gear, items), MIGHT0 = what's usual on
-   each floor; `dungeon.form` = how your last boss fights went (over fast = the next one has more, lost = less). Only their health: they don't hit harder for it. */
+/* BOSSES GROW WITH YOU (the owner: "scaling with the player"), but only with what you've LEARNED: `might()` = how much harder you hit than somebody who just walked in, by your tree (stats, combos, abilities).
+   What you FIND on a run (gear, items, absurd abilities) never makes a boss longer (the owner: "while not taking away the lucky buffs"). MIGHT0 = what's usual on each floor; `dungeon.form` only ever helps: a boss
+   fight that took you ages makes the next one a little shorter. What makes them harder run after run is what they learn (learn.js). */
 const MIGHT0 = [1.07, 1.14, 1.24, 1.42];
 function might() {
+  const perk = key => { let v = 0; for (const id of webSet) { const n = WEBI[id]; if (n && n.fx && n.fx[key]) v += n.fx[key]; } return v; };      // (the tree alone)
   let k = (1 + perk('dmg')) * (1 + perk('jab') * 0.35 + perk('kick') * 0.25 + perk('heavyK') * 0.35 + perk('quick') * 0.6 + perk('superK') * 0.1 + perk('furyK') * 0.1);
-  const T = CT[CLS]; let n = 0, m = 0; for (const id of learned) { if (ABSURD[id]) m++; else if (T.all.has(id) && !T.free.includes(id) && !BASE_SKILLS.includes(id)) n++; }
-  let tr = 0; for (const sl in gear) if (ITEMS[gear[sl]] && ITEMS[gear[sl]].tr) tr++;
-  return k * (1 + n * 0.018) * (1 + m * 0.08) * (1 + tr * 0.06);
+  const T = CT[CLS]; let n = 0; for (const id of learned) { if (!ABSURD[id] && T.all.has(id) && !T.free.includes(id) && !BASE_SKILLS.includes(id)) n++; }
+  return k * (1 + n * 0.018);
 }
 const bossGrow = () => progression() ? clamp(might() / MIGHT0[clamp((dungeon ? dungeon.floor : stageOf(round)) - 1, 0, 3)], 0.85, 2.6) * (dungeon && dungeon.form || 1) : 1;
 function formAfter(e) {                                    // a boss is down: that took you... (secs = with them really fighting)
-  if (!dungeon || !e.fightN || !progression()) return; const want = e.t.mid ? 34 : 45, secs = Math.max(8, e.fightN / 60); dungeon.form = clamp((dungeon.form || 1) * Math.sqrt(clamp(want / secs, 0.6, 2)), 0.8, 1.5);
+  if (!dungeon || !e.fightN || !progression()) return; const want = e.t.mid ? 34 : 45, secs = Math.max(8, e.fightN / 60); dungeon.form = clamp((dungeon.form || 1) * Math.sqrt(clamp(want / secs, 0.6, 2)), 0.8, 1);
 }
 const maxTokens = t => Math.min(3, Math.max(1, (t || 2) + DIFF().tok + (!endlessMode && (dungeon ? dungeon.floor : stageOf(round)) >= 3 ? 1 : 0)));      // how many swing at you at once
 // how often each kind puts its guard up against a light attack (elites and bosses more)
@@ -8981,7 +8982,7 @@ function knockDown(e) {
 
 function killEnemy(e) {
   if (e.type === 'demon' && !e.dead) { if (HELL.wake(e) || REMAINS.wake(e)) return; HELL.freed(e); }      // his first death isn't one (hell.js)
-  if (e.t.boss && !e.dead && !e.crowd) formAfter(e);
+  if (e.t.boss && !e.dead && !e.crowd) { formAfter(e); LEARN.beaten(e); }
   if (!e.dead && !e.crowd) fxKO(e, player.face || 1);
   if (!e.dead && e.took) payBack(e);
   if (goreX && !e.dead && !e.crowd && !e.finLock && Math.random() < 0.3) spawnGibs(e, player.face || 1);   // EXTRA: sometimes, a big kill spills
@@ -11031,7 +11032,7 @@ function updateEnemy(e) {
         e.hasToken = true;
       }
       if (e.hasToken && e.cool <= 0) {
-        if (!e.queue.length) { const sp = bossSpecialDue(e) || NIGHTS.queue(e); if (sp) e.queue = sp; }
+        if (!e.queue.length) { const sp = bossSpecialDue(e) || NIGHTS.queue(e) || LEARN.queue(e); if (sp) e.queue = sp; }
         if (!e.queue.length) {
           if (dist > e.t.gap[1] && !e.crawl) {
             // far: sometimes commit to a ranged opener, otherwise keep closing
@@ -11989,7 +11990,7 @@ function dgLayoutProps(R) {
   if (!L) return null;
   if (R.lay === undefined || R.lay >= L.length) R.lay = (Math.random() * L.length) | 0;
   const V = L[R.lay], out = [];
-  const zones = dgClear().slice();
+  const zones = dgClear().concat(EXITS.zones(R));
   if (R.type === 'shop' || R.type === 'treasure') zones.push([140, 196, 340, 236]); if (R.type === 'arcade') zones.push(...ARC_CLEAR); zones.push(...QUEST.zones(R), ...WRONG.zones(R));
   const boss = R.type === 'boss' || R.type === 'mini';
   const put = (t, x, y) => {
@@ -12060,7 +12061,7 @@ function drawHollow(side, open) {                        // the crack in the sid
 function stepDungeon(alive) {
   const D = dungeon, R = dgRoom(), p = player;
   if (!R || D.trans || lesson || WRONG.busy()) return;
-  if (D.next > 0 && --D.next === 0) { dgStoryNext(); return; }
+  if (D.next > 0 && R.type === 'boss' && --D.next === 0 && LORE.first(() => {})) return;      // (a page off the boss; you walk out yourself: exits.js)
   if (!R.cleared) {
     const cap = R.type === 'boss' ? 2 : 3;
     if (GAMES4.dareDue()) return;                        // (first their game, then the fight)
@@ -12079,6 +12080,7 @@ function stepDungeon(alive) {
   (R.items || []).forEach(it => { if (it.nope > 0) it.nope--; if (it.reuse && (Math.abs(p.x - it.x) > 16 || Math.abs(p.y - it.y) > 12)) it.armed = true; if (it.spin > 0 && --it.spin === 0) clawResult(it); });
   // the hole down to the next floor
   if (R.type === 'boss' && !D.story && Math.abs(p.x - LW / 2) < 14 && Math.abs(p.y - 222) < 8 && p.airY < 2) { dgGo(null, 'down'); return; }
+  if (EXITS.step(p)) return;
   // the doors
   const ix = p.inX || 0, iy = p.inY || 0;
   let go = null;
@@ -12113,21 +12115,18 @@ function dgCleared(R) {
   if (R.type === 'mini' && NIGHTS.is(R)) { const [a, b] = NIGHTS.DONE[NIGHTS.who(R)]; if (D.story) banner = { a, b, t: 190, T: 190, neon: true }; A.rank(); if (find) return; dropLoot(LW / 2, (DEPTH_TOP + FLOOR_BOT) / 2, 2); return; }
   if (R.type === 'lead') { const l = leadsLeft(); D.boards = 40; banner = l ? { a: 'ONE BOARD DOWN', b: l + (l === 1 ? ' ringleader' : ' ringleaders') + ' to go', t: 170, T: 170, neon: true } : { a: 'THE LIVING ROOM IS OPEN', b: 'he is in there. go and get your house back.', t: 220, T: 220, neon: true }; A.smash('wood', 1); A.rank(); return; }
   if (R.type === 'boss' && D.story) {
-    if (ROUNDS[R.id].final) { unlockClass('swim'); endingScene(); return; }
+    if (ROUNDS[R.id].final) { unlockClass('swim'); banner = { a: "IT'S QUIET", b: 'your wife is outside. use the front door.', t: 220, T: 220, neon: true }; D.next = 230; A.rank(); return; }
     unlockClass({ 1: 'dance', 2: 'kick', 3: 'run' }[D.floor]);
-    banner = { a: { 1: 'CLASS IS OVER', 2: 'KITCHEN CLOSED', 3: 'TIMBER' }[D.floor] || 'FLOOR CLEAR', b: 'time to move on', t: 190, T: 190, neon: true }; D.next = 230; A.rank(); return;
+    banner = { a: { 1: 'CLASS IS OVER', 2: 'KITCHEN CLOSED', 3: 'TIMBER' }[D.floor] || 'FLOOR CLEAR', b: D.floor === 3 ? 'home is through the gate, whenever you are ready' : 'the door is open, whenever you are ready', t: 220, T: 220, neon: true }; D.next = 230; A.rank(); return;
   }
   if (R.type === 'boss') { banner = { a: D.floor < 4 ? 'FLOOR CLEAR' : 'THE HOUSE IS QUIET', b: D.floor < 4 ? 'a hole in the floor. jump in.' : 'walk into the light, coach', t: 200, T: 200, neon: true }; M.play(D.F.music); A.rank(); }
   else { banner = R.type === 'challenge' ? { a: 'CHALLENGE BEATEN', b: 'a prize on the stand', t: 130, T: 130, neon: true } : { a: 'ROOM CLEAR', b: 'the doors are open', t: 80, T: 80, neon: true }; A.round(); }
 }
 /* the story, between floors: the walk to the next place (the stage card), then its first room */
-function dgStoryNext() {
+function dgStoryNext(now) {                              // now = true: the screen is dark already (from the chase)
   if (LORE.first(dgStoryNext)) return;                   // (a page of the log off the boss)
   if (SECT.rideFirst(dgStoryNext)) return;               // (floor 1: they're getting away on the spin bikes)
-  const D = dungeon;
-  loot = []; dgGenFloor(D.floor + 1); ROUNDS = D.rounds; round = 0;
-  player.revived = false; player.windUsed = false;
-  state = 'stage'; stateT = 0; M.play('title');
+  const go = () => { const D = dungeon; loot = []; dgGenFloor(D.floor + 1); ROUNDS = D.rounds; round = 0; player.revived = false; player.windUsed = false; state = 'stage'; stateT = 0; M.play('title'); }; if (now === true) go(); else curtain(go, { out: 24, hold: 8, in: 30 });
 }
 const lvStep = (a, b) => lvOf(dungeon.rooms[b]) - lvOf(dungeon.rooms[a]);
 function stairSteps(n) { for (let i = 0; i < 5; i++) A.tone(n > 0 ? 170 + i * 26 : 280 - i * 26, n > 0 ? 130 + i * 20 : 200 - i * 20, 0.05, 'triangle', 0.09, i * 0.075); }
@@ -12137,7 +12136,7 @@ function dgPath(to) {
   const D = dungeon, prev = { [D.cur]: -1 }, q = [D.cur], done = r => r.visited && r.cleared; while (q.length) { const i = q.shift(); if (i === to) break; for (const [k, j] of Object.entries(D.rooms[i].n)) if (prev[j] === undefined && !dgLocked(j) && (done(D.rooms[j]) || (j === to && D.rooms[j].seen))) { prev[j] = [i, k]; q.push(j); } }
   if (prev[to] === undefined) return null; const L = []; for (let i = to; i !== D.cur; i = prev[i][0]) L.unshift([i, prev[i][1]]); return L;      // [room, the door you took into it]
 }
-function canTravel(id) { const D = dungeon, R = D.rooms[D.cur], r = D.rooms[id]; return id !== D.cur && R.cleared && r.visited && r.cleared && !D.trans && !(D.next > 0) && !lesson && !enemies.some(e => !e.dead && !e.crowd) && !!dgPath(id); }
+function canTravel(id) { const D = dungeon, R = D.rooms[D.cur], r = D.rooms[id]; return id !== D.cur && R.cleared && r.visited && r.cleared && !D.trans && !lesson && !enemies.some(e => !e.dead && !e.crowd) && !!dgPath(id); }
 function dgTravel(id) { if (!canTravel(id)) return false; const L = dgPath(id); if (mapOpen) closeMap(); dungeon.trans = { t: 0, dir: L[0][1], to: id, in: L[L.length - 1][1], up: lvStep(dungeon.cur, id) }; state = 'dgdoor'; stateT = 0; for (let i = 0; i < Math.min(4, L.length); i++) A.tone(300 + i * 60, 200 + i * 60, 0.1, 'triangle', 0.09, i * 0.07); return true; }
 const DOOR_A = 20, DOOR_B = 28;                           // through a door: walking up to it, then the new room sliding in
 function updateDgDoor() {
@@ -12229,6 +12228,7 @@ function dgDrawWorld() {
   }
   if (sUp) stairSign(LW / 2, FLOOR_BOT + 1, sUp > 0, lvName(lvOf(D.rooms[R.n.s]))[1], open);
   if (R.n.s != null) arrow(LW / 2, FLOOR_BOT + 6, 0, 1, R.n.s);
+  EXITS.draw();
   // the stands
   (R.items || []).forEach(it => {
     if (it.taken) return;
@@ -12353,6 +12353,7 @@ function planWords(r) {
   if (D.pow === 1 && POWER.fuse(r)) return ['THE FUSE BOX', 'It is on the wall in here. ' + (r.cleared ? 'Stand next to it until the lights come back.' : 'Clear the room first.')];
   if (!r.cleared) return [name, 'They’re still in there.'];
   if (r.id === WRONG.glassRoom() && D.john !== 2 && !WRONG.on()) return ['THE MIRROR', 'Somebody knocks from the inside. Hit the glass three times.'];
+  if (r.type === 'boss' && D.story) return [name, (D.floor === 4 ? 'All clear. Your wife is waiting outside: use the front door.' : 'All clear. The way out is the lit door in the back wall.') + got];
   if (r.type === 'start' && D.story && !QUEST.have(D.floor)) return [name, QUEST.riddle(D.floor)];
   if (r.type === 'shop') return [name, (items ? items + (items === 1 ? ' thing' : ' things') + ' left to buy.' : 'Sold out.') + got];
   if (r.type === 'treasure' || r.type === 'secret') return [name, (items ? 'The item is still there!' : 'You took the item.') + got];
@@ -12412,6 +12413,7 @@ function planLive(r, q) {                                // what blinks: a fight
   if (!r.cleared) F('rgba(170,20,40,' + (0.26 + 0.14 * Math.sin(mapT * 0.12)).toFixed(3) + ')', x + 1, y + 1, w - 2, h - 2);
   const left = (['treasure', 'secret', 'challenge', 'shop'].includes(r.type) && (r.items || []).some(i => !i.taken)) || planLeft(r) > 0;       // something of yours is still in there
   if (r.cleared && D0J() !== 2 && r.id === WRONG.glassRoom()) { const b = Math.sin(mapT * 0.2) > 0 ? 1 : 0, X = x + w / 2 + 6, Y = y + 2; F('#0a0714', X - 1, Y - 1, 8, 11); F('#c9a24a', X, Y, 6, 9); F(b ? '#ffffff' : '#7fa9d0', X + 1, Y + 1, 4, 7); F('#0a0714', X + 1.67, Y + 3, 1, 1); F('#0a0714', X + 3.33, Y + 3, 1, 1); }      // the mirror that knocks
+  if (r.type === 'boss' && r.cleared && dungeon.story) { const b = Math.sin(mapT * 0.16) > 0 ? 1 : 0, X = x + w * 0.76, Y = y; F('#0a0714', X - 4, Y - 2, 9, 7); F(b ? '#ffffff' : '#5fe08a', X - 3, Y - 1, 7, 5); F('#0a0714', X, Y, 1, 3); F('#0a0714', X - 1, Y + 1, 3, 1); }      // the way out
   if (left && r.cleared) { const b = Math.sin(mapT * 0.14) > 0 ? 1 : 0, X = x + w - 9, Y = y + 5 - b * 0.34; F('rgba(12,8,24,.86)', X - 2, y + 3, 8, 8); F('#ffd23f', X + 1.33, Y, 1.34, 4); F('#ffd23f', X, Y + 1.33, 4, 1.34); F('#fff6c8', X + 1.33, Y + 1.33, 1.34, 1.34); }
 }
 let PLANB = null;                                        // the plan itself is drawn once when the map opens; only what blinks is drawn every time
@@ -20933,6 +20935,109 @@ const NIGHTS = (() => {
   return { K, S, IDS, FL, NAME, COL, MUTE, LOCK, ROOM, hz, rags, news, queue, combo1, hitK, onHit, result, wind, step, drawHUD, minis, bed, is, left, who, met, meet, drawLock, locked, plan, TAGS, DONE, ALARM, ROOM_OF, again, far, enter, over, open, unmute, line, ghosts };
 })();
 
+/* ============================== THE WAY OUT ==============================
+   The owner: "instead of being forced to continue after a boss, the player has to manually walk through a door."
+   In the story every floor boss's room has a door in the back wall (`X`), shut while they're alive (`shut`), open and lit once the room is yours. Nothing moves on by itself any more: pick up what's on the
+   floor, go back to the shop, look at the map, leave when you want. `leave()` = the way on (dgStoryNext: the page off the boss, the spin bikes on floor 1, the walk to the next place), on the last floor the ending.
+   Whether it's open is read from the room (`cleared`), so a saved game comes back to an open door. Other doors in the same wall: `MORE` (the mirror door, mirror.js). */
+const EXITS = (() => {
+  const X = 356, MORE = [], LOOK = {
+    1: { sign: 'EXIT', c: '#5fe08a', door: '#6d7884', dark: '#39424c', light: '#cfe6ff' }, 2: { sign: 'BACK DOOR', c: '#5fe08a', door: '#8a3a2c', dark: '#4a1d16', light: '#ffe2ae' },
+    3: { sign: 'HOME', c: '#ffd23f', door: '#6b4a2f', dark: '#382415', light: '#ffe9b8', gate: true }, 4: { sign: 'FRONT DOOR', c: '#ffd23f', door: '#2f6f5b', dark: '#173a30', light: '#fff4d6' } };
+  let jam = 0, jamAt = 0, said = 0;
+  const here = () => { const D = dungeon; if (!D || !D.story || D.solo || D.wrong || D.cur === null || D.cur === undefined) return null; const R = D.rooms[D.cur]; return R && R.type === 'boss' ? R : null; };
+  const shut = R => !R.cleared || enemies.some(e => !e.dead && !e.crowd && e.t.boss);
+  const doors = R => [Object.assign({ x: X, go: leave, open: !shut(R) }, LOOK[dungeon.floor] || LOOK[1])].concat(MORE.map(f => f(R)).filter(Boolean));
+  const zones = R => (R && dungeon && dungeon.story && !dungeon.solo && R.type === 'boss' ? [[X - 20, 160, X + 20, 200]].concat(MORE.length ? [[LW - X - 20, 160, LW - X + 20, 200]] : []) : []);
+  function leave() {
+    if (!here() || state !== 'play' || CURT.on) return; const p = player; p.vx = p.vy = 0; A.smash('metal', 0.25); A.tone(300, 200, 0.12, 'triangle', 0.1);
+    if (ROUNDS[dungeon.cur].final) { endingScene(); return; } dgStoryNext();
+  }
+  function step(p) {                                       // once a tick, in a room that's done (from stepDungeon) -> true = he's on his way out
+    const R = here(); if (!R || !R.cleared || !['idle', 'walk', 'run'].includes(p.st)) { jam = 0; return false; } const ix = p.inX || 0, iy = p.inY || 0;
+    for (const d of doors(R)) { const near = Math.abs(p.x - d.x); if (near > 20 || iy > -0.3) continue;
+      const at = p.y < DEPTH_TOP + 8, stuck = p.y < DEPTH_TOP + 36 && Math.abs(p.y - jamAt) < 0.12; jam = stuck ? jam + 1 : 0; jamAt = p.y; if (!at && jam < 16) return false; jam = 0;
+      if (d.open) { d.go(); return true; } if (d.why && !(said > classTime)) { said = classTime + 100; d.why(); } return false; }
+    return false;
+  }
+  function draw() {
+    const R = here(); if (!R) return; const t = classTime; for (const d of doors(R)) { if (d.draw) { d.draw(d, t); continue; } door(d, t); }
+  }
+  function door(d, t) {
+    const x = d.x, y = FLOOR_TOP, w = 32, h = 46, on = d.open, k = on ? 0.75 + 0.25 * Math.sin(t * 0.09) : 0;
+    FR('#0d0a14', x - w / 2 - 3, y - h - 3, w + 6, h + 4); FR(d.dark, x - w / 2 - 2, y - h - 2, w + 4, h + 2); FR(d.door, x - w / 2 - 2, y - h - 2, w + 4, 1); FR(d.door, x - w / 2 - 2, y - h - 2, 1, h + 2);
+    if (on) {                                              // open: the light from outside, and it falls into the room
+      FR('#fff8e6', x - w / 2 + 1, y - h + 1, w - 2, h - 1); FR(d.light, x - w / 2 + 1, y - h + 1, w - 2, 12); FR('rgba(255,255,255,.55)', x - w / 2 + 8, y - h + 12, w - 16, h - 12); FR(d.door, x - w / 2 + 1, y - h + 1, 5, h - 1); FR(d.dark, x - w / 2 + 5, y - h + 1, 1, h - 1); FR('#e8e2d0', x - w / 2 + 3, y - h / 2, 1, 4);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < 4; i++) { ctx.globalAlpha = (0.13 - i * 0.028) * k; ctx.fillStyle = d.light; ctx.beginPath(); ctx.moveTo(x - w / 2 + 2, y); ctx.lineTo(x + w / 2 - 2, y); ctx.lineTo(x + w / 2 + 6 + i * 7, y + 16 + i * 10); ctx.lineTo(x - w / 2 - 6 - i * 7, y + 16 + i * 10); ctx.fill(); } ctx.restore();
+      const b = Math.sin(t * 0.13) * 2; ctx.fillStyle = d.c; ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.moveTo(x, y + 8 + b); ctx.lineTo(x - 7, y + 16 + b); ctx.lineTo(x + 7, y + 16 + b); ctx.fill(); ctx.globalAlpha = 1;
+    } else { FR(d.door, x - w / 2 + 1, y - h + 1, w - 2, h - 1); FR(d.dark, x - 1, y - h + 1, 1, h - 1); if (d.gate) for (let i = 0; i < 5; i++) FR(d.dark, x - w / 2 + 4 + i * 6, y - h + 1, 1, h - 1); else { FR(d.dark, x - w / 2 + 5, y - h + 7, 9, 13); FR(d.dark, x + 4, y - h + 7, 9, 13); } FR('#e8e2d0', x - 4, y - h / 2 + 2, 2, 5); FR('#e8e2d0', x + 3, y - h / 2 + 2, 2, 5); FR('#c62828', x - 5, y - 20, 11, 2); }
+    ctx.font = 'bold 8px monospace'; const n = Math.ceil(ctx.measureText(d.sign).width) + 9, sx = x - (n >> 1), sy = y - h - 16; FR('#0d0a14', sx - 1, sy - 1, n + 2, 12); FR(on ? '#12301f' : '#1a1a22', sx, sy, n, 10); if (on) { ctx.globalAlpha = 0.25 * k; FR(d.c, sx - 3, sy - 3, n + 6, 16); ctx.globalAlpha = 1; } ctx.textAlign = 'center'; ctx.fillStyle = on ? d.c : '#5b5b66'; ctx.fillText(d.sign, x, sy + 8); ctx.textAlign = 'left';
+  }
+  return { X, MORE, LOOK, here, doors, zones, leave, step, draw, door };
+})();
+
+/* ============================== THEY LEARN ==============================
+   The owner: "the bosses need to pose a real challenge, while not taking away the lucky buffs the player might have encountered on their run." So nothing you find makes a boss any longer (`might` counts what
+   you've LEARNED, not what you found). What makes them harder is that they've met you: beat a boss in the story and the next time round (any later run, any save) they have a new attack: one after the first win, two after the
+   second (`KNOW`; `FEAT.kos[type]` = how often you've beaten them). Every one of them can be read, and walked out of or jumped. First time in a fight: its name on the plate (`say1`). */
+const LEARN = (() => {
+  const own = o => HELL.own(o), inB = v => clamp(v, WALL_L + 12, WALL_R - 12), mid = () => (DEPTH_TOP + FLOOR_BOT) / 2, K = { force: 0 };
+  const P = (kind, wind, act, rec, pat, anim, label, o) => Object.assign({ kind, wind, act, rec, pat, anim, label }, o || {});
+  Object.assign(EMOVES, {
+    lnRope:  P('red', 26, 20, 22, 'lnRope', 'volley', 'skipping rope - jump it as it comes by'), lnClass: P('red', 24, 30, 22, 'lnClass', 'volley', 'ball class - one lane is free'),
+    lnMop:   P('red', 24, 30, 22, 'lnMop', 'jab', 'wet floor - out of the lane'), lnClock: P('red', 26, 96, 24, 'lnClock', 'jab', 'overtime - jump the hand'),
+    lnSoda:  P('red', 26, 24, 24, 'lnSoda', 'hammer', 'free refills - jump the wave'), lnCombo: P('red', 22, 30, 22, 'lnCombo', 'burger', 'combo meal - out of the ring'),
+    lnSuper: P('red', 26, 26, 24, 'lnSuper', 'pound', 'superset - two lanes, then the others'), lnDrop: P('red', 24, 40, 24, 'lnDrop', 'flex', 'drop set - keep moving, jump the rings'),
+    lnMats:  P('red', 22, 40, 22, 'lnMats', 'om', 'roll out the mats - find the free lane'), lnBreath: P('red', 26, 96, 26, 'lnBreath', 'om', 'breathe in - walk away, then jump'),
+    lnBar:   P('red', 28, 24, 24, 'lnBar', 'slam', 'walking lunges - jump the bar'), lnBins: P('white', 22, 40, 22, 'lnBins', 'sweep', 'bin day - keep changing lanes')
+  });
+  const KNOW = { flower: ['lnRope', 'lnClass'], manager: ['lnMop', 'lnClock'], bulkerBoss: ['lnSoda', 'lnCombo'], pete: ['lnSuper', 'lnDrop'], yoga: ['lnMats', 'lnBreath'], maxine: ['lnBar'], binCroc: ['lnBins'] };
+  const NAME = { lnRope: 'SKIPPING ROPE', lnClass: 'BALL CLASS', lnMop: 'WET FLOOR', lnClock: 'OVERTIME', lnSoda: 'FREE REFILLS', lnCombo: 'COMBO MEAL', lnSuper: 'SUPERSET', lnDrop: 'DROP SET', lnMats: 'ROLL OUT THE MATS', lnBreath: 'BREATHE IN', lnBar: 'WALKING LUNGES', lnBins: 'BIN DAY' };
+  Object.keys(NAME).forEach(k => { NEEDS[k] = []; });
+  Object.assign(PAT_DUR, { lnRope: 150, lnClass: 110, lnMop: 80, lnClock: 110, lnSoda: 90, lnCombo: 60, lnSuper: 100, lnDrop: 90, lnMats: 130, lnBreath: 110, lnBar: 90, lnBins: 100 });
+
+  /* something that sweeps the whole depth of the room from one wall to the other: jump it. `look` = rope, soda, bar */
+  function sweep(fromL, o) {
+    const d = fromL ? 1 : -1; return own(Object.assign({ x: fromL ? WALL_L + 4 : WALL_R - 4, y: mid(), sp: 4, warn: 34, dmg: 11, col: '#ffd23f', look: 'rope', end: null }, o, { hit: false, step(h) {
+      if (h.t < h.warn) { if (h.t === 1) A.tone(420, 620, 0.16, 'triangle', 0.07); return; } if (h.t === h.warn) A.nz({ d: 0.3, v: 0.22, f: 500, f1: 1600, type: 'bandpass', q: 0.8 }); h.x += d * h.sp; if (h.x < WALL_L || h.x > WALL_R || (h.end !== null && (h.x - h.end) * d > 0)) { h.dead = true; return; }
+      if (h.t % 4 === 0) parts.push({ x: h.x, y: rnd(DEPTH_TOP, FLOOR_BOT), vx: -d, vy: -0.6, g: 0.06, life: 14, col: h.col, s: 1 }); const p = player;
+      if (!h.hit && !p.dead && Math.abs(p.x - h.x) < 5 + h.sp / 2) { h.hit = true; if ((p.airY || 0) > 8) closeCall(h); else pHit({ x: h.x - d * 2, y: p.y }, h.label || 'rope', h.dmg, 'red', true); }
+    }, floor(h) {
+      const live = h.t >= h.warn, n = 14, a = live ? 1 : 0.35 + 0.4 * ((h.t >> 3) & 1); ctx.save(); ctx.globalAlpha = a; if (h.look === 'rope') { const pt = () => { ctx.beginPath(); for (let i = 0; i <= 16; i++) { const u = i / 16, X = h.x + Math.sin(u * Math.PI) * d * 9 + Math.sin(u * 9 + h.t * 0.5) * 1.5, Y = DEPTH_TOP - 4 + (FLOOR_BOT - DEPTH_TOP + 8) * u - (live ? Math.abs(Math.sin(u * 7 + h.t * 0.6)) * 4 : 0) - 2; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke(); }; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a0f08'; ctx.lineWidth = 6; pt(); ctx.strokeStyle = h.col; ctx.lineWidth = 3.4; pt(); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1; pt(); ctx.restore(); return; } for (let i = 0; i < n; i++) { const u = i / (n - 1), y = DEPTH_TOP - 4 + (FLOOR_BOT - DEPTH_TOP + 8) * u, x = h.x + Math.sin(u * Math.PI) * d * 9 + Math.sin(u * 9 + h.t * 0.5) * (h.look === 'soda' ? 4 : 1.5), z = live && h.look === 'rope' ? Math.abs(Math.sin(u * 7 + h.t * 0.6)) * 4 : 0;
+        if (h.look === 'soda') { FR('#1c0a06', x - 9, y - 12, 18, 14); FR('#a8562c', x - 8, y - 11, 16, 12); FR('#d98a4e', x + d * 3 - 3, y - 9, 6, 9); FR('#fff3e0', x - 8 + d * 2, y - 13, 13, 4); FR('#ffffff', x + d * 7 - 1, y - 11 + (i % 3) * 3, 2, 3); if ((i + h.t) % 5 === 0) FR('#ffffff', x + d * 6, y - 13, 2, 2); }
+        else if (h.look === 'bar') { FR('#20242a', x - 3, y - 6, 6, 6); FR('#cfd8dc', x - 2, y - 5, 4, 2); if (i === 1 || i === n - 2) { FR('#111318', x - 7, y - 17, 14, 18); FR(h.col, x - 6, y - 16, 12, 16); FR('#111318', x - 2, y - 10, 4, 4); } }
+      } ctx.restore();
+    } }));
+  }
+  const free = () => { const L = LANES(), i = L.indexOf(laneNear(player.y)); return i === 1 ? (Math.random() < 0.5 ? 0 : 2) : 1; };
+  const roll = (skip, fromL, warn, o) => LANES().forEach((y, i) => { if (i !== skip) bRoll(y, fromL, warn, o); });
+  Object.assign(PATS, {
+    lnRope(Q, t) { if (t === 1 || t === 50 || t === 96) sweep((t === 50) !== (player.x > LW / 2), { sp: 4.4 + t / 60, warn: 36, col: '#ff4fa3', label: 'skipping rope' }); },
+    lnClass(Q, t) { if (t === 1 || t === 42 || t === 80) roll(free(), t !== 42, 30, { kind: 'ball', dmg: 10, col: '#4dd0e1', label: 'gym ball', r: 9 }); },
+    lnMop(Q, t, e) { if (t === 1 || t === 34) { const y = laneNear(player.y), L = e.x < player.x; bRoll(y, L, 28, { kind: 'bucket', dmg: 11, col: '#81d4fa', label: 'mop bucket', r: 9 }); own({ step(h) { if (h.t > 28 && h.t % 9 === 0) addPuddle(inB((L ? WALL_L : WALL_R) + (L ? 1 : -1) * (h.t - 28) * 4), y, 15, 5, 'suds'); if (h.t > 100) h.dead = true; } }); } },
+    lnClock(Q, t, e) { if (t === 1) NIGHTS.line({ at: () => [e.x, e.y], a: player.x > e.x ? Math.PI * 0.8 : Math.PI * 0.2, da: (player.x > e.x ? -1 : 1) * 0.07, T: 84, warn: 20, L: 150, col: '#ffd23f', dmg: 11 }); if (t > 20 && t % 9 === 0) NIGHTS.S.tick(e.x, t % 18 === 0); e.poise = e.maxpoise; },
+    lnSoda(Q, t) { if (t === 1) sweep(player.x > LW / 2, { sp: 3.6, warn: 38, look: 'soda', col: '#d7a07a', label: 'free refill', dmg: 11 }); if (t === 52) sweep(player.x <= LW / 2, { sp: 3.6, warn: 30, look: 'soda', col: '#d7a07a', label: 'free refill', dmg: 11 }); },
+    lnCombo(Q, t) { if (t === 1) { const p = player; Q.x = p.x; Q.y = p.y; for (let i = 0; i < 7; i++) { const a = i / 8 * 6.283 + Q.t; bDrop(inB(Q.x + Math.cos(a) * 50), clamp(Q.y + Math.sin(a) * 24, DEPTH_TOP + 4, FLOOR_BOT - 4), 'burger', 9, 40 + i * 2); } } if (t === 22) bhz.push({ type: 'drop', t: 0, T: 56, x: inB(Q.x), y: Q.y, z: 260, kind: 'bigburger', dmg: 16, r: 32 }); },
+    lnSuper(Q, t) { const o = { kind: 'plate', dmg: 13, col: '#ff5252', label: 'weight plate', r: 9 }; if (t === 1) { Q.a = free(); Q.L = Math.random() < 0.5; roll(Q.a, Q.L, 32, o); } if (t === 44) roll((Q.a + 1) % 3, !Q.L, 32, o); },
+    lnDrop(Q, t) { if (t % 20 === 1 && t < 78) { const [x, y] = lead(8); bhz.push({ type: 'drop', t: 0, T: 46, x, y, z: 260, kind: 'plate', dmg: 11, r: 16, land(X, Y) { bWave(X, Y, '#ff5252', 9, 2.6); bhz[bhz.length - 1].max = 64; } }); } },
+    lnMats(Q, t) { if (t === 1 || t === 46 || t === 88) { const f = free(); LANES().forEach((y, i) => { if (i !== f) bLane(y, t === 46 ? -1 : 1, 34, 'laser', 12, { col: '#ce93d8', label: 'yoga mat', kd: true }); }); } },
+    lnBreath(Q, t, e) {                                    // everything is pulled in; then he lets it out
+      if (t === 1) { say(e.x, e.y - 90, 'AND BREATHE IN...', '#ce93d8', true); A.nz({ d: 1.4, v: 0.25, f: 300, f1: 1400, type: 'bandpass', q: 0.7 }); own({ step(h) { h.x = e.x; h.y = e.y; if (h.t > 72 || e.dead) h.dead = true; }, floor(h) { ctx.save(); ctx.strokeStyle = '#ce93d8'; ctx.lineWidth = 1.5; for (let i = 0; i < 4; i++) { const u = 1 - ((h.t / 40 + i / 4) % 1); ctx.globalAlpha = 0.5 * (1 - u) + 0.1; ctx.beginPath(); ctx.ellipse(h.x, h.y, 8 + u * 150, 3 + u * 58, 0, 0, 7); ctx.stroke(); } ctx.restore(); } }); }
+      if (t < 72) { const p = player, dx = e.x - p.x, d = Math.hypot(dx, (e.y - p.y) * 2); if (!p.dead && d > 24 && (p.airY || 0) < 4) { p.x += Math.sign(dx) * 0.95; p.y += Math.sign(e.y - p.y) * 0.28; } props.forEach(o => { if (!o.gone && o.heavy < 6 && t % 10 === 0) punt(o, Math.sign(e.x - o.x) * 1.4, 0, 0.6); }); }
+      if (t === 74 || t === 90) { if (t === 74) say(e.x, e.y - 90, '...AND OUT!', '#fff', true); bWave(e.x, e.y, t === 74 ? '#ce93d8' : '#ffffff', 12, t === 74 ? 3.4 : 4.4); shake = Math.max(shake, 7); A.heavy(0.6); }
+    },
+    lnBar(Q, t, e) { if (t === 1 || t === 48) for (const L of [true, false]) sweep(L, { x: e.x + (L ? 14 : -14), sp: 3.2, warn: 26, look: 'bar', col: '#ff4fa3', label: 'the bar', dmg: 11 }); },
+    lnBins(Q, t) { if (t % 19 === 1 && t < 80) bRoll(laneNear(player.y), (t / 19 | 0) % 2 === 0, 28, { kind: 'lid', dmg: 9, col: '#9ccc65', label: 'bin lid', r: 8, kd: false }); }
+  });
+  const know = type => { const L = KNOW[type]; return L ? L.slice(0, K.force || Math.min(L.length, (FEAT.kos || {})[type] || 0)) : []; };
+  function queue(e) {                                      // (from the moment they pick what to do next)
+    if (!KNOW[e.type] || SPECIAL || lesson || !(K.force || dungeon && dungeon.story) || dungeon && dungeon.wrong) return null; if (!e.lrn) { e.lrn = know(e.type); e.lnAt = classTime - 260; } if (!e.lrn.length) return null;
+    if (classTime - e.lnAt < (e.phase >= 2 ? 520 : 640) * bossEase()) return null; e.lnAt = classTime; e.lnN = (e.lnN || 0) + 1; const mv = e.lrn[(e.lnN - 1) % e.lrn.length]; e.lnS = e.lnS || {}; if (!e.lnS[mv]) { e.lnS[mv] = 1; bossPlate(e, 'NEW SINCE LAST TIME', NAME[mv]); } logEv('learned:' + mv); return [mv];
+  }
+  function beaten(e) { if (!dungeon || !dungeon.story || cardsOff || dungeon.solo || dungeon.wrong || !KNOW[e.type]) return; const k = FEAT.kos = FEAT.kos || {}; k[e.type] = (k[e.type] || 0) + 1; saveJSON('lastclass.feats', FEAT); }
+  return { K, KNOW, NAME, know, queue, beaten, sweep, free, roll };
+})();
+
 /* ============================== SPIN CLASS FROM HELL ==============================
    The chase between floor 1 and 2 (SECT in sections.js starts it, counts it and shows the cards; this is the ride itself). Pictures: ride_art.py -> RIDE_FX / RIDE_BG / RIDE_GEO, the
    riding poses of every class are in their own sheets (r*, instructor_frames.py), the class's bodies are taken apart and put on a bike (`body`).
@@ -21919,7 +22024,7 @@ const SECT = (() => {
   const barLeft = () => story() && dungeon.floor === 2 && !dungeon.rushed && dungeon.rooms.some(q => q.type === 'mini' && q.cleared && !NIGHTS.is(q)) && !dungeon.rooms.some(q => q.type === 'boss' && q.cleared);
   function barDue() { if (!barLeft() || state !== 'play') return false; BRAWL.load(); if (!(dungeon.rushT < 100)) dungeon.rushT = 100; if (dungeon.rushT > 60) { dungeon.rushT = 60; banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 60, T: 60, neon: true }; } return true; }      // (at the boss's door)
   const story = () => !!dungeon && dungeon.story && !cardsOff && !WRONG.on(), prize = (R, x, y) => { R.items = (R.items || []).concat([Object.assign(dgRollItem(false), { x, y, free: true })]); };
-  function rideFirst(next) { if (!story() || dungeon.floor !== 1 || dungeon.rode1) return false; dungeon.rode1 = 1; curtain(() => start('ride', { done: r => { const D = dungeon; D.cash += r.score * 2; next(); if (r.win) { const R = dungeon.rooms.find(q => q.type === 'start'); prize(R, 130, 214); } } }), { lead: 120, out: 34, in: 8, say: 'Outside: twenty spin bikes, leaving. Fast.' }); return true; }
+  function rideFirst(next) { if (!story() || dungeon.floor !== 1 || dungeon.rode1) return false; dungeon.rode1 = 1; curtain(() => start('ride', { done: r => { const D = dungeon; D.cash += r.score * 2; next(true); if (r.win) { const R = dungeon.rooms.find(q => q.type === 'start'); prize(R, 130, 214); } } }), { lead: 120, out: 34, in: 8, say: 'Outside: twenty spin bikes, leaving. Fast.' }); return true; }
   function step() { if (dungeon && dungeon.floor === 1 && dgRoom() && dgRoom().type === 'boss' && !dungeon.rode1) RIDE.load(); if (!story() || dungeon.floor !== 2 || dungeon.rushed || state !== 'play') return; const R = dgRoom(); if (!R || !R.cleared || R.type === 'boss' || dungeon.next > 0 || dungeon.trans || introCard || lootCard || LORE.pending() || !barLeft()) return; /* (also if you've already walked on) */ if (dungeon.rushT === undefined) { dungeon.rushT = 200; BRAWL.load(); } if (dungeon.rushT === 110) banner = { a: 'NOBODY LEAVES', b: 'three of them are blocking the way out', t: 105, T: 105, neon: true }; if (--dungeon.rushT > 0) return; dungeon.rushed = 1;
     curtain(() => start('bar', { done: r => { const D = dungeon; D.cash += r.score * 7; if (r.win) { D.beat = D.beat || {}; D.beat.bulkerBoss = 1; prize(dgRoom(), CX, 214); player.x = CX - 40; player.y = 224; banner = { a: 'THE WAY OUT IS OPEN', b: 'a prize on the stand', t: 130, T: 130, neon: true }; } saveCheckpoint(); } }), { lead: 90, out: 34, in: 8, say: 'Three of them are standing in front of the door.' }); }
   const toXY = t => { const r = cv.getBoundingClientRect(); return [(t.clientX - r.left) / r.width * LW, (t.clientY - r.top) / r.height * LH]; };
@@ -22945,7 +23050,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612261141', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612261506', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -23276,6 +23381,8 @@ function boot() {
   }
 
   window.__LC = {
+    get exitX() { return EXITS.X; },
+    exitDoor: which => { const R = EXITS.here(); if (!R) return null; const d = EXITS.doors(R)[which || 0]; if (!d) return null; player.x = d.x; player.y = DEPTH_TOP + 24; player.setState('idle'); return { x: d.x, open: d.open }; },
   temper: (v, only) => { if (v !== undefined) TEMPER.S.force = !!v; if (only !== undefined) TEMPER.S.only = only; return enemies.map(e => [e.type, e.tm || '-', Math.round(e.br || 0), e.st]); },
   rage(kick) { let n = 0; enemies.forEach(e => { if (!RAGE.can(e) || e.rg) return; n++; if (kick) RAGE.kick(e); else { e.rage = 100; e.rageHit = classTime + 200; } }); return n; },      // everybody who can snaps (or kicks) now
     info: () => ({ shots: shots.length, state, round, score, slowMo, paused, combo, enemies: enemies.length, queue: spawnQ.length,
