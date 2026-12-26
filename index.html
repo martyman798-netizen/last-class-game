@@ -878,6 +878,8 @@ function setupTouch() {
      action pad - unless it lands on a button. Lift it and the pad goes home. */
   const floating = () => !SET.padPos || SET.padPos === 'float';
   const onBtn = t => { const el = document.elementFromPoint(t.clientX, t.clientY); return el && el.closest && el.closest('.btn, #bPause, #bBag'); };
+  // a boss between two bodies (phases.js): a finger anywhere on the glass, black edges and all, is "go on". The stick and the pad used to eat it, and you were stuck there
+  addEventListener('touchstart', e => { if (state === 'play' && CHANGE.busy() && !paused && !menu) { A.init(); A.resume(); tapGo = true; e.preventDefault(); e.stopPropagation(); } }, { capture: true, passive: false });
   addEventListener('touchstart', e => {
     if (!floating() || ctlShown !== 3) return;
     let mine = false;
@@ -1057,6 +1059,7 @@ cv.addEventListener('pointerdown', e => {
   else if (state === 'fp') { if (e.pointerType === 'mouse') TRAIN.click(x, y, e.button); }
   else if (state === 'mini') { if (e.pointerType === 'mouse') GAMES4.click(x, y, e.button); }
   else if (mapOpen) mapTap(x, y);
+  else if (state === 'play' && CHANGE.busy()) tapGo = true;
   else if (state === 'play' && dungeon && miniMapAt(x, y)) openMap();
   else if (state === 'play' && hudButtonAt(x, y)) { const b = hudButtonAt(x, y); if (b === 'bag') bagNow(); else togglePause(); }
   else if (state === 'play' && e.pointerType !== 'mouse' && portraitTouch(e)) { /* taunt */ }
@@ -21864,7 +21867,7 @@ const CHANGE = (() => {
     classTime++; stepParts(); stepFX(); stepDepth(); MIRROR.rigs(); STACK.step(); if (shake > 0.4) shake *= 0.86; if (C.fl > 0) C.fl--; if (C.sh > 0) C.sh--; C.vt++; C.kick *= 0.9; C.drops.forEach(d => { d.t++; d.y += d.v; }); C.bar = Math.min(1, C.bar + 0.06); if (C.t % 40 === 20 && !C.view) WRONG.S.heart(0.35);
     const raw = startPressed(), go = raw && !C.was; C.was = raw; clearEdges(); eat(['space', 'enter', 'j', 'k']); const Q = SC[C.id];
     if (C.froze > 0) { C.froze--; return true; }
-    if (C.line) { const L = C.line; L.t++; if (L.n < L.s.length) { if (go && L.t > 4) L.n = L.s.length; else { L.n = Math.min(L.s.length, L.n + 0.55); if ((L.n | 0) % 3 === 0 && L.t % 3 === 0) A.tone(e.type === 'tpete' ? 150 : 330, e.type === 'tpete' ? 140 : 320, 0.03, 'triangle', 0.035); } L.at = L.t; } else if (cardsOff || C.auto || (go && L.t - L.at > 14)) { C.line = null; C.li++; } e.animT++; stepLive(e); return true; }
+    if (C.line) { const L = C.line; L.t++; if (L.n < L.s.length) { if (go && L.t > 4) L.n = L.s.length; else { L.n = Math.min(L.s.length, L.n + 0.55); if ((L.n | 0) % 3 === 0 && L.t % 3 === 0) A.tone(e.type === 'tpete' ? 150 : 330, e.type === 'tpete' ? 140 : 320, 0.03, 'triangle', 0.035); } L.at = L.t; } else if (cardsOff || C.auto || (go && L.t - L.at > 14) || L.t - L.at > 2400) { C.line = null; C.li++; } e.animT++; stepLive(e); return true; }
     C.t++; Q.at(e, C.t); e.animT++; stepLive(e); if (Q.lines[C.li] && C.t === Q.lines[C.li][0]) C.line = { s: Q.lines[C.li][1], t: 0, n: 0, at: 0 };
     if (C.t >= Q.T) finish(); return true;
   }
@@ -23938,7 +23941,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612262147', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612262230', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -24173,8 +24176,8 @@ function syncControls() {
       fb.textContent = v >= 3 ? 'SIGNATURE' : 'FINISH';
       if (v >= 3 && !sigTold) { sigTold = true; TOASTS.push({ a: 'SIGNATURE READY', b: 'full bar: FINISH next to anyone', t0: 0 }); } fb.style.opacity = v ? '1' : (TL.op || ''); if (v === 2) haptic([20, 40, 20], true); }
   }
-  const fight = (state === 'play' || state === 'door') && !paused && !menu && !scene && !mapOpen && !(CURT.on && CURT.lead);
-  const pause = (state === 'play' || state === 'door' || state === 'fp' || (state === 'mini' && GAMES4.playing())) && !menu && !scene && !mapOpen && !(CURT.on && CURT.lead);
+  const fight = (state === 'play' || state === 'door') && !paused && !menu && !scene && !mapOpen && !CHANGE.busy() && !(CURT.on && CURT.lead);      // (a boss between two bodies: every touch is "go on")
+  const pause = ((state === 'play' && !CHANGE.busy()) || state === 'door' || state === 'fp' || (state === 'mini' && GAMES4.playing())) && !menu && !scene && !mapOpen && !(CURT.on && CURT.lead);
   const key = (fight ? 1 : 0) + (pause ? 2 : 0) + (state === 'fp' || state === 'mini' ? 4 : 0);
   if (key === ctlShown) return;
   ctlShown = key;
