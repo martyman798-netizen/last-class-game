@@ -11291,7 +11291,7 @@ function updateEnemy(e) {
 function wallSplat(e) {
   if (TWIST.wall(e, e.vx)) return;
   e.wallT = 30; logEv('wall');
-  const dmg = Math.round(9 * (C().throwK || 1));
+  const dmg = Math.round(Math.max(9 * (C().throwK || 1), e.t.boss || !WEIGHT.on() ? 0 : e.maxhp * 0.12));      // (a wall is a wall on every floor)
   e.hp -= dmg; e.flash = 8; e.vx = -e.vx * 0.3;
   const wx = e.x < LW / 2 ? WALL_L : WALL_R, sy = e.y - e.h * 0.5;
   impact(wx, sy, -sgn(e.vx || 1), true); dust(wx, e.y, 8, 0);
@@ -15710,7 +15710,7 @@ function itemK(e, mv) {
   if (setOn('AIR') && (p.airY || 0) > 4) k *= 1.3;
   if (setOn('STYLE') && styleRank() >= 3) k *= 1.25;
   if (e.frozenT > 0) k *= 1.2;
-  return k * traitK(e, mv) * NIGHTS.hitK(e, mv) * MIRROR.dmgK(e);
+  return k * (e.pin ? 1.35 : 1) * traitK(e, mv) * NIGHTS.hitK(e, mv) * MIRROR.dmgK(e);
 }
 let zapN = 0;
 function itemOnHit(e, dmg, mv) {
@@ -21755,13 +21755,17 @@ const FURN = (() => {
   }
 
   // ---------- what it does to people ----------
+  /* THE ROOM PAYS OFF (step 4): a share of their health, or it would mean less and less from floor to floor. A shelf 45%, something off the ceiling 65%, a table 30% (bosses 4 / 6 / 3%). The same piece again counts half: there's always
+     something else to use. Whoever lies under it takes a third more from you, and you get your breath back. */
+  const SHARE = { crush: [0.45, 0.04], drop: [0.65, 0.06], bowl: [0.3, 0.03] };
+  function worth(e, o, dmg, what) { const s = SHARE[what], big = e.t.boss, n = Math.max(big ? dmg * 0.8 : dmg, e.maxhp * (big ? s[1] : e.champ || e.lead ? s[0] * 0.6 : s[0])); if (!o.fuse2) o.fuse2 = classTime; return Math.round(n * (classTime - o.fuse2 > 90 ? 0.5 : 1)); }
   function crush(e, o, dmg, d, what) {
-    const boss = !!e.t.boss; e.flash = 8; e.hp -= boss ? Math.round(dmg * 0.8) : dmg; impact(e.x, e.y - e.h * 0.6, d, true); if (gore && !e.t.noGore) { bloodSpray(e.x, e.y - 20, e.y, 7, d, 0.9); stainFloor(e.x, e.y, 3); }
-    A.from(e.x, () => { A.crunch(0.8); A.heavy(0.9); }); hitStop = Math.max(hitStop, 5); shake = Math.max(shake, 7); if (o.lastFrom !== 'enemy') { addCombo(); score += 140; styleAdd('furn-' + what, 18); player.super = Math.min(player.maxsuper, player.super + 6); } say(e.x, e.y - e.h, String(dmg), '#ffd23f'); logEv('furn-crush'); F.n++;
-    if (e.hp <= 0) { e.pin = what === 'bowl' ? null : o; killEnemy(e); return; }
+    const boss = !!e.t.boss; dmg = what === 'bump' ? dmg : worth(e, o, dmg, what); e.flash = 8; e.hp -= dmg; impact(e.x, e.y - e.h * 0.6, d, true); if (gore && !e.t.noGore) { bloodSpray(e.x, e.y - 20, e.y, 7, d, 0.9); stainFloor(e.x, e.y, 3); }
+    A.from(e.x, () => { A.crunch(0.8); A.heavy(0.9); }); hitStop = Math.max(hitStop, 5); shake = Math.max(shake, 7); if (o.lastFrom !== 'enemy') { addCombo(); score += 140; styleAdd('furn-' + what, 18); player.super = Math.min(player.maxsuper, player.super + (what === 'bump' ? 2 : 10)); player.stam = Math.min(player.maxstam || 100, player.stam + 20); } say(e.x, e.y - e.h, String(dmg), '#ffd23f'); logEv('furn-crush'); F.n++;
+    if (e.hp <= 0) { e.pin = what === 'bowl' || what === 'bump' ? null : o; killEnemy(e); return; }
     if (boss) { openUp(e); e.vx += d * 2; if (!(e.furT > classTime) && ['idle', 'rec', 'hurt', 'eblock'].includes(e.st)) { e.furT = classTime + 480; e.setState('stagger', 46); e.hasToken = false; e.queue = []; } return; }
     e.hasToken = false; e.queue = []; e.move = null; e.poise = e.maxpoise;
-    if (what === 'bowl') { TWIST.fling(e, d * Math.max(4.5, o.ram ? o.ram.v : 5), 3.3); return; }
+    if (what === 'bowl' || what === 'bump') { TWIST.fling(e, d * Math.max(4.5, o.ram ? o.ram.v : 5), 3.3); return; }
     e.setState('down', 118); e.pin = o; e.vx = d * 1.2; e.y = cl(Math.min(e.y, o.y - 0.4), DEPTH_TOP, FLOOR_BOT);
   }
   const reaches = (f, o, a) => { const r = Math.max(3, (a.x - f.px) * f.d), h = a === player ? 46 : a.h; return r <= H(o) * Math.sin(f.a) + 4 && r / Math.tan(Math.max(0.02, f.a)) <= h * 0.92; };
@@ -21861,7 +21865,7 @@ const FURN = (() => {
   function step() {
     if (!WEIGHT.on()) return; const k = dungeon ? dungeon.floor + ':' + dungeon.cur : 'x'; if (F.key !== k) { F.key = k; F.cool = 260; } if (F.cool > 0 && enemies.some(e => !e.dead)) F.cool--;
     for (const e of enemies) { if (e.fur && (e.dead || e.fur.ph !== 'go')) { if (e.dead) let_be(e); else doing(e); } if (e.pin) { const o = e.pin; if (o.gone || o.held || (!e.dead && e.st !== 'down')) { e.pin = null; if (!o.gone && !o.held && !e.dead) shoveOff(e, o); } else if (!e.dead && e.f === 9) shoveOff(e, o); } }
-    for (const o of props.slice()) { if (o.fall) fall(o); if (o.ram) ram(o); if (o.drop) drop(o); if (o.hung) { o.sway = (o.sway || 0) * 0.985 + Math.sin(classTime * 0.03 + o.x) * 0.0006; for (const e of enemies) if (['air', 'thrown'].includes(e.st) && e.airY > 34 && Math.abs(e.x - o.x) < o.w + 8 && Math.abs(e.y - o.y) < 14) { if (o.wn && !o.wn.gone) { crush(e, o, 10, sgn(e.x - o.x) || 1, 'bowl'); damageProp(o.wn, 99, 1); } } } }
+    for (const o of props.slice()) { if (o.fall) fall(o); if (o.ram) ram(o); if (o.drop) drop(o); if (o.hung) { o.sway = (o.sway || 0) * 0.985 + Math.sin(classTime * 0.03 + o.x) * 0.0006; for (const e of enemies) if (['air', 'thrown'].includes(e.st) && e.airY > 34 && Math.abs(e.x - o.x) < o.w + 8 && Math.abs(e.y - o.y) < 14) { if (o.wn && !o.wn.gone) { crush(e, o, 10, sgn(e.x - o.x) || 1, 'bump'); damageProp(o.wn, 99, 1); } } } }
   }
   function shoveOff(e, o) { if (e.shoved === classTime || Math.abs(o.x - e.x) > o.w + 12 || o.vz > 1) return; e.shoved = classTime; o.vz += 2.2; o.vx += (sgn(o.x - e.x) || 1) * 1.6; A.from(o.x, () => A.smash(matOf(o), 0.4)); dust(o.x, o.y, 4, 0); }
   const mine = o => !!(o.fall || o.ram || o.drop), touch = (a, b) => !(a.pin && a.pin === b || b.pin && b.pin === a);
@@ -25319,7 +25323,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612272145', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612272157', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
