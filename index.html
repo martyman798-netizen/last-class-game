@@ -951,9 +951,9 @@ function setupActionPad() {
   const flash = cls => { pad.classList.add(cls); setTimeout(() => pad.classList.remove(cls), 120); };
   const stopCharge = () => { clearTimeout(holdTimer); holdTimer = null; T.charging = false; };
   const flick = (dx, dy) => {
-    stopCharge();
+    stopCharge(); const pre = FEEL.pre(); TAP.prep = false;
     if (Math.abs(dx) >= Math.abs(dy)) {                    // sideways: punch that way
-      if (tapping()) tapPush('j', { face: sgn(dx), gap });
+      if (tapping()) tapPush('j', { face: sgn(dx), gap, pre });
       else { T.flickFace = sgn(dx); T.flickFaceT = BUF; buf.j = BUF; }
       flash(dx < 0 ? 'fl' : 'fr');
     } else if (dy < 0) { buf.space = BUF; flash('fu'); }   // up: jump
@@ -969,11 +969,11 @@ function setupActionPad() {
     const r = pad.getBoundingClientRect();
     cx = t.clientX; cy = t.clientY;                        // the gesture starts where the thumb lands
     pad.dataset.cx = r.left + r.width / 2;
-    t0 = performance.now(); armed = true; fired = false; spent = false; gap = tapping() && tapGap(); TAP.finger = tapping();
+    t0 = performance.now(); armed = true; fired = false; spent = false; gap = tapping() && tapGap(); TAP.finger = TAP.prep = tapping();
     const held = late => {
       if (fired) return;
       if (tapping() && !late && performance.now() - t0 > TAP_HOLD_MS + 45) { holdTimer = setTimeout(() => held(true), 25); return; }   // the phone stuttered: the thumb may be up already, let that news in first
-      if (tapping() && (tapOpen() || !has('charge'))) { tapPush('k', { gap }); fired = spent = true; flash('fh'); haptic(12); return; }      // tap tap HOLD: it comes out while you hold
+      const pre = FEEL.pre(); TAP.prep = false; if (tapping() && (tapOpen() || !has('charge'))) { tapPush('k', { gap, pre }); fired = spent = true; flash('fh'); haptic(12); return; }      // tap tap HOLD: it comes out while you hold
       T.charging = true; pad.classList.add('charging');
     };
     holdTimer = setTimeout(held, tapping() ? TAP_HOLD_MS : HOLD_MS);
@@ -990,11 +990,11 @@ function setupActionPad() {
   const end = e => { for (const t of e.changedTouches) if (t.identifier === id) endT(t); };
   const endT = t => {
     {
-      id = null; TAP.finger = false; TAP.upAt = performance.now();
+      const pre = FEEL.pre(); id = null; TAP.finger = TAP.prep = false; TAP.upAt = performance.now();
       knob.style.transform = 'translate(-50%,-50%)';
       pad.classList.remove('charging');
       if (T.charging) { T.chargeRelease = true; buf.k = BUF; flash('fh'); }       // let go: swing the charged heavy
-      else if (!fired && tapping()) { tapPush('j', { gap }); flash('fh'); }      // TAP pad: tap = punch
+      else if (!fired && tapping()) { tapPush('j', { gap, pre }); flash('fh'); }      // TAP pad: tap = punch
       else if (!fired && performance.now() - t0 < HOLD_MS + 40) { buf.k = BUF; flash('fh'); }   // tap: heavy
       stopCharge();
     }
@@ -4680,12 +4680,14 @@ function playerFrame(p) {
   switch (p.st) {
     case 'idle':
       if (p.charge > 0 && T.charging) return p.charge >= 1 && t % 10 < 5 ? 'hvyW2' : 'hvyW1';
+      { const q = FEEL.pose(p); if (q) return q; }
       if (p.skidT > 0) return 'skid';
       if (p.turnT > 0) return 'frontIdle';
       if ((p.prevSt === 'walk' || p.prevSt === 'run') && t < 4) return 'walkOut';
       if (p.prevSt === 'hurt' && t < 5) return 'hurtR';
       return cyc(breathe(FS[C().sheet] ? FS[C().sheet].f : {}), 14);
     case 'walk':
+      { const q = FEEL.pose(p); if (q) return q; }
       if (p.view === 'front') return gaitFrame(p, C().sheet, smooth8((FS[C().sheet] || {}).f || {}, 'frontW', 4));
       if (p.view === 'back')  return gaitFrame(p, C().sheet, smooth8((FS[C().sheet] || {}).f || {}, 'backW', 4));
       if (p.charge > 0 && T.charging) return 'hvyW1';
@@ -5600,10 +5602,10 @@ function startFinisher(p, e, sig) {
   p.finClean = !finGory(e); e.finRag = null; e.fold = null; if (rite) RITES.start(p, e);
   p.finLen = p.finMove ? FIN_MOVES[p.finMove].len : FIN_END; p.finFr = null; p.finDy = 0; p.finDir = sgn(e.x - p.x) || p.face;
   p.setState('finish', p.finLen); p.fin = e; p.iframes = p.finLen + 10;
-  slowMo = Math.max(slowMo, sig ? 24 : p.finMove ? 14 : 30); if (sig) { flashScreen = 5; shake = 6; A.tone(110, 880, 0.35, 'sawtooth', 0.12); haptic([30, 30, 60]); } focus = { x: (p.x + e.x) / 2, y: e.y - e.h * 0.5 }; M.muffle(true);   // the world holds its breath
+  const slow0 = slowMo; slowMo = Math.max(slowMo, sig ? 24 : p.finMove ? 14 : 30); if (sig) { flashScreen = 5; shake = 6; A.tone(110, 880, 0.35, 'sawtooth', 0.12); haptic([30, 30, 60]); } focus = { x: (p.x + e.x) / 2, y: e.y - e.h * 0.5 }; M.muffle(true);   // the world holds its breath
   if (has('whistle')) { p.hp = Math.min(p.maxhp, p.hp + 10); say(p.x, p.y - 92, '+10 BLOODLUST', '#ff5252'); }
   p.face = sgn(e.x - p.x) || p.face; p.vx = 0; p.vy = 0; p.blocking = false;
-  bossStop(e); e.lrag = null; e.finLock = true; e.vx = 0; e.hasToken = false; e.queue = [];
+  FEEL.finStart(p, e, slow0); bossStop(e); e.lrag = null; e.finLock = true; e.vx = 0; e.hasToken = false; e.queue = [];
   if (e.st === 'down' || e.t.boss) { e.setState('stagger', 999); }
   A.tone(200, 90, 0.1, 'square', 0.2);
 }
@@ -6298,10 +6300,10 @@ function stepTaps(p) {                                       // once a tick, bef
   if (!SET.padTold && !cardsOff && !lesson && !tutorial && SET.lessonDone && !(banner && banner.t > 0) && enemies.some(e => !e.dead && !e.crowd)) {   // someone who learned the old way: say it once
     SET.padTold = true; saveSet(); banner = { a: 'NEW: JUST TAP', b: 'tap = punch, hold = heavy, patterns = combos. the list: pause > CONTROLS', t: 330, T: 330 };
   }
-  let h = TAP.q[0];
+  TAP.pre = 0; let h = TAP.q[0];
   if (h && h.live && !(buf[h.k] > 0)) { TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }          // used
   else if (h && ++h.age > 45) { if (h.live) buf[h.k] = 0; TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }
-  if (h) { h.live = true; buf[h.k] = 60; TAP.gap = !!h.gap; TAP.far = !!h.face; if (h.face) { T.flickFace = h.face; T.flickFaceT = 3; } }
+  if (h) { h.live = true; buf[h.k] = 60; TAP.gap = !!h.gap; TAP.pre = h.pre || 0; TAP.far = !!h.face; if (h.face) { T.flickFace = h.face; T.flickFaceT = 3; } }
   if (h || TAP.finger || p.st === 'attack') TAP.idle = 0;
   else TAP.idle++;
   const was = TAP.waited; TAP.waited = !TAP.finger && tapGap();
@@ -9224,7 +9226,7 @@ function tauntPay(p) {
   if (near.length >= 3) featDone('showoff');
 }
 // in the Wrong Gym a hit does less, but it leaves THE SICKNESS behind (wrong.js)
-function hitPlayer(e, mv) { if (!WRONG.sickOn(mv)) return hitPlayer0(e, mv); const r = hitPlayer0(e, Object.assign({}, mv, { dmg: mv.dmg * WRONG.SICK.dmg, frac: (mv.frac || 0) * WRONG.SICK.dmg })); WRONG.infect(r, mv); return r; }
+function hitPlayer(e, mv) { FEEL.S.me = 1; if (!WRONG.sickOn(mv)) return hitPlayer0(e, mv); const r = hitPlayer0(e, Object.assign({}, mv, { dmg: mv.dmg * WRONG.SICK.dmg, frac: (mv.frac || 0) * WRONG.SICK.dmg })); WRONG.infect(r, mv); return r; }
 function hitPlayer0(e, mv) {
   const p = player;
   if (p.god) return 'ignore';
@@ -9397,6 +9399,7 @@ function stepHurl(p) {
 }
 function updatePlayer() {
   const p = player;
+  if (p.hs > 0 && FEEL.hold(p)) { clearEdges(); return; }              // his own punch just landed: he and whoever he hit stand still for a moment (feel.js)
   p.maxstam = (C().pool || 100) + perk('lungs'); stepClassTrait(p); trackSteps(p);
   p.anim += (p.st === 'walk' ? 0.24 : 0.09);
   p.animT++;
@@ -9488,7 +9491,7 @@ function updatePlayer() {
   const mag = Math.hypot(ix, iy);
   if (mag > 1) { ix /= mag; iy /= mag; }
 
-  stepTaps(p);
+  stepTaps(p); FEEL.ready(p, air);
   if (T.flickFaceT > 0) T.flickFaceT--;
   // holding the action pad still winds up a heavy; it builds only while you're free to act
   const canWind = !air && (p.st === 'idle' || p.st === 'walk' || p.st === 'run') && !p.carry;
@@ -9536,7 +9539,7 @@ function updatePlayer() {
     if (p.f <= 0) p.setState('idle');
     stepPhysics(p); clearEdges(); return;
   }
-  if (p.st === 'finish') { updateFinisher(p); stepPhysics(p); clearEdges(); return; }
+  if (p.st === 'finish') { updateFinisher(p); FEEL.fin(p); stepPhysics(p); clearEdges(); return; }
   if (p.st === 'down') {
     p.iframes = Math.max(p.iframes, 2); if (p.hurl > 0) stepHurl(p);
     if (p.f <= 0) { p.setState('idle'); p.iframes = 26; }
@@ -9953,6 +9956,7 @@ function startChain(kind, threat, air) {
   p.chainT = 34 + perk('combo');
   if (CLS === 'cyc' && p.cad > 0) mv = Object.assign({}, mv, { rec: Math.max(3, Math.round(mv.rec * (1 - p.cad * 0.015))) });
   { const k = (C().atk || 1) * (1 + (CLS === 'run' && passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)); if (k !== 1 && !air) mv = Object.assign({}, mv, { wind: Math.max(2, Math.round(mv.wind / k)), rec: Math.max(3, Math.round(mv.rec / k)) }); }   // quick hands, or heavy ones
+  if (!air) mv = FEEL.quick(p, mv, kind);                 // the thumb was down already: that much of the wind-up is done
   p.move = mv;
   p.hitSet = new Set();
   p.hitLanded = false;
@@ -11362,13 +11366,13 @@ function update() {
     if (slowMo % 3) { clearEdges(); return; }
   }
   if (artSlowFrame()) return;               // a combo art: half speed, presses wait for the next frame
-  if (comboT > 0) { comboT--; if (comboT === 0) combo = 0; }
+  if (comboT > 0 && !FEEL.frozen()) { comboT--; if (comboT === 0) combo = 0; }
 
   classTime++;
-  A.at = player.x; updatePlayer(); A.at = null;
+  A.at = player.x; updatePlayer(); A.at = null; FEEL.mine();
   enemies.forEach(e => { e._px = e.x; e._py = e.y; });
   if (witchT > 0) witchT--;
-  if (!(witchT > 0) || classTime % 3 === 0) { pressOn(); enemies.forEach(e => { A.at = e.x; updateEnemy(e); }); A.at = null; }
+  if (!(witchT > 0) || classTime % 3 === 0) { pressOn(); enemies.forEach(e => { if (FEEL.still(e)) return; A.at = e.x; updateEnemy(e); FEEL.theirs(e); }); A.at = null; }
   if (lesson && state === 'play') stepLesson();
   if (tutorial && state === 'play') {
     if (tutorial.done) { if (--tutorial.done <= 0) { tutorial = null; flowOff = false; state = 'title'; stateT = 0; titleSel = titleItems().indexOf('NEW GAME'); M.play('title'); enemies = []; } }
@@ -11377,7 +11381,7 @@ function update() {
   enemies.forEach(e => {
     e.mvx = (e.mvx || 0) * 0.7 + (e.x - e._px) * 0.3;
     e.mvy = (e.mvy || 0) * 0.7 + (e.y - e._py) * 0.3;
-    if (FS[e.sprName] && (!(witchT > 0) || classTime % 3 === 0)) stepLive(e);       // the pose: limbs glide, bodies rock
+    if (FS[e.sprName] && (!(witchT > 0) || classTime % 3 === 0) && FEEL.posed(e)) stepLive(e);       // the pose: limbs glide, bodies rock
   });
   const stillHere = [];
   enemies.forEach(e => {
@@ -11395,8 +11399,9 @@ function update() {
     if (bodies.length > BODY_CAP) bodies.sort((a, b) => b.deadT - a.deadT).slice(0, bodies.length - BODY_CAP).forEach(e => { e.fadeT = 1; });
   }
 
-  if (!(witchT > 0) || classTime % 3 === 0) stepShots();
-  stepPickups(); stepParts(); stepFX(); stepItems(); stepTraits(); stepChamps(); stepMotion(); stepDepth(); stepFeet(player, true); enemies.forEach(e => { if (massOf(e) < 2.2) stepFeet(e, false); }); stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  if ((!(witchT > 0) || classTime % 3 === 0) && !FEEL.frozen()) stepShots();
+  stepPickups(); stepParts(); stepFX(); stepItems(); stepTraits(); stepChamps(); stepMotion(); stepDepth(); stepFeet(player, true); enemies.forEach(e => { if (massOf(e) < 2.2) stepFeet(e, false); }); if (!FEEL.frozen()) stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  FEEL.rest();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
   if (treeReq) { treeReq = false; if (state === 'play' && progression() && !(dungeon && !dungeon.story)) openTree(); }
@@ -13308,7 +13313,7 @@ function chromaLayer(c, from) {                         // a half-size copy of '
 }
 function chromaTint(c, col) { const g = c.getContext('2d'); g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); }
 function drawChroma() {
-  if (state === 'play' && (hitStop >= 6 || impactFrame > 0)) CHROMA.t = Math.max(CHROMA.t, 7);
+  if (state === 'play' && (FEEL.hs() >= 6 || impactFrame > 0)) CHROMA.t = Math.max(CHROMA.t, 7);
   if (CHROMA.t <= 0) return; CHROMA.t--;
   if (SET.flash === false || ATQ.mid || CLEAN_SHOT || ATM_OFF || (ARTX & 32)) return;
   const d = Math.max(1, Math.round(RES * 1.6 * CHROMA.t / 7));
@@ -20998,6 +21003,84 @@ const BLOK = (() => {
   return { S, win, tired, soonest, catching, perfect, stunned, sendBack, step, dodgedBlue, draw, reset() { S.back = []; S.dodged = 0; } };
 })();
 
+/* ======================= SNAPPIER HANDS =======================
+   Three things, all about how the game answers your thumbs:
+   1. A HIT ONLY STOPS THE TWO IN IT. `hitStop` used to freeze the whole room on every punch (a fifth of a fight stood still). Now a freeze that starts with a
+      punch is moved over to him and whoever he hit (`a.hs`), the rest of the room goes on: bodies keep flying, things keep rolling, people keep walking.
+      Fair: he can't answer while he's frozen, so nobody's warning runs out meanwhile either (swings, shots and boss hazards wait: `still`, `frozen`), PUNISH windows
+      are paid back, and pressing BLOCK cuts his own freeze short. The really big ones (`ALL` ticks and up: parries, full charges, a boss going down, clashes, explosions) still stop the room.
+   2. THE PUNCH STARTS WHEN YOU TOUCH, not when you let go. A finger on the attack pad = he gathers for it straight away (`ready`, `p.prep`); what it becomes (tap, hold, swipe)
+      is only known when the finger moves or lifts, and by then the wind-up is already behind him (`quick` takes those ticks off).
+   3. A FINISHER YOU KNOW IS QUICKER. The first time you see one it plays as it was made; after that, on regulars, at one and a half times the speed and with less slow motion. Bosses, elites and champions: always in full.
+   Test mode: finishers in full unless FEEL.S.force. */
+const FEEL = (() => {
+  const S = { me: 0, force: false, off: false }, ALL = 11, PREP = 11;
+  const now = a => a.hsAt === classTime;                                  // the tick of the hit itself: everything still moves once, so the pose of the hit is what freezes
+  const give = (a, h) => { a.hs = Math.max(a.hs || 0, h); a.hsAt = classTime; };
+  const pace = () => slowMo > 0 ? 3 : ART.slow > 0 ? 2 : 1;                 // (in slow motion the world only moves now and then: the freeze must not get longer for it)
+  const frozen = () => !!player && player.hs > 0 && !now(player);
+  const swinging = e => e.st === 'tele' || e.st === 'act';
+  // after his turn: what he hit
+  function mine() {
+    const p = player, h = hitStop; S.me = 0; if (S.off || h <= 0 || h >= ALL || p.st === 'finish' || state !== 'play') return;
+    hitStop = 0; give(p, h); if (p.hitSet) p.hitSet.forEach(e => { if (e && e.t && e.flash > 2 && !e.finLock) give(e, h); });
+  }
+  // after one of theirs
+  function theirs(e) {
+    const h = hitStop; if (S.off || h <= 0 || state !== 'play') return; if (h >= ALL) { S.me = 0; return; }
+    hitStop = 0; if (S.me) { S.me = 0; give(player, h); give(e, h); } else give(e, Math.min(h, 4));       // (a body hitting the floor, a crash: only they feel it)
+  }
+  // at the end of a tick: things that broke, things that hit you
+  function rest() {
+    if (S.off || hitStop <= 0 || hitStop >= ALL || state !== 'play') { S.me = 0; return; }
+    if (S.me && player.st !== 'finish') { give(player, hitStop); hitStop = 0; } else if (hitStop <= 5) hitStop = 0; S.me = 0;
+  }
+  function still(e) {                                                      // does this one stand still this tick?
+    if (e.hs > 0 && now(e)) return false;
+    if (e.hs > 0) { if (e.finLock || e.held) { e.hs = 0; return false; } e.hs = Math.max(0, e.hs - pace()); return true; }
+    return frozen() && !e.dead && !e.finLock && swinging(e);
+  }
+  const posed = e => !(e.hs > 0 && !now(e)) && !(frozen() && swinging(e));       // may the pose move on?
+  function hold(p) {                                                       // him: true = he stands still this tick
+    const blk = held('h') || held('shift') || T.block;
+    if (blk && !p.blkHeld || T.blockEdge) { p.hs = 0; return false; }              // you can always get out of your own punch to block
+    p.hs = Math.max(0, p.hs - pace()); enemies.forEach(e => { if (e.punT > classTime) e.punT++; }); return true;
+  }
+  // ---- the thumb is down
+  function ready(p, air) {
+    if (!(TAP.prep && tapOn() && !air && !p.carry && ['idle', 'walk', 'run'].includes(p.st))) { p.prep = 0; return; }
+    p.prep = Math.min(PREP, (p.prep || 0) + 1);
+    if (p.prep === 2 && p.st !== 'run' && Math.abs(p.inX || 0) < 0.3) {              // nobody told him which way: he looks at the nearest one
+      const L = enemies.filter(e => !e.dead && !e.crowd && !e.finLock && Math.abs(e.y - p.y) < 46 && Math.abs(e.x - p.x) < 96).sort((a, b) => Math.hypot(a.x - p.x, (a.y - p.y) * 1.6) - Math.hypot(b.x - p.x, (b.y - p.y) * 1.6));
+      if (L.length && Math.abs(L[0].x - p.x) > 4) p.face = sgn(L[0].x - p.x);
+    }
+  }
+  const pre = () => player && player.prep || 0;
+  function pose(p) {                                                       // the first bit of the punch that's coming
+    if (!(p.prep > 1) || p.st === 'run') return null;
+    if (p.weapon) return null; const st = STEP[styleChain()[0]]; const tl = (st && st.tl) || moveTL('l1'); if (!tl || !tl.wind) return null; const q = tl.wind[Math.min(tl.wind.length - 1, p.prep > 4 ? 1 : 0)]; return Array.isArray(q) ? q[0] : q;
+  }
+  function quick(p, mv, kind) {                                            // take off what he has already done
+    const n = TAP.pre || 0; TAP.pre = 0; if (!n) return mv;
+    const least = p.lunge ? 3 : kind === 'heavy' || mv.art ? Math.max(5, Math.ceil(mv.wind * 0.55)) : 2; if (mv.wind <= least) return mv;
+    return Object.assign({}, mv, { wind: Math.max(least, mv.wind - n) });
+  }
+  // ---- finishers
+  const count = () => SET.finSeen || (SET.finSeen = {});
+  function finStart(p, e, slow0) {
+    p.finQ = 0; const key = p.envFin ? 'at ' + p.envFin.type : p.finMove || 'classic ' + CLS; if (cardsOff && !S.force) return;
+    const big = e.t.boss || e.t.elite || e.champ || e.t.rival || e.t.mid, seen = count()[key];
+    if (!seen) { count()[key] = 1; saveSet(); }
+    if (big || !seen) return;
+    p.finQ = 1; slowMo = Math.min(slowMo, Math.max(slow0, 5));
+  }
+  function fin(p) {
+    if (!p.finQ || p.st !== 'finish') return; if (++p.finQ % 2 && p.f > 0) { p.f--; updateFinisher(p); }
+    if (hitStop > 4) hitStop = 4; if (slowMo > 14 && !(focus && focus.clear)) slowMo = 14;
+  }
+  return { S, ALL, mine, theirs, rest, still, posed, frozen, hold, ready, pre, pose, quick, finStart, fin, hs: () => Math.max(hitStop, player && player.hs || 0) };
+})();
+
 /* ======================= A FIGHT YOU CAN SEE =======================
    The owner: "the screen can clutter away the fight ... constrict the particles or make them heavier so they move away quicker?"
    CALM.k = 0 (nobody left to fight) .. 1 (a real fight), always on its way, never a jump. While it's up:
@@ -24749,7 +24832,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612271049', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612271348', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -24991,7 +25074,7 @@ function syncControls() {
   ctlShown = key;
   document.body.classList.toggle('noctl', !fight);
   document.body.classList.toggle('nopause', !pause); document.body.classList.toggle('fp', state === 'fp' || state === 'mini');
-  if (!fight) { T.dx = T.dy = 0; T.block = false; T.whistle = false; T.charging = false; tapClear(); TAP.finger = false; }
+  if (!fight) { T.dx = T.dy = 0; T.block = false; T.whistle = false; T.charging = false; tapClear(); TAP.finger = TAP.prep = false; }
 }
 function fit() {
   const wrap = document.getElementById('wrap');
