@@ -3447,7 +3447,7 @@ function collideProps(a) {
           a.vx *= 0.35;
         }
       } else {
-        a.y = o.y + sgn(oy || 1) * od;
+        a.y = o.y + sgn(oy || 1) * od; if (a === player && a.vy * oy < 0 && Math.abs(a.vy) > 0.15 && WEIGHT.body(o)) { a.vy = WEIGHT.shoveY(o, a.vy); continue; }
         if (o.heavy < 9) o.vy += -sgn(oy || 1) * 0.3;
         a.vy *= 0.35;
       }
@@ -3762,13 +3762,13 @@ function propArt(o, lit) {
   }
 }
 function drawProp(o) {
-  if (WEIGHT.body(o) && o.cz !== undefined) { WEIGHT.draw(o); return; }
   const x = Math.round(o.x), y = Math.round(o.y - o.z);
   if (o.mkey && !o.gone) MIRROR.glint(o, x, y);
   if (o.secret && !o.gone && classTime % 140 < 10) {    // the glint that gives it away
     const gx = x + Math.round(o.w * 0.4), gy = y - o.h + 2, k = classTime % 140 < 5 ? 1 : 0;
     ctx.fillStyle = '#fff6c8'; ctx.fillRect(gx, gy - 3 - k, 1, 7 + 2 * k); ctx.fillRect(gx - 3 - k, gy, 7 + 2 * k, 1); ctx.fillStyle = '#fff'; ctx.fillRect(gx, gy, 1, 1);
   }
+  if (WEIGHT.ours(o)) { WEIGHT.draw(o); return; }
   ctx.fillStyle = 'rgba(0,0,0,.22)';
   if (!o.flat) { ctx.beginPath(); ctx.ellipse(o.x, o.y, o.w * 0.9, 3.5, 0, 0, 7); ctx.fill(); }
   if (o.type === 'limb' && o.img) {
@@ -5131,7 +5131,7 @@ const ENV_FIN = {
 function envFor(e) {
   let best = null, bd = 1e9;
   props.forEach(o => {
-    if (o.gone || o.held || !ENV_FIN[o.type]) return;
+    if (o.gone || o.held || !ENV_FIN[o.type] || o.down || o.z > 6) return;
     const dx = Math.abs(o.x - e.x) - o.w, dy = Math.abs(o.y - e.y) - o.d;
     if (dx < 34 && dy < 20 && dx + dy < bd) { bd = dx + dy; best = o; }
   });
@@ -9789,7 +9789,7 @@ function tryGrab() {
     if (d < gR && Math.abs(e.y - p.y) < gY && d < bd) { bd = d; best = e; kind = 'foe'; }
   });
   if (!best) props.forEach(o => {
-    if (o.gone || o.heavy > 9 || o.held) return;
+    if (o.gone || o.heavy > 9 || o.held || o.thrown > 42 && o.lastFrom !== 'foe') return;       // (not what you threw this very moment: against a wall it came straight back into your hands)
     const d = Math.abs(o.x - p.x) + (WEIGHT.body(o) ? Math.abs(o.z + o.h / 2 - 26) * 0.6 + (o.z > 58 ? 99 : 0) : 0);
     if (d < 38 && Math.abs(o.y - p.y) < 20 && d < bd) { bd = d; best = o; kind = 'prop'; }
   });
@@ -10198,7 +10198,7 @@ function mantleTarget(p, ix, iy, grounded) {
   const zf = (p.baseZ || 0) + p.airY;
   let best = null;
   for (const o of props) {
-    if (o.gone || o.held || !STAND.has(o.type)) continue;
+    if (o.gone || o.held || !STAND.has(o.type) || WEIGHT.holds(o) === false) continue;
     if (zf >= o.h - 0.5 || zf < o.h - 60) continue;                     // already above it / can't reach the edge
     if (grounded && o.h - zf < 8) continue;                             // that low you just step or jump on
     const dx = p.x - o.x, dy = p.y - o.y;
@@ -10873,6 +10873,7 @@ function updateEnemy(e) {
   if (e.liveT > 0) e.liveT--;
   if ((e.airY || 0) > 0 && !(e.vault && e.st === 'idle') && !['air', 'thrown', 'held', 'tele', 'act'].includes(e.st)) { e.airY = Math.max(0, e.airY - 3); e.lf = null; }
   if (e.finLock) { e.animT++; if (e.f > 0) e.f--; return; }     // being finished
+  if (e.vault && !e.dead) BRAIN.over(e);                             // on their way over something: whatever else they had in mind (showing off, a word to you) they come down first
   if (player.st === 'finish' && player.finMove && (FIN_MOVES[player.finMove].sig || FIN_MOVES[player.finMove].calm) && !e.dead && !e.crowd
       && (player.finLen - player.f) < FIN_MOVES[player.finMove].hit && ['idle', 'enter', 'tele', 'act', 'rec', 'eblock'].includes(e.st)) {
     if (e.st !== 'idle') e.setState('idle');                          // a signature stops the room: they back off and watch
@@ -11387,7 +11388,7 @@ function update() {
   A.at = player.x; updatePlayer(); A.at = null; FEEL.mine();
   enemies.forEach(e => { e._px = e.x; e._py = e.y; });
   if (witchT > 0) witchT--;
-  if (!(witchT > 0) || classTime % 3 === 0) { pressOn(); enemies.forEach(e => { if (FEEL.still(e)) return; A.at = e.x; updateEnemy(e); FEEL.theirs(e); }); A.at = null; }
+  if (!(witchT > 0) || classTime % 3 === 0) { pressOn(); enemies.forEach(e => { if (FEEL.still(e)) return; A.at = e.x; WEIGHT.S.by = 'enemy'; updateEnemy(e); WEIGHT.S.by = null; FEEL.theirs(e); }); A.at = null; }
   if (lesson && state === 'play') stepLesson();
   if (tutorial && state === 'play') {
     if (tutorial.done) { if (--tutorial.done <= 0) { tutorial = null; flowOff = false; state = 'title'; stateT = 0; titleSel = titleItems().indexOf('NEW GAME'); M.play('title'); enemies = []; } }
@@ -21144,26 +21145,29 @@ return module.exports; };
    The rest of the game doesn't know about it: it goes on reading and writing o.x / o.vx / o.vz / o.rotV and the body's r.vx / r.vz / r.rotV. Whatever somebody else changed since the last tick is a push
    (`take`), and after the step everything is written back (`give`). So punches, throws, explosions and patterns work without knowing.
    Everything has a mass in kilos (`kilos`), a person is 75. Nothing is nailed down but what hangs or is flat: a table slides, a locker topples, a stack comes down, and a body lies the way it fell, with a waist and five loose limbs.
-   For now only in THE WEIGHT ROOM (`dungeon.weight`; ?weight=1 behind the address), so the owner can try it before it goes everywhere. */
+   Tried first in THE WEIGHT ROOM (`dungeon.weight`; ?weight=1 behind the address); the owner: "this felt very right", so it's in every room of the crawl, in ENDLESS and in the lesson. Only the old straight campaign the tests
+   use (no `dungeon`, test mode) still has the simple physics. What's bolted down (`FIXED`) is in the world too, but doesn't move. */
 const WEIGHT = (() => {
   const K = 20, V = 60 / K, G = 0.42, S = { force: false, quiet: false, cost: 0, n: 0 }, Kq = { force: false };                      // K px = one unit; px a tick x V = units a second
   try { if (new URLSearchParams(location.search).get('weight')) Kq.force = true; } catch (e) { /* no address to read */ }
   let P = null, W = null, room = null, recs = new Map(), wallKey = '', FL = null, tick = 0;
-  const on = () => S.force || !!(dungeon && dungeon.weight);
-  const HANGS = new Set(['bag', 'rig', 'mat', 'limb']), TOPS = new Set(['bench', 'table', 'dtable', 'prep', 'console']), ROUND = new Set(['ball', 'sball', 'plate']);
+  const on = () => !S.off && (S.force || !!dungeon || !cardsOff);
+  const FIXED = new Set(['rig', 'lamppost', 'hydrant', 'shelter', 'counter', 'fence', 'tmach', 'sink']), WHEELS = new Set(['trolley', 'roller', 'hchair']), KG = { car: 420, dumpster: 150, washer: 90, fridge: 95 };
+  const HANGS = new Set(['bag', 'mat', 'limb']), TOPS = new Set(['bench', 'table', 'dtable', 'prep', 'console', 'ctable']), ROUND = new Set(['ball', 'sball', 'plate']);
   const DENS = { metal: 0.042, wood: 0.04, fabric: 0.035, glass: 0.045, clay: 0.05, plastic: 0.03, paper: 0.02 };
   const loose = o => !o.gone && !o.held && !o.flat && !HANGS.has(o.type);
-  const kilos = o => o.kg || (o.kg = o.heavy < 9 ? 4 + o.heavy * 13 : clamp((o.W0 || o.w) * 2 * (o.H0 || o.h) * (DENS[matOf(o)] || 0.05), 14, 160));
-  const body = o => on() && recs.get(o) || null;
+  const kilos = o => o.kg || (o.kg = KG[o.type] || (o.heavy < 9 ? 4 + o.heavy * 13 : clamp((o.W0 || o.w) * 2 * (o.H0 || o.h) * (DENS[matOf(o)] || 0.05), 14, 160)));
+  const body = o => { if (!on()) return null; const r = recs.get(o); return r && !r.fixed ? r : null; }, ours = o => o.cz !== undefined && !o.held && on();
   const vec = (x, y) => new P.Vec2(x, y);
 
   // ---- the world
   function world() {
     if (!P) { P = PLANCK(); const was = P.Fixture.prototype.shouldCollide; P.Fixture.prototype.shouldCollide = function (q) { const a = this.getBody().rec, b = q.getBody().rec; return near(a, b) && was.call(this, q); }; P.Settings.velocityThreshold = 1.6; P.Settings.linearSleepTolerance = 0.16; P.Settings.angularSleepTolerance = 0.16; }
-    if (W && room === (dungeon || W)) return; W = new P.World({ gravity: vec(0, G * 3600 / K), allowSleep: true }); room = dungeon || W; recs = new Map(); wallKey = '';
+    if (W && room === (dungeon || W)) return; W = new P.World({ gravity: vec(0, G * 3600 / K), allowSleep: true }); room = dungeon || W; recs = new Map(); wallKey = ''; FL = null;
+    W.on('pre-solve', c => { const a = c.getFixtureA(), b = c.getFixtureB(), q = a.getBody() === FL ? b : b.getBody() === FL ? a : null; if (!q) return; const r = q.getBody().rec; c.setFriction(r && r.slip ? 0.05 : Math.sqrt(a.getFriction() * b.getFriction())); });      // wet, greasy or frozen floor
     W.on('post-solve', (c, imp) => { let j = 0; for (const n of imp.normalImpulses) j += n || 0; const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody(); j /= V; note(a.rec, j, c, b.rec); note(b.rec, j, c, a.rec); });
   }
-  function near(a, b) { if (!a || !b || a.wall || b.wall) return true; if (a.e && b.e) return a.e !== b.e && Math.abs(a.o.y - b.o.y) < 6; return Math.abs(a.o.y - b.o.y) < (a.d + b.d) * 0.8; }
+  function near(a, b) { if (!a || !b || a.wall || b.wall) return true; if (a.skip && a.skip.has(b.o) || b.skip && b.skip.has(a.o)) return false; if (a.e && b.e) return a.e !== b.e && Math.abs(a.o.y - b.o.y) < 6; return Math.abs(a.o.y - b.o.y) < (a.d + b.d) * 0.8; }
   function note(r, j, c, other) { if (!r || r.wall) return; if (j > r.hit) { r.hit = j; const m = c.getWorldManifold(null); r.hx = m && m.points[0] ? m.points[0].x * K : r.o.x; r.hz = m && m.points[0] ? -m.points[0].y * K : 0; r.nx = m ? Math.abs(m.normal.x) : 0; r.by = other; } }
   function walls() {
     const k = WALL_L + ',' + WALL_R; if (k === wallKey) return; wallKey = k; if (FL) W.destroyBody(FL);
@@ -21172,15 +21176,20 @@ const WEIGHT = (() => {
   }
 
   // ---- things
+  // standing in each other: laid out that way, or put down there. They don't burst apart, they just don't touch until they're clear of each other
+  const inside = (o, q, y) => Math.abs((y === undefined ? o.y : y) - q.y) < (o.d + q.d) * 0.8 && Math.abs(o.x - q.x) < o.w + q.w - 1 && o.z < q.z + q.h - 1.5 && q.z < o.z + o.h - 1.5;
+  function apart(r) { let n = 0; for (const q of r.skip) if (!recs.has(q) || !inside(r.o, q)) { r.skip.delete(q); n++; } if (n) for (let f = r.b.getFixtureList(); f; f = f.getNext()) f.refilter(); if (!r.skip.size) r.skip = null; }
+  const blocked = (o, y) => { for (const [q, r] of recs) if (!r.e && q !== o && inside(o, q, y) && !inside(o, q)) return true; return false; };      // something in the way, deeper into the room or nearer
   function make(o) {
-    if (o.W0 === undefined) { o.W0 = o.w; o.H0 = o.h; } const w = o.W0, h = o.H0, m = kilos(o), hz = o.cz !== undefined && o.rot ? o.cz : o.z + h / 2;
-    const b = W.createDynamicBody({ position: vec(o.x / K, -hz / K), angle: o.rot || 0, angularDamping: 0.5, linearDamping: 0.05 }), F = (sh, area) => b.createFixture(sh, { density: 1, friction: ROUND.has(o.type) ? 0.5 : 0.55, restitution: o.type === 'sball' ? 0.6 : o.type === 'ball' ? 0.25 : 0.06 });
+    if (o.W0 === undefined) { o.W0 = o.w; o.H0 = o.h; } const w = o.W0, h = o.H0, m = kilos(o), hz = o.cz !== undefined && o.rot ? o.cz : o.z + h / 2, fixed = FIXED.has(o.type);
+    const b = W.createBody({ type: fixed ? 'static' : 'dynamic', position: vec(o.x / K, -hz / K), angle: o.rot || 0, angularDamping: 0.5, linearDamping: 0.05 }), F = (sh, area) => b.createFixture(sh, { density: 1, friction: ROUND.has(o.type) ? 0.5 : WHEELS.has(o.type) ? 0.07 : 0.55, restitution: o.type === 'sball' ? 0.6 : o.type === 'ball' ? 0.25 : 0.06 });
     if (ROUND.has(o.type)) F(new P.Circle(vec(0, 0), Math.min(w, h / 2) / K));
     else if (TOPS.has(o.type)) { const t = 6, lx = w * 0.78; F(new P.Box(w / K, t / 2 / K, vec(0, (-h / 2 + t / 2) / K), 0)); for (const s of [-1, 1]) F(new P.Box(2.6 / K, (h - t) / 2 / K, vec(s * lx / K, t / 2 / K), 0)); }
     else F(new P.Box(w / K, h / 2 / K));
+    const r = { o, b, d: o.d, m, hit: 0, was: null, fixed }; b.rec = r; for (const [q, s] of recs) if (!s.e && inside(o, q)) (r.skip = r.skip || new Set()).add(q); recs.set(o, r); if (fixed) return r;
     const k = m / b.getMass(); for (let f = b.getFixtureList(); f; f = f.getNext()) f.setDensity(k); b.resetMassData();
     b.setLinearVelocity(vec(o.vx * V, -o.vz * V)); b.setAngularVelocity((o.rotV || 0) * 60);
-    const r = { o, b, d: o.d, m, hit: 0, was: null }; b.rec = r; recs.set(o, r); keep(r); return r;
+    if (!o.vx && !o.vz && !o.rotV && !(o.z > 0) && !o.rot) b.setAwake(false); o.cz = hz; keep(r); return r;      // (a room starts at rest)
   }
   function keep(r) { const o = r.o; r.was = [o.x, o.z, o.vx, o.vz, o.rotV, o.y]; }
   function take(r) {                                                        // what the rest of the game did to it since last time
@@ -21189,17 +21198,18 @@ const WEIGHT = (() => {
     const dx = o.vx - q[2], dz = o.vz - q[3], dw = o.rotV - q[4];
     if (Math.abs(dx) + Math.abs(dz) > 0.02) { const v = b.getLinearVelocity(); b.setLinearVelocity(vec(v.x + dx * V, v.y - dz * V)); woke = true; }
     if (Math.abs(dw) > 0.002) { b.setAngularVelocity(b.getAngularVelocity() + dw * 60); woke = true; }
-    if (Math.abs(o.vy) > 0.04) { o.y = clamp(o.y + o.vy, DEPTH_TOP + 2, FLOOR_BOT); o.vy *= o.z < 1 ? 0.84 : 0.985; } else o.vy = 0;
+    if (Math.abs(o.vy) > 0.04) { const y = clamp(o.y + o.vy, DEPTH_TOP + 2, FLOOR_BOT); if (blocked(o, y)) o.vy *= -0.3; else o.y = y; o.vy *= o.z < 1 ? 0.84 : 0.985; } else o.vy = 0;
     if (r.y === undefined || Math.abs(o.y - r.y) > 1) { if (r.y !== undefined) { for (let f = b.getFixtureList(); f; f = f.getNext()) f.refilter(); woke = true; } r.y = o.y; }
     if (woke) { b.setAwake(true); const v = b.getLinearVelocity(); if (Math.abs(v.x) > 15 * V || v.y < -9.5 * V) b.setLinearVelocity(vec(clamp(v.x, -15 * V, 15 * V), Math.max(v.y, -9.5 * V))); }      // nothing goes through the roof
   }
   function give(r) {
-    const o = r.o, b = r.b; if (!b.isAwake()) { if (o.vx || o.vz || o.rotV) { o.vx = o.vz = o.rotV = 0; keep(r); } return; }
+    const o = r.o, b = r.b; if (r.skip) apart(r); if (!b.isAwake()) { if (o.vx || o.vz || o.rotV) { o.vx = o.vz = o.rotV = 0; keep(r); } return; }
     const p = b.getPosition(), v = b.getLinearVelocity(), a = b.getAngle(), c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), q = ROUND.has(o.type);
-    o.x = p.x * K; o.cz = -p.y * K; o.rot = a; o.vx = v.x / V; o.vz = -v.y / V; o.rotV = b.getAngularVelocity() / 60;
+    o.x = p.x * K; o.cz = -p.y * K; o.rot = a; o.down = s > 0.6 && !q; o.vx = v.x / V; o.vz = -v.y / V; o.rotV = b.getAngularVelocity() / 60;
     o.w = q ? o.W0 : o.W0 * c + o.H0 / 2 * s; o.h = q ? o.H0 : o.H0 * c + o.W0 * 2 * s; o.z = Math.max(0, o.cz - o.h / 2); if (Math.abs(o.vx) < 0.02) o.vx = 0; if (Math.abs(o.vz) < 0.05) o.vz = 0; keep(r);
   }
-  function drop(o) { const r = recs.get(o); if (!r) return; recs.delete(o); if (r.parts) { r.parts.forEach(b => W.destroyBody(b)); } else { W.destroyBody(r.b); if (!o.gone) { o.w = o.W0; o.h = o.H0; if (o.held) { o.rot = 0; o.cz = undefined; } } } }
+  function drop(o) { const r = recs.get(o); if (!r) return; recs.delete(o); if (r.parts) { r.parts.forEach(b => W.destroyBody(b)); } else { W.destroyBody(r.b); if (o.held && !o.gone) upright(o); } }
+  function upright(o) { if (o.W0 === undefined) return; o.w = o.W0; o.h = o.H0; o.rot = 0; o.cz = undefined; o.down = false; }      // picked up (what stays behind in another room stays the way it lies)
 
   // ---- people: a chest and a pelvis, joined at the waist, and whatever limbs they still have
   function takes(e, r) {                                                    // is this body ours? (called every tick by the ragdoll code)
@@ -21254,14 +21264,15 @@ const WEIGHT = (() => {
     }
     const o = r.o, v = j / r.m; if (v < 0.9) return; r.cool = 6; const big = clamp(r.m / 70, 0.25, 1.4);
     A.from(o.x, () => A.smash(matOf(o), clamp(v * 0.13 * Math.sqrt(big), 0.12, 1))); if (r.by && r.by.wall && r.nx < 0.5 && v > 1.6) { dust(o.x, o.y, Math.round(2 + v * big), sgn(o.vx)); if (r.m > 60 && v > 2) { shake = Math.max(shake, 3 + v * big); floorBreak(o.x, o.y, clamp(v * big * 0.12, 0.2, 0.9)); } }
+    if (r.by && r.by.wall && r.nx > 0.7 && v > 2.2 && o.lastFrom !== 'enemy') { dgKnock(o.x, o.y, 1.5); if (v * r.m > 60) wallBreak(o.x, o.y - o.cz, clamp(v * big * 0.14, 0.2, 0.9)); }
     const dmg = 0.42 * j / Math.sqrt(r.m) * (o.heavy > 9 ? 0.55 : 1); if (o.hp > 0 && dmg > 5 && tick - (o.kgHit || -99) > 5) { S.quiet = true; HITZ = clamp(r.hz - o.z, 1, o.H0 - 1); try { damageProp(o, Math.round(dmg), sgn(o.x - r.hx) || 1); } finally { S.quiet = false; HITZ = null; } }
   }
   function ragHitWall(e, r, v) { const m = massOf(e); ragWall(e, Object.assign({}, r, { sit: { d: 1, t: 0 } })); A.land(true); shake = Math.max(shake, Math.min(9, 3 + v * m)); dust(e.x, e.y - r.z, 6, sgn(-r.vx)); if (gore && !e.t.noGore) stainFloor(e.x, e.y, 3); }
   // things on the move hurt whoever is standing there: the heavier and the faster, the more
   function hurt(o) {
-    const r = recs.get(o); if (!r || !r.b.isAwake() || o.lastFrom === 'enemy' && !(o.thrown > 0)) return; const top = Math.hypot(o.vx, o.vz) + Math.abs(o.rotV) * o.H0; if (top < 1.6) return;
+    const r = recs.get(o); if (!r || r.fixed || !r.b.isAwake() || o.lastFrom === 'enemy' && !(o.thrown > 0)) return; const top = Math.hypot(o.vx, o.vz) + Math.abs(o.rotV) * o.H0; if (top < 1.6) return;
     for (const e of enemies) {
-      if (e.dead || e.crowd || e.held || e.finLock || e.hitByProp > 0 || ['down', 'getup', 'thrown', 'air', 'techroll'].includes(e.st) || (o.byFoe === e && o.foeT > 36)) continue;
+      if (e.dead || e.held || e.finLock || e.hitByProp > 0 || ['down', 'getup', 'thrown', 'air', 'techroll'].includes(e.st) || (o.byFoe === e && o.foeT > 36) || (o.byBody === e && o.byBodyT > classTime) || (e.crowd && o.lastFrom === 'crowd')) continue;
       if (Math.abs(e.x - o.x) > o.w + 9 || Math.abs(e.y - o.y) > o.d + 10 || o.z > e.h || o.z + o.h < (e.airY || 0)) continue;
       const p = r.b.getLinearVelocityFromWorldPoint(vec(e.x / K, -clamp(o.cz, 4, e.h) / K)), vx = p.x / V, vz = -p.y / V, sp = Math.hypot(vx, vz); if (sp < 1.5 || vx * (e.x - o.x) < 0 && vz > -1) continue;
       hurtBy(e, o, Math.sqrt(0.5 * r.m * sp * sp) * (o.thrown > 0 ? 0.95 * (C().throwK || 1) * (1 + perk('throw')) : 0.8), sgn(vx) || 1, r, sp);
@@ -21277,14 +21288,14 @@ const WEIGHT = (() => {
 
   // ---- hooks for the rest of the game
   function knock(o, dmg, dir) {                                             // damageProp: a blow to something heavy moves it as well, from where it landed
-    if (S.quiet) return; const r = body(o); if (!r) return; o.kgHit = tick; if (o.heavy < 9) return; o.lastFrom = 'player'; const j = Math.min(dmg, 60) * 4.6 * V, z = o.z + (HITZ === null ? o.H0 * 0.7 : clamp(HITZ - o.z, 2, o.H0)); r.b.applyLinearImpulse(vec(j * dir, -j * 0.12), vec(o.x / K, -z / K), true);
+    if (S.quiet) return; const r = body(o); if (!r) return; o.kgHit = tick; if (o.heavy < 9) return; o.lastFrom = S.by || 'player'; const j = Math.min(dmg, 60) * 4.6 * V, z = o.z + (HITZ === null ? o.H0 * 0.7 : clamp(HITZ - o.z, 2, o.H0)); r.b.applyLinearImpulse(vec(j * dir, -j * 0.12), vec(o.x / K, -z / K), true);
   }
   function punch(o, vx, vy, vz, from) {                                     // punt: lighter things fly, and turn because they're hit above or below their middle
     const r = body(o); if (!r) return false; const k = 1 / Math.max(0.6, o.heavy), z = HITZ === null ? o.cz + o.H0 * 0.18 : clamp(HITZ, o.z + 1, o.z + o.h); take(r); o.vy += (vy || 0) * k; r.b.applyLinearImpulse(vec(vx * k * V * r.m, -(vz || 0) * k * V * r.m), vec(o.x / K, -z / K), true); give(r); o.hitT = 12; o.flash = 5; o.lastFrom = from || null; return true;
   }
-  function blast(x, y, pw) { if (!on()) return; const R = 60 + pw * 26; for (const r of recs.values()) { const o = r.o, dx = o.x - x, z = r.e ? r.r.sk.cz : o.cz || 10, d = Math.hypot(dx, (o.y - y) * 2); if (d > R || (!r.e && o.heavy < 9)) continue; const j = (1 - d / R) * (260 + pw * 330) * V; (r.b || r.up).applyLinearImpulse(vec(sgn(dx || 1) * j, -j * 0.8), vec(o.x / K, (-z + 5) / K), true); } }
+  function blast(x, y, pw) { if (!on()) return; const R = 60 + pw * 26; for (const r of recs.values()) { if (r.fixed) continue; const o = r.o, dx = o.x - x, z = r.e ? r.r.sk.cz : o.cz || 10, d = Math.hypot(dx, (o.y - y) * 2); if (d > R || (!r.e && o.heavy < 9)) continue; const j = (1 - d / R) * (260 + pw * 330) * V; (r.b || r.up).applyLinearImpulse(vec(sgn(dx || 1) * j, -j * 0.8), vec(o.x / K, (-z + 5) / K), true); } }
   function crash(e) {                                                       // thrown, and there's furniture in the way: from here on it's one body against another
-    if (!on() || !e.lrag || !e.lrag.sk) return false;
+    if (!on() || !e.lrag || !e.lrag.sk || e.type === 'demon') return false;
     const o = props.find(o => recs.has(o) && !o.gone && o.byBody !== e && Math.abs(o.x + o.vx - e.x) < o.w + 11 && (o.x - e.x) * e.flyV > 0 && Math.abs(o.y - e.y) < (o.d + 5) * 0.8 && e.airY < o.z + o.h + 4 && e.airY + 22 > o.z); if (!o) return false;
     const v = clamp(e.flyV, -11, 11), vz = clamp(e.airV, -5, 3), hard = kilos(o) > 30; if (hard) { e.hp -= 8; e.flash = 8; A.crunch(0.7); shake = Math.max(shake, 6); hitStop = Math.max(hitStop, 4); } o.lastFrom = 'player'; o.byBody = e; o.byBodyT = classTime + 90;
     e.airV = 0; e.airY = 0; e.dropH = 0; if (e.hp <= 0) killEnemy(e); else e.setState('down', 80); const q = e.rag || e.lrag; if (e.lrag) flyLand(e); delete q.fly; q.vx = v; q.vz = vz; q.vy = 0; q.px = undefined; q.syncVx = undefined; q.grounded = false; e.vx = v; return true;
@@ -21294,25 +21305,30 @@ const WEIGHT = (() => {
     const r = body(o); if (!r) return 0; const w = over(o), v = vx * clamp(30 / (r.m + w), 0.16, 0.8), u = r.b.getLinearVelocity(), want = (v + sgn(v) * 0.24 * (1 + 2 * w / r.m)) * V; if (Math.abs(u.x) < Math.abs(want) || u.x * v < 0) { r.b.setLinearVelocity(vec(want, u.y)); r.b.setAwake(true); if (tick % 14 === 0 && r.m > 14) A.from(o.x, () => A.smash(matOf(o), 0.12)); } return v;
   }
 
+  function shoveY(o, vy) {                                                  // the same, away from you or towards you
+    const r = body(o); if (!r) return 0; const v = vy * clamp(30 / (r.m + over(o)), 0.2, 0.8), y = o.y + v; if (y < DEPTH_TOP + 2 || y > FLOOR_BOT || blocked(o, y)) return 0; for (const q of recs.keys()) if (q.z > o.z + 5 && q.cz > o.cz && Math.abs(q.x - o.x) < o.w + 3 && Math.abs(q.y - o.y) < (o.d + q.d) * 0.8) q.y += v;
+    o.y = y; if (tick % 14 === 0 && r.m > 14) A.from(o.x, () => A.smash(matOf(o), 0.12)); return v;
+  }
   const holds = o => { const r = body(o); if (!r) return null; if (!o.solid || ROUND.has(o.type)) return false; const q = Math.abs(o.rot || 0) % (Math.PI / 2); return Math.min(q, Math.PI / 2 - q) < 0.14; };      // can he stand on it? (null = not ours: the old rule)
   function nudge(a, o) {                                                    // loose things he can walk through get kicked along
     if (a !== player || !(Math.abs(a.vx) > 0.4) || (a.airY || 0) > 4 || (a.baseZ || 0) > 0 || !body(o) || o.z > 24 || Math.abs(o.x - a.x) > o.w + 3 || Math.abs(o.y - a.y) > o.d + 3 || (o.x - a.x) * a.vx < 0) return; shove(o, a.vx * 1.15);
   }
 
   function step() {                                                         // from stepProps, once a tick
-    if (!on()) { if (W) { recs.forEach((r, o) => { if (r.b && !o.gone) { o.w = o.W0; o.h = o.H0; } }); W = null; recs = new Map(); } return; }
+    if (!on()) { if (W) { recs.forEach((r, o) => { if (r.b && !o.gone) upright(o); }); W = null; recs = new Map(); } return; }
     world(); walls(); tick++; const t0 = performance.now();
     const list = new Set(props); for (const [o, r] of recs) { if (r.e) { if (r.seen < tick - 1 || !enemies.includes(o)) { drop(o); if (!o.dead && o.fold && o.fold.drape) o.fold = null; } } else if (!list.has(o) || !loose(o)) drop(o); }
-    for (const o of props) if (loose(o)) { const r = recs.get(o); if (r) take(r); else make(o); }
+    for (const o of props) if (loose(o)) { const r = recs.get(o); if (!r) make(o); else if (!r.fixed) take(r); }
     for (const r of recs.values()) { if (r.e) { takeP(r); const q = r.r; if (!r.e.dead && q.off && q.z > 5 && r.up.isAwake() !== undefined) { const d = q.on ? sgn(r.e.x - q.on.x) || 1 : 1; for (const b of r.parts) { b.setAwake(true); const v = b.getLinearVelocity(); if (Math.abs(v.x) < 2.2 * V) b.setLinearVelocity(vec(v.x + d * 0.3 * V, v.y)); } } } if (r.cool > 0) r.cool--; r.hit = 0; }
+    { const ice = TWIST.id() === 'ice'; for (const [o, r] of recs) if (!r.fixed) r.slip = ice || (puddles.length > 0 && wetUnder(o)); }
     W.step(1 / 60, 8, 4);
-    for (const r of recs.values()) if (r.e) { if (r.up.isAwake() && r.parts.every(b => b.m_sleepTime > 0.8)) r.parts.forEach(b => b.setAwake(false)); giveP(r); } else give(r);      // (joints that push a little keep the engine from calling it a day)
+    for (const r of recs.values()) if (r.e) { if (r.up.isAwake() && r.parts.every(b => b.m_sleepTime > 0.8)) r.parts.forEach(b => b.setAwake(false)); giveP(r); } else if (!r.fixed) give(r);      // (joints that push a little keep the engine from calling it a day)
     for (const r of [...recs.values()]) thud(r);
     S.cost += (performance.now() - t0 - S.cost) * 0.02;
   }
   function draw(o) {                                                        // it turns about its middle, wherever that is by now
-    const x = Math.round(o.x), y = Math.round(o.y - o.cz), w = o.w, h = o.h, a = Math.max(0.06, 0.24 - o.z * 0.004); ctx.fillStyle = 'rgba(0,0,0,' + a.toFixed(2) + ')'; if (o.z < 3 || o.vz) { ctx.beginPath(); ctx.ellipse(o.x, o.y, w * 0.95, 3.5, 0, 0, 7); ctx.fill(); }
-    ctx.save(); ctx.translate(x, y); const q = Math.round(o.rot / 0.05) * 0.05; if (Math.abs(q) > 0.04) ctx.rotate(q); ctx.translate(0, Math.round(o.H0 / 2)); if (o.wob) ctx.rotate(o.wob * 0.5); o.w = o.W0; o.h = o.H0;
+    const q = Math.round((o.rot || 0) / 0.05) * 0.05, flat = Math.abs(q) <= 0.04, x = Math.round(o.x), y = Math.round(o.y - o.cz), w = o.w, h = o.h, a = Math.max(0.06, 0.24 - o.z * 0.004); ctx.fillStyle = 'rgba(0,0,0,' + a.toFixed(2) + ')'; if (o.z < 3 || o.vz) { ctx.beginPath(); ctx.ellipse(o.x, o.y, w * 0.95, 3.5, 0, 0, 7); ctx.fill(); }
+    ctx.save(); if (flat) ctx.translate(x, Math.round(o.y - o.cz + o.H0 / 2)); else { ctx.translate(x, y); ctx.rotate(q); ctx.translate(0, Math.round(o.H0 / 2)); } if (o.wob) ctx.rotate(o.wob * 0.5); o.w = o.W0; o.h = o.H0;
     try { const lit = o.flash > 0 && o.flash % 2 === 0, sk = o.dents && propSkin(o); if (sk) ctx.drawImage(lit ? variant(sk, 'white') : sk.img, -sk.hw, -sk.up, sk.W, sk.H); else propBody(o, lit); } finally { o.w = w; o.h = h; ctx.restore(); }
   }
 
@@ -21336,7 +21352,7 @@ const WEIGHT = (() => {
     D.rooms[0].cleared = false; spawnQ = WAVES[D.wn % WAVES.length].slice(); spawnDelay = 40; banner = { a: 'AGAIN', b: 'round ' + (D.wn + 1), t: 90, T: 90 };
   }
   function open() { Kq.force = false; ngPlus = false; tutorial = null; endlessMode = false; dgWant = 'w:1'; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
-  return { S, K: Kq, on, body, takes, hurt, knock, punch, blast, crash, shove, nudge, holds, step, draw, enter, open, again, furnish, kilos, recs: () => recs };
+  return { S, K: Kq, FIXED, on, body, ours, shoveY, takes, hurt, knock, punch, blast, crash, shove, nudge, holds, step, draw, enter, open, again, furnish, kilos, recs: () => recs };
 })();
 
 /* ======================= A FIGHT YOU CAN SEE =======================
@@ -21431,7 +21447,7 @@ const BRAIN = (() => {
     e.vault = { x0: e.x, y0: e.y, x1, y1, t: 0, T: Math.round(20 + Math.min(16, h * 0.3)), h: Math.min(62, h * 0.55 + 14) }; e.wp = null; e.sqT = 6; dust(e.x, e.y, 3, 0); A.from(e.x, () => A.jump()); logEv('vault'); return true;
   }
   function over(e) {                                       // called instead of walking while they're on their way over. false = not (any more)
-    const v = e.vault; if (!v) return false; if (e.st !== 'idle' || e.dead) { e.vault = null; return false; } const k = ++v.t / v.T, q = k * k * (3 - 2 * k); e.x = v.x0 + (v.x1 - v.x0) * q; e.y = v.y0 + (v.y1 - v.y0) * q; e.airY = Math.sin(Math.min(1, k) * Math.PI) * v.h; e.vx = 0; if (Math.abs(v.x1 - v.x0) > 6) e.face = sgn(v.x1 - v.x0);
+    const v = e.vault; if (!v) return false; if (e.st !== 'idle' || e.dead) { e.vault = null; return false; } if (v.at === classTime) return true; v.at = classTime; const k = ++v.t / v.T, q = k * k * (3 - 2 * k); e.x = v.x0 + (v.x1 - v.x0) * q; e.y = v.y0 + (v.y1 - v.y0) * q; e.airY = Math.sin(Math.min(1, k) * Math.PI) * v.h; e.vx = 0; if (Math.abs(v.x1 - v.x0) > 6) e.face = sgn(v.x1 - v.x0);
     if (k >= 1) { e.vault = null; e.vaultT = classTime + 50; e.airY = 0; landThud(e, 0.7); } return true;
   }
   function boot(e, tx, ty) {                               // something light in front of their feet: out of the way with it
@@ -21980,9 +21996,9 @@ const BMX = (() => {
   }
   // up the wall: rides at the nearest one, up it, and comes off it at you (superman is next in the queue)
   function wall(e, m) {
-    const w = e.wr && e.wr.id === m ? e.wr : (e.wr = { id: m, s: nearWall(e), up: 0 }), X = wallX(w.s); e.face = w.s;
+    const w = e.wr && e.wr.id === m ? e.wr : (e.wr = { id: m, s: nearWall(e), up: 0, n: 0 }), far = w.lx !== undefined && Math.abs(e.x - w.lx) < 1; w.lx = e.x; w.n = far && !w.up ? w.n + 1 : 0; if (w.n > 7) w.X = e.x; const X = w.X === undefined ? wallX(w.s) : w.X; e.face = w.s;      // (a wardrobe in the way: then he goes up that)
     if (Math.abs(X - e.x) > 5 && !w.up) { e.x += sgn(X - e.x) * 6.4; if (classTime % 3 === 0) smoke(e.x - w.s * 20, e.y, -w.s, 1); if (e.f < 14) e.f = 14; return; }
-    if (!w.up) { w.up = 1; e.f = 14; A.land(true); crackWall && crackWall(w.s < 0 ? WALL_L : WALL_R); shake = Math.max(shake, 4); }
+    if (!w.up) { w.up = 1; e.f = 14; A.land(true); if (w.X === undefined) crackWall(w.s < 0 ? WALL_L : WALL_R); shake = Math.max(shake, 4); }
     w.up++; e.x = X; e.airY = e.wz = Math.min(66, w.up * 5.6); if (w.up % 2) dust(e.x + w.s * 8, e.y - e.airY, 1, -w.s);
     if (e.f <= 1) { e.queue = e.queue.filter(q => q === 'superman'); if (!e.queue.length) e.queue = ['superman']; e.setState('idle'); startEMove(e, e.queue.shift()); }
   }
@@ -25090,7 +25106,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612271425', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612272116', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
