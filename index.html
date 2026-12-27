@@ -3122,6 +3122,7 @@ function stepFX() {
   stepLiquids(); stepBlasts();
   if (state === 'play' && !player.dead) liquidOn(player, true);
   enemies.forEach(e => { if (!e.dead && !e.crowd) liquidOn(e, false); });
+  CALM.ofx1();
   for (const f of ofx) {
     f.life--;
     if (f.k === 'chunk' || f.k === 'piece') {
@@ -3165,11 +3166,11 @@ function stepFX() {
 
 const FIRE_COLS = ['#ffffff', '#fff59d', '#ffd23f', '#ff9800', '#ff5722', '#8d3a1a', '#4e342e'];
 function drawPiece(f, X, Y) { ctx.save(); ctx.translate(X, Y - (f.z > 0 ? 0 : 1)); ctx.rotate(Math.round(f.rot / 0.26) * 0.26); ctx.drawImage(f.img, -f.w / 2, -f.h / 2); ctx.restore(); }
-function drawFX(back) {
+function drawFX(back, low) {                                // low = the pass behind everybody (only while CALM.back())
   if (!ofx.length) return;
-  const lit = [];
+  const lit = [], calm = CALM.back();
   for (const f of ofx) {
-    if (!!f.bk !== !!back) continue;
+    if (low ? !CALM.under(f) : calm && CALM.under(f) || !!f.bk !== !!back) continue;
     const t = f.life / f.max, X = Math.round(f.x), Y = Math.round(f.y - (f.z || 0));
     if (f.k === 'piece') { drawPiece(f, X, Y); continue; }
     if (f.k === 'chunk') {
@@ -4287,6 +4288,7 @@ function atl(at, key) {
   const T = key[0], stamp = (im, col) => { const t = tint(im, col); for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.drawImage(t, x, y); };
   if (T === 't') { g.drawImage(at.v.p, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = key.slice(1); g.fillRect(0, 0, at.W, at.H); }
   else if (T === 'k') stamp(at.v.p, '#140c1e');
+  else if (T === 'd') { g.drawImage(at.v.p, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(24,16,38,.5)'; g.fillRect(0, 0, at.W, at.H); }      // dead: a shade darker than the living (CALM)
   else if (T === 'r') stamp(atl(at, 'k'), key.slice(1));
   else if (T === 'l') { for (const q in at.v) if (q[0] === 'l') { atDrop(at.v[q]); delete at.v[q]; } g.drawImage(at.v.p, 0, 0); g.globalAlpha = 0.35; g.drawImage(rimOf(at.v.p, key.slice(1)), 0, 0); }
   else if (T === 'n') {                                                                    // 'n1#aaaaaa#bbbbbb'
@@ -4304,7 +4306,7 @@ const bodyKey = mode => mode ? (AT_MODE[mode] || (mode[0] === '#' ? 'r' + mode :
 const neonKey = f => nightOn() && NIGHT.N && !(ARTX & 8) && !ATQ.low ? 'n' + (f > 0 ? 1 : 0) + hex6(NIGHT.N.a) + hex6(NIGHT.N.b) : 'k';
 function warmAtlas(name) {                                 // someone walks in: make their sheets, one a frame, before they're needed
   const s = FS[name]; if (!s || !s.meta.joints || s.warmed) return; s.warmed = true;
-  for (const k of [null, () => bodyKey(), () => neonKey(1), () => neonKey(-1), () => 't#ffffff', () => 'r#4fc3f7', () => 'r#ff2b2b']) ATQ2.push([name, k]);
+  for (const k of [null, () => bodyKey(), () => neonKey(1), () => neonKey(-1), () => 't#ffffff', () => 'r#4fc3f7', () => 'r#ff2b2b', () => 'd']) ATQ2.push([name, k]);
 }
 function stepAtlas() { atTick++; const q = ATQ2.shift(); if (!q) return; const at = atlasOf(q[0]); if (at && q[1]) atl(at, q[1]()); }
 
@@ -4483,7 +4485,7 @@ function skelAtlas(e, mode, sk, rig) {
     if (k === 'body') { if (e.fold) foldBody(at, im, fi, rig, e, sk, put); else if (sp) atSpine(at, im, fi, at.li.body, -(rig.tcx + AT_PAD) * S, -(rig.tcy + AT_PAD) * S, sp, LVK); else put(im, k, e.x, e.y - sk.cz, sk.ang, rig.tcx, rig.tcy); continue; }
     for (let i = 0; i < rig.limbs.length; i++) { const l = rig.limbs[i], q = sk.L[i]; if (l.k === k && q.X !== null) { const rot = q.th - (f === 1 ? l.a0 : Math.PI - l.a0); if (!bend(im, k, LV_I[k], q.X, q.Y, rot, l.px, l.py)) put(im, k, q.X, q.Y, rot, l.px, l.py); break; } } } };
   if (INKME && (!mode || mode === 'red' || mode === 'white') && !BIGHEAD) all(atl(at, 'k'));
-  all(atl(at, mode ? bodyKey(mode) : 'p')); DC.setTransform(T); return true;
+  all(atl(at, mode ? bodyKey(mode) : e.dead && e.deadT > 16 && !CALM.S.off && !e.drag && player.st !== 'finish' ? 'd' : 'p')); DC.setTransform(T); return true;
 }
 
 // where a limb joins the body, in world space, for the frame being shown
@@ -4750,7 +4752,7 @@ function canDo(e, m) {
 function pickMoves(e, list, near) {
   if (e.crawl) return near ? ['crawlbite'] : []; if (e.t.bike) list = list.filter(q => q[0] !== 'wallr' || BMX.can(e, 'wallr'));
   const options = list.map(pt => pt.filter(m => canDo(e, m))).filter(pt => pt.length);
-  if (options.length) return pick(options).slice();
+  if (options.length) return pick(BRAIN.lean(e, options)).slice();
   return near ? ['headbutt'] : [];
 }
 
@@ -7189,7 +7191,7 @@ function bossRest(e) {                                         // how long befor
 }
 function bossFollow(e) {                                       // a combo is over: straight into another?
   if (!e.t.str || e.followed || e.phase < 2 || SPECIAL || player.dead || player.st === 'down' || (e.move && (e.move.special || e.move.roar))) return null;
-  if (Math.random() > (e.last ? 0.6 : e.phase === 3 ? 0.48 : 0.3) * TEMPER.bossOn(e) / bossEase()) return null;
+  if (Math.random() > (e.last ? 0.85 : e.phase === 3 ? 0.62 : 0.34) * TEMPER.bossOn(e) / bossEase()) return null;
   const dist = Math.abs(player.x - e.x), q = dist > e.t.gap[1] ? pickMoves(e, e.t.far, false) : pickMoves(e, e.t.near, true);
   if (!q.length) return null; e.followed = true;
   const m = EMOVES[q[0]]; if (m.dmg && !m.dash && dist > m.reach - 6) q.unshift(e.t.str.dash);
@@ -8449,7 +8451,7 @@ function sparks(x, y, dir, n, big) {                      // a flat fan of spark
   for (let i = 0; i < n; i++) parts.push({ x, y, bk: true, vx: dir * rnd(1.4, big ? 5.5 : 3.6), vy: rnd(-1.9, 0.7), g: 0.13, life: rnd(12, 24), col: pick(['#ffd23f', '#ff6b35', '#fff']), s: rnd(1, big ? 2.2 : 1.6) });
 }
 function impact(x, y, dir, big) {
-  const bk = !!(player && sgn(x - player.x) === sgn(dir) && Math.abs(x - player.x) < 90);      // his own hit: everything goes behind him
+  const bk = !!(player && (sgn(x - player.x) === sgn(dir) && Math.abs(x - player.x) < 90 || Math.abs(x - player.x) < 34));      // his own hit, or one he takes: everything goes behind him, never over his face
   parts.push({ star: true, x, y, bk, life: big ? 8 : 6, max: big ? 8 : 6, r: big ? 13 : 8, g: 0, vx: 0, vy: 0, big });
   const n = big ? 9 : 5;
   for (let i = 0; i < n; i++) {
@@ -8925,7 +8927,7 @@ function playerHit(e, mv) {
   }
   const flexing = e.armorT > 0;
   const punish = !e.crowd && e.punT > classTime && ['idle', 'rec', 'hurt'].includes(e.st);                     // PUNISH: you blocked, dodged or jumped their swing: it's your turn, and it hurts
-  if (punish && !e.punSaid) { e.punSaid = true; p0.stam = Math.min(p0.maxstam, p0.stam + 18); say(e.x, e.y - e.h - 18, 'PUNISH x' + (e.punK || 1.6), '#7fffd4', true); A.tone(700, 1100, 0.1, 'triangle', 0.08); logEv('punish'); }
+  if (punish && !e.punSaid) { e.punSaid = true; p0.stam = Math.min(p0.maxstam, p0.stam + 18); say(e.x, e.y - e.h - 18, 'PUNISH x' + (Math.round((e.punK || 1.6) * 10) / 10), '#7fffd4', true); A.tone(700, 1100, 0.1, 'triangle', 0.08); logEv('punish'); }
   const opening = punish ? e.punK || 1.6 : !e.crowd && (RAGE.dazed(e) ? 1.6 : e.st === 'stagger' || witchT > 0) ? 1.5 : 1;     // a parried, guard-broken or dodged enemy is wide open
   const dmg = Math.round(mv.dmg * mult * (flexing ? 0.25 : 1) * opening);
   if (opening > 1 && (!e.openT || classTime - e.openT > 60)) { e.openT = classTime; say(e.x, e.y - e.h - 18, 'OPENING x1.5', '#4fc3f7'); }
@@ -9266,6 +9268,7 @@ function hitPlayer0(e, mv) {
   if (CLS === 'swim' && e && e.x != null && Math.sign(e.x - p.x) === -p.face && !unblockable) { mv = Object.assign({}, mv, { dmg: mv.dmg * (passives.s_oil ? 0.3 : 0.6) }); say(p.x, p.y - 60, 'SLIPPED', '#4fc3f7'); }
   const paceWas = p.pace || 0; if (CLS === 'run') p.pace = Math.max(0, (p.pace || 0) - (passives.r_pace ? 30 : 90));
   if (passives.r_tail && paceWas >= 299) mv = Object.assign({}, mv, { dmg: mv.dmg * 0.7 });
+  { const k = BRAIN.greedy(e, mv); if (k !== 1) mv = Object.assign({}, mv, { dmg: mv.dmg * k }); }
   p.hurtAt = classTime;                                  // (TITAN: the regen only doubles when nothing has hit you for a while)
   const dmg = Math.max(1, Math.round(mv.frac ? p.maxhp * mv.frac * (1 - perk('tough')) * DIFF().dmg : mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : tutorial || lesson ? 1 : curveAt(e && e.t && !e.t.boss ? 'dmg' : 'bdmg')) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
   // bodybuilder: a heavy swing being wound up or thrown can't be interrupted (red attacks still land)
@@ -10600,6 +10603,7 @@ function startEMove(e, name) {
     if (dk && mv.dmg) mv.dmg = Math.round(mv.dmg * dk);
     if (mv.shots && e.extraShots) mv.shots += e.extraShots;
   }
+  { const w = BRAIN.fair(e, mv, mv.wind); if (w !== mv.wind) mv = Object.assign({}, mv, { wind: w }); }      // never quicker than you can see it (brain.js)
   e.move = mv; e.moveName = name; e.lf = null;
   e.setState('tele', mv.wind);
   if (mv.special) startSpecial(e, mv);
@@ -10703,6 +10707,7 @@ function steerEnemy(e, dx, dy, dist) {
     const charged = (p.charge || 0) > 0.45;                         // they can see a big one winding up: back off out of reach
     e.giveR = (e.giveR || 0) + ((busy ? 10 : charged ? 34 : 0) - (e.giveR || 0)) * (charged ? 0.14 : 0.08);
     // the ones waiting spread themselves around you instead of queueing on one side
+    BRAIN.flank(e);
     enemies.forEach(o => {
       if (o === e || o.dead || o.crowd || o.hasToken || o.orbit === undefined) return;
       const d = wrapA(e.orbit - o.orbit);
@@ -10712,7 +10717,7 @@ function steerEnemy(e, dx, dy, dist) {
     e.waryR = (e.waryR || 0) + ((wary ? 26 : 0) - (e.waryR || 0)) * 0.05;
     const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR + e.waryR + TEMPER.room(e);
     tx = p.x + Math.cos(e.orbit) * R;
-    ty = p.y + Math.sin(e.orbit) * R * 0.45 + e.laneBias * 0.3;
+    ty = p.y + Math.sin(e.orbit) * R * 0.45 + e.laneBias * 0.3; BRAIN.spot(e, clamp(tx, WALL_L + 10, WALL_R - 10), clamp(ty, DEPTH_TOP + 2, FLOOR_BOT - 2));
   }
   if (e.t.kite && !e.hasToken && Math.hypot(dx, dy * 1.6) < 78) {     // too close for the shot: back off and keep filming
     tx = clamp(e.x + sgn(e.x - p.x || 1) * 70, WALL_L + 16, WALL_R - 16); ty = clamp(e.y + sgn(e.y - p.y || 1) * 16, DEPTH_TOP + 4, FLOOR_BOT - 4);
@@ -10737,27 +10742,8 @@ function steerEnemy(e, dx, dy, dist) {
     }
   });
 
-  // walk AROUND furniture: if something fixed stands between them and where they're going,
-  // aim above or below it until they're past
-  const dirX = sgn(tx - e.x);
-  if (Math.abs(tx - e.x) > 8) props.forEach(o => {
-    if (!o.solid || o.gone || o.held || o.heavy < 9 || o.h <= ez + 1) return;
-    const ahead = (o.x - e.x) * dirX;
-    if (ahead > -4 && ahead < o.w + 34 && Math.abs(o.y - e.y) < o.d + 11 && (tx - o.x) * dirX > -o.w) {
-      const up = o.y - o.d - 14, down = o.y + o.d + 14;
-      const upOk = up >= DEPTH_TOP + 1, downOk = down <= FLOOR_BOT - 1;
-      ty = !upOk ? down : !downOk ? up : (Math.abs(ty - up) < Math.abs(ty - down) ? up : down);
-      if (Math.abs(o.y - e.y) < o.d + 9) tx = e.x + dirX * 3;     // still in its way: step round it first, then carry on
-    }
-  });
-  // safety net: someone who hasn't got anywhere in four seconds heads for the middle of the room
-  if ((e.animT % 60) === 0) {
-    const moved = e.lastPos ? Math.hypot(e.x - e.lastPos[0], e.y - e.lastPos[1]) : 99;
-    const short = Math.hypot(dx, dy) > 60 || (e.hasToken && e.wantRange && Math.hypot(dx, dy) > e.wantRange + 14);
-    e.stuckT = moved < 3 && short ? (e.stuckT || 0) + 1 : Math.max(0, (e.stuckT || 0) - 1);
-    e.lastPos = [e.x, e.y];
-  }
-  if (e.stuckT >= 3) { tx = LW / 2; ty = (DEPTH_TOP + FLOOR_BOT) / 2 + 12; }   // head for open floor
+  // round the furniture, not into it (brain.js)
+  { const q = BRAIN.way(e, tx, ty); tx = q[0]; ty = q[1]; }
 
   // keep out of each other and away from solid props
   let sx = 0, sy = 0;
@@ -10776,7 +10762,7 @@ function steerEnemy(e, dx, dy, dist) {
       // pushed off furniture toward the open side - never up into the back edge of the floor, where they'd be pinned
       const upward = ddy < 0 || (ddy === 0);
       const roomAbove = e.y - DEPTH_TOP > 10;
-      sx += sgn(ddx || 1) * 0.8; sy += (upward && !roomAbove ? 1 : sgn(ddy || 1)) * 0.7;
+      const k = e.wp ? 0.25 : 1; sx += sgn(ddx || 1) * 0.8 * k; sy += (upward && !roomAbove ? 1 : sgn(ddy || 1)) * 0.7 * k;      // (on their way round it: only a nudge)
     }
   });
 
@@ -10824,7 +10810,7 @@ function updateEnemy(e) {
   if (e.chuck && (e.st !== 'idle' || e.dead)) dropChuck(e);         // knocked out of it: the thing drops
   if (e.hypeT > 0) { e.hypeT--; if (e.cool > 0) e.cool--; if (e.hypeT % 24 === 0) parts.push({ x: e.x + rnd(-5, 5), y: e.y - e.h, vx: 0, vy: -0.6, g: 0, life: 22, col: '#ff80ab', s: 1.5 }); }
   if (e.liveT > 0) e.liveT--;
-  if ((e.airY || 0) > 0 && !['air', 'thrown', 'held', 'tele', 'act'].includes(e.st)) { e.airY = Math.max(0, e.airY - 3); e.lf = null; }
+  if ((e.airY || 0) > 0 && !(e.vault && e.st === 'idle') && !['air', 'thrown', 'held', 'tele', 'act'].includes(e.st)) { e.airY = Math.max(0, e.airY - 3); e.lf = null; }
   if (e.finLock) { e.animT++; if (e.f > 0) e.f--; return; }     // being finished
   if (player.st === 'finish' && player.finMove && (FIN_MOVES[player.finMove].sig || FIN_MOVES[player.finMove].calm) && !e.dead && !e.crowd
       && (player.finLen - player.f) < FIN_MOVES[player.finMove].hit && ['idle', 'enter', 'tele', 'act', 'rec', 'eblock'].includes(e.st)) {
@@ -11094,12 +11080,12 @@ function updateEnemy(e) {
       }
       if (mv.dmg && !e.hitDone && !(e.airY > 34 && e.moveName === 'superman') && hitboxHits(e, p, mv.reach, mv.wide)) {
         e.hitDone = true;
-        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); if (res === 'block' || res === 'dodge') openUp(e, res === 'dodge' ? 1.3 : 1.6); if (res === 'dodge' && mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, res); NIGHTS.result(e, mv, res);
+        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); BRAIN.result(e, mv, res); if (res === 'block' || res === 'dodge') openUp(e, BRAIN.pays(e, res === 'dodge' ? 1.3 : 1.6)); if (res === 'dodge' && mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, res); NIGHTS.result(e, mv, res);
         if (res === 'parry') { e.hasToken = false; break; }
         if (res === 'hit' && mv.hug && !player.dead) startPinned(e);
       }
       if (e.f <= 0) {
-        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50)) { openUp(e, 1.3); if (mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, 'whiff'); if (WRONG.sickOn(mv)) WRONG.cure(1, 'CLEAN DODGE'); }      // ...or they swung at where you were
+        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50)) { BRAIN.result(e, mv, 'dodge'); openUp(e, BRAIN.pays(e, 1.3)); if (mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, 'whiff'); if (WRONG.sickOn(mv)) WRONG.cure(1, 'CLEAN DODGE'); }      // ...or they swung at where you were
         if (mv.leap || mv.leapfrog) { if (mv.leap) landThud(e, 1); e.airY = 0; e.lf = null; }
         if (e.moveName === 'flop') {                   // he lands
           shake = 8; ring(e.x, e.y, '#ff8a65', 6, 44); dust(e.x, e.y, 10, 0); A.land(true); quake(e.x, 1);
@@ -11112,6 +11098,7 @@ function updateEnemy(e) {
       if (e.move && e.move.dash < 0) e.x += e.move.dash * 0.5;
       if (e.f <= 0) {
         while (e.queue.length && !canDo(e, e.queue[0])) e.queue.shift();
+        if (!e.queue.length && !(e.move && e.move.special) && BRAIN.spent(e)) break;
         const more = !e.queue.length && e.t.boss ? (e.move && e.move.special ? (bossWinded(e), 'rest') : bossFollow(e)) : !e.queue.length ? TEMPER.follow(e) : null;
         if (more === 'rest') break;
         if (more) e.queue = more;
@@ -11133,6 +11120,7 @@ function updateEnemy(e) {
       if (e.cool > 0 && !e.t.boss && p.st === 'attack' && !(e.chainAt > classTime - 40) && e.cool < 900) e.cool--;      // you're busy with a friend of theirs: they come in from the side
       if (e.climbCool > 0) e.climbCool--;
 
+      if (BRAIN.over(e)) break;
       if (e.lookT > 0 && MIRROR.idle(e)) break;
       if (stepChuck(e, dist)) break;
       if (TEMPER.idle(e, dx, dy, dist)) break;
@@ -11170,7 +11158,7 @@ function updateEnemy(e) {
           const okRange = first.dash || !first.dmg || (dist < first.reach - 4 + step && depthGap(e) < DEPTH_BAND + (first.wide ? 10 : 0) - 2 + step / 4);
           const crowdedBeat = !e.t.boss && classTime - lastEWind < 18 && classTime >= lastEWind && enemies.some(o => o !== e && !o.dead && o.st === 'tele');
           if (okRange && crowdedBeat) e.cool = 3;          // someone else just started a wind-up: wait a beat so you can read both
-          else if (okRange) { e.wantRange = 0; lastEWind = classTime; startEMove(e, e.queue.shift()); }
+          else if (okRange) { e.wantRange = 0; lastEWind = classTime; startEMove(e, e.queue.shift()); BRAIN.pincer(e); }
           else { e.cool = 4; e.wantRange = Math.max(8, first.reach - 12); }
         }
       }
@@ -11223,7 +11211,7 @@ function updateEnemy(e) {
   if (e.leaving && e.x < WALL_L - 40) e.exited = true;
   else if (!e.crowd) e.x = clamp(e.x, WALL_L - 10, WALL_R + 10);
   e.y = clamp(e.y, DEPTH_TOP, FLOOR_BOT);
-  if (e.st !== 'enter' && e.st !== 'climb' && !(e.crowd && (e.ghost || e.x < WALL_L || e.x > WALL_R))) collideProps(e);
+  if (e.st !== 'enter' && e.st !== 'climb' && !e.vault && !(e.crowd && (e.ghost || e.x < WALL_L || e.x > WALL_R))) collideProps(e);
   enemyGround(e);
 }
 
@@ -11267,7 +11255,7 @@ function update() {
   if (CHANGE.step()) return;                           // a boss behind the mirror, between two bodies (phases.js)
   if (WRONG.hold()) return;                            // he has you by the ankle (wrong.js)
   if (stepMoments()) return;                           // a boss's entrance holds the fight
-  BLOK.step(); WRONG.step(); HELL.step(); NIGHTS.step(); MIRROR.step(); STACK.step();
+  CALM.step(); BRAIN.step(); BLOK.step(); WRONG.step(); HELL.step(); NIGHTS.step(); MIRROR.step(); STACK.step();
   if (dungeon && state === 'play' && !lesson) { stepTrain(); QUEST.step(); LORE.step(); GAMES4.dare(); SECT.step(); POWER.step(); }
   simT++;
   if (flashScreen > 0) flashScreen--;
@@ -11275,7 +11263,7 @@ function update() {
   camKX *= 0.72; camKY *= 0.72;
 
   // a new kind of client walks in: freeze on their name card
-  if (introCard && !introCard.full && ++introCard.t > 240) introCard = null;     // shown in the corner; nothing stops
+  if (introCard && !introCard.full && ++introCard.t > 170) introCard = null;     // shown in the corner; nothing stops
 
   if (hitStop > 0) { hitStop--; clearEdges(); return; }
   if (shake > 0.4) shake *= 0.85;
@@ -12938,6 +12926,7 @@ function stepPickups() {
 }
 
 function stepParts() {
+  CALM.parts1();
   parts.forEach(p => {
     if (p.ring) { p.r += (p.r1 - p.r) * 0.3; p.life--; return; }
     if (p.star) { p.life--; return; }
@@ -14350,7 +14339,7 @@ function drawGym() {
   if (frozen || q.all || q.key !== key || moved > 6 || (moved > 0.4 && q.n >= (ATQ.mid ? 3 : 2)) || q.n >= (ATQ.mid ? 4 : 3)) {
     const was = DC; RC = DC = ROOMG; RTXT.length = 0; q.key = key; q.vx = DP.vx; q.n = 0;
     if (wr) DP.vx = -DP.vx;
-    DP.side = null; try { drawRoom3(); if (!q.all) drawMirrors(); if (WIN && DP.side) sideWalls(DP.side); if (mr) MIRROR.grime(); } finally { if (wr) DP.vx = -DP.vx; RC = ctx; DC = was; ROOMG.globalAlpha = 1; ROOMG.globalCompositeOperation = 'source-over'; }
+    DP.side = null; try { drawRoom3(); if (!q.all) drawMirrors(); if (WIN && DP.side) sideWalls(DP.side); if (mr) MIRROR.grime(); if (!q.all) CALM.room(ROOMG); } finally { if (wr) DP.vx = -DP.vx; RC = ctx; DC = was; ROOMG.globalAlpha = 1; ROOMG.globalCompositeOperation = 'source-over'; }
   }
   if (wr) { ctx.save(); ctx.translate(LW, 0); ctx.scale(-1, 1); }                // behind the mirror everything is the wrong way round
   ctx.drawImage(ROOMC, 0, 0); RTXT.forEach(t => { ctx.globalAlpha = t[6]; txt(...t); ctx.globalAlpha = 1; });
@@ -15824,6 +15813,12 @@ function toastTap(x, y) {
 }
 function drawLootToast() {
   if (!toastOn()) return;
+  if (!calmNow()) {                                        // a fight is on: one line, and only for a moment. The whole card waits until the last one is down
+    const L = lootToast, it = ITEMS[L.id], T = RARITY[it.rar], touch = isTouch() && !GP.active; L.ft = (L.ft || 0) + 1; TOAST.h = 17; if (L.ft > 210) { TOAST.h = 0; TOAST.y = -99; if (L.worn) lootToast = null; return; }
+    const k = Math.min(1, L.ft / 8, (210 - L.ft) / 16), act = L.worn ? 'ON' : touch ? 'TAP = WEAR' : 'CLICK = WEAR'; ctx.save(); ctx.globalAlpha = Math.max(0, k); ctx.textAlign = 'left'; ctx.font = 'bold 8px monospace'; const nw = ctx.measureText(it.name).width; ctx.font = 'bold 7px monospace'; const aw = ctx.measureText(act).width, w = Math.round(nw + aw + 40); TOAST.w = w; TOAST.x = Math.round(LW / 2 - w / 2); TOAST.y = 68;
+    ctx.fillStyle = 'rgba(10,7,20,.88)'; ctx.fillRect(TOAST.x, 68, w, 17); ctx.fillStyle = T.c; ctx.fillRect(TOAST.x, 68, 2, 17); drawItemIcon(it, TOAST.x + 6, 72, 1); ctx.font = 'bold 8px monospace'; ctx.fillText(it.name, TOAST.x + 20, 80); ctx.font = 'bold 7px monospace'; ctx.fillStyle = L.worn ? '#8bc34a' : '#ffffff'; ctx.fillText(act, TOAST.x + 28 + nw, 80); ctx.restore(); return;
+  }
+  if (TOAST.w !== 264) { TOAST.x = LW / 2 - 132; TOAST.y = 68; TOAST.w = 264; TOAST.h = 40; } if (lootToast.ft) { lootToast.ft = 0; lootToast.t = lootToast.worn ? 330 : 0; }
   const L = lootToast, it = ITEMS[L.id], T = RARITY[it.rar], k = Math.min(1, ++L.t / 10) * (L.t > 560 ? Math.max(0, 1 - (L.t - 560) / 20) : 1), R = TOAST, touch = isTouch() && !GP.active; if (L.t > 580) { lootToast = null; return; }
   ctx.save(); ctx.globalAlpha = k; ctx.fillStyle = 'rgba(10,7,20,.95)'; ctx.fillRect(R.x, R.y, R.w, R.h); ctx.globalAlpha = k * 0.1; ctx.fillStyle = T.c; ctx.fillRect(R.x, R.y, R.w, R.h); ctx.globalAlpha = k;
   ctx.fillStyle = T.c; ctx.fillRect(R.x, R.y, 2, R.h); ctx.fillRect(R.x, R.y, R.w, 1); ctx.fillRect(R.x, R.y + R.h - 1, R.w, 1); drawItemIcon(it, R.x + 8, R.y + 9, 2);
@@ -20861,6 +20856,162 @@ const BLOK = (() => {
   return { S, win, tired, soonest, catching, perfect, stunned, sendBack, step, dodgedBlue, draw, reset() { S.back = []; S.dodged = 0; } };
 })();
 
+/* ======================= A FIGHT YOU CAN SEE =======================
+   The owner: "the screen can clutter away the fight ... constrict the particles or make them heavier so they move away quicker?"
+   CALM.k = 0 (nobody left to fight) .. 1 (a real fight), always on its way, never a jump. While it's up:
+   - everything loose (sparks, drops, splinters, smoke) leaps out harder, is twice as heavy and gone in half the time, and there's a limit to how much of it is in the air at once
+   - it's all drawn BEHIND the people; only what tells you something (the star of a hit, a bolt, a flash) stays in front
+   - the room, the stains and the litter step back into the dark, the ones still standing don't. When the last one's down the lights come back and you see what you did
+   - whoever is dead is a shade darker than the living (their own sheet, baked once: 'd')
+   Finishers and story scenes keep everything as wild as it was. */
+const CALM = (() => {
+  const S = { k: 0, off: false }, MAXP = 46, MAXS = 6;                // MAXP = loose bits in the air at once, MAXS = clouds of smoke
+  const wild = () => S.off || player.st === 'finish' || state !== 'play' || !!scene;
+  function step() {
+    let n = 0; if (state === 'play' && !S.off) for (const e of enemies) if (!e.dead && !e.crowd) n += e.t.boss ? 3 : 1;
+    const w = n ? Math.min(1, 0.7 + n * 0.1) : 0; S.k += (w - S.k) * (w > S.k ? 0.06 : 0.025); if (S.k < 0.01 && !w) S.k = 0;
+  }
+  const loose = p => !p.ring && !p.star && !p.streak;
+  // once a tick, before the bits move: the new ones get their push, what there's no room for never gets off the ground
+  function parts1() {
+    if (S.k < 0.3 || wild()) return; let n = 0; for (const p of parts) if (loose(p) && p.cv) n++;
+    for (const p of parts) { if (!loose(p)) { if (p.ring && !p.cv) { p.cv = 1; p.life = Math.min(p.life, 11); } continue; }
+      if (!p.cv) { p.cv = 1; if (p.grow) { p.life *= 0.6; continue; }
+        if (n > MAXP || (n > MAXP / 2 && Math.random() < 0.5) || (p.land && Math.random() < 0.35)) { p.life = 0; continue; } n++; const h = 1 + 0.3 * S.k; p.vx *= h; p.vy *= h; if (p.blood) p.s *= 1.25; }
+      if (!p.grow && p.g > 0) { p.vy += p.g * 1.1 * S.k; if (!p.blood && !p.land) p.life -= 0.8 * S.k; } }
+  }
+  function ofx1() {
+    if (S.k < 0.3 || wild()) return; let n = 0, s = 0; for (const f of ofx) if (f.cv) { if (f.k === 'smoke') s++; else if (f.k === 'chunk' || f.k === 'fluff') n++; }
+    for (const f of ofx) { const c = f.k === 'chunk' || f.k === 'piece';
+      if (!f.cv) { f.cv = 1; if (f.k === 'smoke') { if (s++ > MAXS) { f.life = 0; continue; } f.life *= 0.55; } else if (f.k === 'chunk' || f.k === 'fluff') { if (n++ > 34 || Math.random() < 0.3) { f.life = 0; continue; } } if (c) f.vz *= 1.2; }
+      if (c && !f.rest && f.z > 0) f.vz -= 0.26 * S.k; else if (f.k === 'fluff') { f.vz -= 0.03; if (f.z <= 0) f.life -= 4; } else if (f.k === 'smoke') f.vz = Math.min(1.4, (f.vz || 0) + 0.02); }
+  }
+  const back = () => S.k > 0.3 && !wild();                                                 // is everything loose drawn behind the people right now?
+  const FRONT = { flash: 1, bolt: 1, rocket: 1, lines: 1 };
+  const under = f => !FRONT[f.k];
+  // the room steps back: a dark sheet over floor and walls, laid on the small room picture itself (over the whole screen it cost a tenth of the frame rate); stains and litter fade by `faint`
+  function room(g) { if (S.k > 0.02 && !S.off) { g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(12,8,22,' + (0.36 * S.k).toFixed(3) + ')'; g.fillRect(0, 0, LW, LH); } }
+  const faint = (k, fn) => { const a = S.off ? 1 : 1 - k * S.k; if (a > 0.99) return fn(); ctx.globalAlpha = a; fn(); ctx.globalAlpha = 1; };
+  return { S, step, parts1, ofx1, back, under, room, faint, loose, get k() { return S.off ? 0 : S.k; } };
+})();
+
+/* ======================= THEY USE THEIR HEADS =======================
+   The owner: "the enemies tend to get stuck on items, and they still seem a little dumb". BRAIN:
+     way(e, x, y)   where to put their feet next on the way to (x, y): straight there if nothing's in between, else round it (a real route over a grid of the floor, worked out again a few times a second). Light things
+                    in the way get booted aside, the big ones walk straight through furniture that can break, everybody goes round fire and bare wires.
+     flank(e)       those waiting split up: never three on one side and nobody on the other.
+     pincer(e)      somebody starts a swing: now and then the one behind you comes in right after it (one after the other, never at once: you can read both).
+     saw / lean     they notice what you always do. Always blocking: more red ones. Always jumping: blue ones. Always dodging: strings instead of single swings. Somebody says it out loud.
+     tired()        you're out of breath: they come.
+   Nothing in here changes health or damage.
+   TIME TO REACT (the owner: "bosses speed up towards the end, but maybe a little too much ... button mashing is rewarded more than patience and tactic because the block/dodge windows are so quick"): however angry they are,
+   a swing never has less warning than a person needs (`fair`). What gets worse towards the end is how MANY come in a row and how short the breaks are. And patience pays more the angrier they are: `result` / `spent` =
+   a boss whose whole string you blocked, dodged or jumped is OFF BALANCE (yours for a second), and after a single one your punish hits for x1.6, then x1.8, then x2.1 by phase. */
+const BRAIN = (() => {
+  const CW = 8, CH = 6, W = Math.ceil(LW / CW) + 1, H = 24, N = W * H, cost = new Float32Array(N), g = new Float32Array(N), from = new Int16Array(N), done = new Uint8Array(N), heap = new Int16Array(N * 5), S = { off: false, at: -99, room: null, seen: [], told: {}, tiredAt: -999 };
+  const cx = x => clamp(Math.round(x / CW), 0, W - 1), cy = y => clamp(Math.round((y - DEPTH_TOP) / CH), 0, H - 1), X = i => (i % W) * CW, Y = i => DEPTH_TOP + ((i / W) | 0) * CH;
+  const inWay = o => o.solid && !o.gone && !o.held && !o.flat && !(o.z > 14);
+  const HARD = 60, LIGHT = 5;
+  function map() {                                         // what every bit of the floor costs to cross
+    if (classTime - S.at < 5 && classTime >= S.at && S.n === props.length && S.room === curRoom()) return; S.at = classTime; S.n = props.length; S.room = curRoom(); cost.fill(1);
+    for (let j = 0; j < H; j++) { const y = DEPTH_TOP + j * CH; for (let i = 0; i < W; i++) if (i * CW < WALL_L + 4 || i * CW > WALL_R - 4 || y > FLOOR_BOT + 4) cost[j * W + i] = HARD * 4; }
+    for (const o of props) { if (!inWay(o)) continue; const c = o.heavy >= 9 ? HARD : XPROPS[o.type] && XPROPS[o.type].boom ? 16 : LIGHT, w = o.w + 8.5, d = o.d + 6; for (let j = Math.max(0, Math.ceil((o.y - d - DEPTH_TOP) / CH)); j < H && DEPTH_TOP + j * CH <= o.y + d; j++) for (let i = Math.max(0, Math.ceil((o.x - w) / CW)); i < W && i * CW <= o.x + w; i++) { const k = j * W + i; if (cost[k] < c) cost[k] = c; } }
+    for (const q of puddles) { if (q.kind !== 'fire' && !(q.zap > 0)) continue; for (let j = Math.max(0, cy(q.y - q.ry - 5)); j <= cy(q.y + q.ry + 5); j++) for (let i = cx(q.x - q.rx - 5); i <= cx(q.x + q.rx + 5); i++) { const k = j * W + i; if (cost[k] < 9) cost[k] = 9; } }
+  }
+  const at = (x, y) => cost[cy(y) * W + cx(x)];
+  function clear(x0, y0, x1, y1, lim) { const n = Math.ceil(Math.max(Math.abs(x1 - x0) / 5, Math.abs(y1 - y0) / 4)); for (let i = 1; i <= n; i++) if (at(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) > lim) return false; return true; }
+  function route(sx, sy, tx, ty) {                         // A*: the cheapest way over the grid, as a list of cells from the start (short: at most ~900 cells, and only when something's in the way)
+    const s = cy(sy) * W + cx(sx), t = cy(ty) * W + cx(tx); if (s === t) return null; g.fill(1e9); done.fill(0); let n = 0; const f = new Float32Array(heap.length), tX = t % W, tY = (t / W) | 0;
+    const push = (i, v) => { if (n >= heap.length - 1) return; let k = n++; while (k > 0) { const p = (k - 1) >> 1; if (f[p] <= v) break; heap[k] = heap[p]; f[k] = f[p]; k = p; } heap[k] = i; f[k] = v; };
+    const pop = () => { const r = heap[0], li = heap[--n], lv = f[n]; let k = 0; for (;;) { let c = 2 * k + 1; if (c >= n) break; if (c + 1 < n && f[c + 1] < f[c]) c++; if (f[c] >= lv) break; heap[k] = heap[c]; f[k] = f[c]; k = c; } heap[k] = li; f[k] = lv; return r; };
+    g[s] = 0; from[s] = -1; push(s, 0);
+    while (n) { const c = pop(); if (done[c]) continue; done[c] = 1; if (c === t) break; const x = c % W, y = (c / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const a = x + dx, b = y + dy; if (a < 0 || b < 0 || a >= W || b >= H) continue; const q = b * W + a; if (done[q]) continue; const v = g[c] + cost[q] * (dx && dy ? 1.35 : 1); if (v < g[q]) { g[q] = v; from[q] = c; push(q, v + Math.max(Math.abs(a - tX), Math.abs(b - tY))); } } }
+    if (from[t] === undefined || g[t] >= 1e9) return null; const out = []; for (let c = t, k = 0; c !== -1 && k++ < 200; c = from[c]) out.push(c); return out.reverse();
+  }
+  const big = e => massOf(e) >= 2.2 && !e.crawl && !e.hop;
+  function way(e, tx, ty) {
+    if (S.off || (e.baseZ || 0) > 0 || e.t.fly) return [tx, ty]; map(); const lim = big(e) && e.hasToken ? HARD : LIGHT;      // (a big one who's coming for you doesn't go round anything)
+    if (clear(e.x, e.y, tx, ty, lim)) { e.wp = null; if (lim === HARD) through(e, tx, ty); else boot(e, tx, ty); return [tx, ty]; }
+    if (!e.wp || --e.wpT <= 0 || Math.hypot(e.wpX - tx, (e.wpY - ty) * 2) > 26 || Math.hypot(e.wp[0] - e.x, (e.wp[1] - e.y) * 1.5) < 5) {
+      const r = route(e.x, e.y, tx, ty); e.wpT = 14 + ((e.id || 0) % 5); e.wpX = tx; e.wpY = ty; if (!r || r.length < 2) { e.wp = null; return [tx, ty]; }
+      if (vault(e, r)) return [e.x, e.y];
+      let k = 1; for (let i = 2; i < r.length && i < 26; i++) { if (clear(e.x, e.y, X(r[i]), Y(r[i]), LIGHT)) k = i; else if (i > k + 5) break; } e.wp = [X(r[k]), Y(r[k])];      // cut the corners: the furthest bit of it they can walk to in a straight line
+    }
+    boot(e, e.wp[0], e.wp[1]); return e.wp;
+  }
+  // shut in behind something with no way round: over it (up on it with a hand, and down the other side)
+  function vault(e, r) {
+    if (e.crawl || e.hop || e.t.bike || e.vault || e.vaultT > classTime || (e.airY || 0) > 0 || e.st !== 'idle') return false; let i = 0; while (i < r.length && i < 4 && cost[r[i]] < HARD) i++; if (i >= r.length || i > 3) return false;
+    let j = i; while (j < r.length && cost[r[j]] >= HARD) j++; if (j >= r.length) return false; const x1 = clamp(X(r[j]), WALL_L + 6, WALL_R - 6), y1 = clamp(Y(r[j]), DEPTH_TOP + 2, FLOOR_BOT - 2); if (Math.hypot(x1 - e.x, y1 - e.y) > 110) return false;
+    let h = 14; for (const o of props) if (inWay(o) && o.heavy >= 9 && Math.abs(o.x - (e.x + x1) / 2) < o.w + Math.abs(x1 - e.x) / 2 + 8 && Math.abs(o.y - (e.y + y1) / 2) < o.d + Math.abs(y1 - e.y) / 2 + 6) h = Math.max(h, o.h);
+    e.vault = { x0: e.x, y0: e.y, x1, y1, t: 0, T: Math.round(20 + Math.min(16, h * 0.3)), h: Math.min(62, h * 0.55 + 14) }; e.wp = null; e.sqT = 6; dust(e.x, e.y, 3, 0); A.from(e.x, () => A.jump()); logEv('vault'); return true;
+  }
+  function over(e) {                                       // called instead of walking while they're on their way over. false = not (any more)
+    const v = e.vault; if (!v) return false; if (e.st !== 'idle' || e.dead) { e.vault = null; return false; } const k = ++v.t / v.T, q = k * k * (3 - 2 * k); e.x = v.x0 + (v.x1 - v.x0) * q; e.y = v.y0 + (v.y1 - v.y0) * q; e.airY = Math.sin(Math.min(1, k) * Math.PI) * v.h; e.vx = 0; if (Math.abs(v.x1 - v.x0) > 6) e.face = sgn(v.x1 - v.x0);
+    if (k >= 1) { e.vault = null; e.vaultT = classTime + 50; e.airY = 0; landThud(e, 0.7); } return true;
+  }
+  function boot(e, tx, ty) {                               // something light in front of their feet: out of the way with it
+    if (e.bootT > classTime || e.crawl || e.held) return; const m = Math.hypot(tx - e.x, ty - e.y); if (m < 6) return; const ux = (tx - e.x) / m, uy = (ty - e.y) / m;
+    for (const o of props) { if (!inWay(o) || o.heavy >= 9 || (o.z || 0) > 2 || o.claimed || (XPROPS[o.type] && XPROPS[o.type].boom)) continue; const dx = o.x - e.x, dy = o.y - e.y; if (Math.abs(dx) > o.w + 11 || Math.abs(dy) > o.d + 8 || dx * ux + dy * uy < 0) continue;
+      e.bootT = classTime + 26; const s = Math.abs(ux) > 0.4 ? sgn(ux) : sgn(dx || 1); punt(o, s * (3.4 + o.heavy * 0.5), (dy >= 0 ? 1 : -1) * (1.6 + o.heavy * 0.3), 1.6, 'enemy'); e.sqT = Math.max(e.sqT || 0, 4); dust(o.x, o.y, 3, s); A.from(e.x, () => A.light(0.5)); return; }
+  }
+  function through(e, tx, ty) {                            // the big ones: a table is not a reason to stop
+    if (e.bootT > classTime) return; const s = sgn(tx - e.x) || 1; for (const o of props) { if (!inWay(o) || !o.hp) continue; if ((o.x - e.x) * s < -4 || Math.abs(o.x - e.x) > o.w + 12 || Math.abs(o.y - e.y) > o.d + 8) continue;
+      e.bootT = classTime + 16; if (o.heavy < 9) punt(o, s * 5, rnd(-1, 1), 2.4, 'enemy'); damageProp(o, Math.max(10, PROPT[o.type].hp * 0.4), s); shake = Math.max(shake, 3); e.sqT = 6; return; }
+  }
+
+  /* ---------- together ---------- */
+  const waiting = () => enemies.filter(o => !o.dead && !o.crowd && !o.t.boss && !o.hasToken && o.st === 'idle' && o.orbit !== undefined && !o.goTo && !o.chuck);
+  function flank(e) {
+    if (S.off || e.t.boss || e.t.kite || lesson || tutorial) return; const p = player, my = sgn(e.x - p.x) || 1;
+    if (!e.cross && (classTime + (e.id || 0) * 7) % 24 === 0) { let a = 0, b = 0, far = null; for (const o of enemies) if (!o.dead && !o.crowd && !['down', 'air', 'thrown', 'held'].includes(o.st)) { if ((sgn(o.x - p.x) || 1) === my) a++; else b++; }
+      const room = my > 0 ? p.x - WALL_L : WALL_R - p.x; if (a - b >= 2 && room > 46) { for (const o of waiting()) if ((sgn(o.x - p.x) || 1) === my && (!far || Math.abs(o.y - p.y) > Math.abs(far.y - p.y))) far = o; if (far === e) { e.cross = -my; e.crossT = classTime + 170; e.crossY = sgn(e.y - p.y) || 1; } } }
+    if (e.cross) { if (e.crossT < classTime || (sgn(e.x - p.x) === e.cross && Math.abs(e.x - p.x) > 24)) { e.cross = 0; return; } const want = (e.cross > 0 ? 0 : Math.PI) + 0.35 * e.crossY * e.cross, d = Math.atan2(Math.sin(want - e.orbit), Math.cos(want - e.orbit)); e.orbit += clamp(d, -0.05, 0.05); e.pauseT = 0; e.beatT = Math.max(e.beatT || 0, 10); }
+  }
+  function spot(e, tx, ty) { if (S.off) return; map(); if (at(tx, ty) >= LIGHT) { e.orbit += (e.orbitV >= 0 ? 1 : -1) * 0.09; e.pauseT = 0; } }      // where they'd like to stand is taken by a table: a bit further round
+  function pincer(e) {                                     // e has just started a swing at you
+    if (S.off || e.t.boss || lesson || tutorial || cardsOff && !S.force || !e.move || !e.move.dmg || S.pinT > classTime) return; const f = dungeon ? dungeon.floor : 1, hard = SET.diff === 2 ? 0.15 : SET.diff === 0 ? -0.2 : 0; if (Math.random() > 0.3 + Math.min(3, f - 1) * 0.1 + hard) return;
+    const p = player, s = sgn(e.x - p.x); let b = null, bd = 120; for (const o of waiting()) { if (sgn(o.x - p.x) === s) continue; const d = Math.abs(o.x - p.x); if (d < bd) { bd = d; b = o; } } if (!b) return;
+    S.pinT = classTime + 130; b.hasToken = true; b.cool = Math.max(8, Math.min(b.cool, 16)); logEv('pincer');
+  }
+
+  /* ---------- they notice ---------- */
+  function saw(how) { S.seen.push(how); if (S.seen.length > 6) S.seen.shift(); }
+  const habit = () => { if (S.seen.length < 5) return null; for (const k of ['block', 'jump', 'dodge']) if (S.seen.filter(q => q === k).length >= 4) return k; return null; };
+  const SAYS = { block: ['HE ALWAYS BLOCKS!', 'GO LOW! HE JUST BLOCKS!', 'KICK HIS LEGS!'], jump: ['HE KEEPS JUMPING!', 'WAIT FOR HIM TO LAND!'], dodge: ["DON'T STOP! KEEP SWINGING!", 'HE ONLY DODGES!', 'STAY ON HIM!'], tired: ["HE'S TIRED! NOW!", "HE'S OUT OF BREATH!", 'NOW! GET HIM!'] };
+  function shout(k) { if (S.told[k] > classTime) return; S.told[k] = classTime + 900; const e = enemies.filter(o => !o.dead && !o.crowd && !o.t.mir && !o.t.husk && !['down', 'air', 'thrown', 'held'].includes(o.st) && !/^(husk|demon)/.test(o.type))[0]; if (e) say(e.x, e.y - e.h - 8, pick(SAYS[k]), '#ffcc80', true); logEv('notice-' + k); }
+  function lean(e, options) {                              // their list of what they could do, narrowed down by what you always do
+    if (S.off || cardsOff && !S.force || options.length < 2) return options; const h = habit(); if (!h || Math.random() > (e.t.boss ? 0.45 : 0.65)) return options; const red = q => EMOVES[q] && EMOVES[q].kind === 'red' && EMOVES[q].dmg;
+    const o = options.filter(l => h === 'block' ? l.some(red) : h === 'jump' ? !l.some(red) : l.length > 1); if (!o.length || o.length === options.length) return options; shout(h); return o;
+  }
+  /* ---------- time to react ---------- */
+  const FAIR = { white: 30, red: 34, white2: 20, red2: 28 };      // ticks from the first sign to the hit: the first swing of a string, and the ones that follow it (you're in the rhythm by then, but red after blue is another finger)
+  function fair(e, mv, wind) {
+    if (!mv.dmg || mv.shots || e.rg || mv.rage) return wind; const next = e.st === 'rec', red = mv.kind === 'red', boss = e.t.boss, n = FAIR[(red ? 'red' : 'white') + (next ? '2' : '')];
+    const k = boss ? (SET.diff === 0 ? 1.2 : SET.diff === 2 ? 0.8 : 1) : (SET.diff === 0 ? 0.75 : SET.diff === 2 ? 0.4 : 0.52); e.strN = next ? (e.strN || 0) + 1 : 1; if (!next) { e.strD = 0; e.strL = 0; } return Math.max(wind, Math.round(n * k));
+  }
+  function result(e, mv, res) {                            // how a swing of theirs ended
+    if (res === 'block' || res === 'parry') saw('block'); else if (res === 'dodge') saw(player.airY > 8 ? 'jump' : 'dodge'); else if (res === 'hit') saw('hit');
+    if (res === 'hit') e.strL = (e.strL || 0) + 1; else if (res && res !== 'ignore') e.strD = (e.strD || 0) + 1;
+  }
+  // a boss catches you in the middle of a swing of your own, after you could have seen it coming: it costs you more, and more the later it gets. (Blocking, dodging, jumping or just waiting never does.)
+  function greedy(e, mv) {
+    const p = player; if (S.off || !e || !e.t || !e.t.boss || !e.setState || p.st !== 'attack' || !mv.wind || mv.wind < 16 || mv.frac || cardsOff && !S.force) return 1; S.greedN = (S.greedN || 0) + 1; logEv('greedy'); if (!(S.greedAt > classTime - 400)) { S.greedAt = classTime; say(p.x, p.y - 76, 'CAUGHT SWINGING - BLOCK THE BLUE ONES', '#ff8a65', true); }
+    return e.last || e.phase === 3 ? 1.5 : e.phase === 2 ? 1.35 : 1.2;
+  }
+  const pays = (e, k) => e.t.boss ? k * (e.last || e.phase === 3 ? 1.3 : e.phase === 2 ? 1.12 : 1) : k;
+  function spent(e) {                                      // a boss's string is over and none of it touched you
+    if (S.off || !e.t.boss || e.rotT || SPECIAL || player.dead || (e.strD || 0) < 2 || e.strL || e.spentAt > classTime - 200) return false; e.spentAt = classTime; e.strD = 0;
+    e.setState('stagger', e.last || e.phase === 3 ? 70 : 54); e.queue = []; e.hasToken = false; e.followed = false; openUp(e, pays(e, 1.6)); say(e.x, e.y - e.h - 14, 'OFF BALANCE - YOUR TURN', '#7fffd4', true); A.tone(620, 260, 0.25, 'triangle', 0.08); logEv('spent'); return true;
+  }
+  function step() {
+    if (S.off || state !== 'play' || !player || player.dead) return; if (S.dg !== dungeon) { S.dg = dungeon; S.seen.length = 0; S.told = {}; }
+    const p = player; if (p.stam !== undefined && p.stam < 6 && !p.god && !(cardsOff && !S.force) && S.tiredAt < classTime && !['down', 'pinned', 'finish'].includes(p.st)) { S.tiredAt = classTime + 420; let b = null, bd = 170; for (const o of waiting()) { const d = Math.abs(o.x - p.x); if (d < bd) { bd = d; b = o; } } if (b) { b.cool = Math.min(b.cool, 10); shout('tired'); } }
+  }
+  return { S, FAIR, fair, result, spent, pays, greedy, over, way, flank, spot, pincer, saw, lean, habit, step, route, clear, map, at };
+})();
+
 /* ============================== EVERYBODY FIGHTS THEIR OWN WAY ==============================
    The owner: "It needs to be more dynamic. Maybe by giving enemies stamina, rage and/or a trait, like warrior, tank, passive aggressive... It needs more than a strict every third hit activates a kick."
      A STYLE (`e.tm`)   bosses, elites, champions and ringleaders always have one, regulars now and then (more on every floor, more every night). Each kind of person has a favourite (`OF`, about two times in three).
@@ -23236,11 +23387,11 @@ function render() {
 
   { const mr = MIRROR.on(); if (mr) { ctx.save(); ctx.translate(LW, 0); ctx.scale(-1, 1); } drawWallDamage(); drawRuin(); drawDecor(); if (mr) ctx.restore(); } drawRaidFX(); if (state === 'scene' && scene && scene.back) LORE.guests(clamp((stateT - scene.back) / 50, 0, 1));
   drawNight(); drawCritters(); drawTrain(); WRONG.skin(); WRONG.inside();
-  drawBB(debrisLayer);
+  CALM.faint(0.55, () => drawBB(debrisLayer));
   props.forEach(o => { if (o.flat && !o.gone) drawProp(o); });   // yoga mats, under everything
   wrecks.forEach(drawWreck);                                      // what's left of the furniture
   drawPuddles();
-  drawBB(bloodLayer);
+  CALM.faint(0.45, () => drawBB(bloodLayer));
   drawPools();
   if (gibLayer && gore) drawBB(gibLayer);
   drawLootOnFloor();
@@ -23308,13 +23459,14 @@ function render() {
   const P0 = player, front = !P0.dead && P0.st === 'attack' ? (P0.frontT = classTime + 10) : P0.frontT > classTime;                // swinging: he's drawn over whoever he's hitting, and the sparks and the blood behind him
   const lane = a => front && a !== P0 && !a.dead && a.y > P0.y && a.y < P0.y + 24 && Math.abs(a.x - P0.x) < 74;
   actors.forEach(a => { const g = a.dead ? a.rag : a.lrag, u = g && g.on && !g.on.gone ? g.on : !a.dead && upOn(a); all.push({ y: u ? Math.max(a.y, u.y + 0.5) : lane(a) ? P0.y - 0.1 : a.y, a }); });
-  if (!P0.dead) all.push({ y: P0.y - 0.05, fn: () => { for (const q of parts) if (q.bk) drawPart(q); ctx.globalAlpha = 1; drawFX(true); drawStrike(P0); } });
+  if (!P0.dead) all.push({ y: P0.y - 0.05, fn: () => { const calm = CALM.back(); for (const q of parts) if (q.bk && !(calm && !q.star && !q.streak)) drawPart(q); ctx.globalAlpha = 1; drawFX(true); drawStrike(P0); } });
   props.forEach(o => { if (!o.gone && !o.flat) all.push({ y: o.y, o }); });
   traitActors(all); WRONG.actors(all); REMAINS.under(all); ANGEL.actors(all); BFIN.actors(all); STACK.actors(all); if (MIRROR.on()) all.push({ y: 0, fn: () => MIRROR.drawWires(false) });
   enemies.forEach(e => { const h = e.dead && e.top; if (h) all.push({ y: h.y, fn: () => { ctx.save(); if (e.fadeT) ctx.globalAlpha = Math.max(0, 1 - e.fadeT / 40); inked(h, () => drawSkeleton(h, null, h.rag)); drawRipped(h, h.rag); ctx.restore(); } }); });
   all.sort((m, n) => m.y - n.y);
   const imp = impactFrame > 0 && (player.st === 'finish' || impE);
   if (imp) { ctx.fillStyle = '#0b0712'; ctx.fillRect(-2000, -2000, 6000, 6000); }
+  if (!imp && CALM.back()) { for (const q of parts) if (!q.star && !q.streak) drawPart(q); ctx.globalAlpha = 1; drawFX(false, true); }      // everything loose: behind the people
   all.forEach(it => {
     if (imp && !it.imp && it.a !== player && !(it.a && (it.a === player.fin || it.a === impE))) return;
     if (it.o) { drawProp(it.o); return; }
@@ -23383,7 +23535,7 @@ function render() {
     ctx.restore();
   });
 
-  parts.forEach(p => { if (!p.bk) drawPart(p); });
+  { const calm = CALM.back(); parts.forEach(p => { if (!p.bk && !(calm && !p.star && !p.streak)) drawPart(p); }); }
   ctx.globalAlpha = 1;
 
   if (!CHANGE.busy()) drawBarks();
@@ -23536,14 +23688,14 @@ function cardMark(kind, x, y) {                           // the same two signs 
 }
 const cardTag = t => t.boss ? (t.mid ? 'MINI BOSS' : 'BOSS') : t.elite ? 'ELITE MEMBER' : 'NEW ENEMY';
 function drawIntroMini() {                                // the small one, in the corner, while the fight goes on
-  const c = introCard, t = TYPES[c.type], [A0, B0, C0] = CARD_COL(t), k = Math.min(1, cardEase(c.t, 0, 12), (240 - c.t) / 12), w = 170, touch = isTouch() && !GP.active, x = touch ? 6 - Math.round((1 - k) * 190) : LW - w - 4 + Math.round((1 - k) * 190), y = touch ? toastOn() && lootToast ? TOAST.y + TOAST.h + 5 : 66 : 96, h = 46;      // (on a phone FINISH and BLOCK are on the right)
+  const c = introCard, t = TYPES[c.type], [A0, B0, C0] = CARD_COL(t), k = Math.min(1, cardEase(c.t, 0, 12), (170 - c.t) / 12), w = 112, touch = isTouch() && !GP.active, x = touch ? 6 - Math.round((1 - k) * 190) : LW - w - 4 + Math.round((1 - k) * 190), y = touch ? toastOn() && lootToast ? TOAST.y + TOAST.h + 5 : 66 : 96, h = 26;      // (on a phone FINISH and BLOCK are on the right)
   const para = (X, W, H, Y, col, a) => { ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(X + 8, Y); ctx.lineTo(X + W, Y); ctx.lineTo(X + W, Y + H); ctx.lineTo(X, Y + H); ctx.fill(); ctx.globalAlpha = 1; };
-  para(x, w, h, y, '#0d0a18', 0.9); para(x, 48, h, y, B0, 1); para(x + 4, 20, h, y, A0, 0.8); ctx.fillStyle = A0; ctx.fillRect(x + 8, y, w - 8, 1); ctx.fillRect(x, y + h - 1, w, 1);
-  ctx.save(); ctx.beginPath(); ctx.rect(x, y - 16, 54, h + 15); ctx.clip();
-  if (!drawCharFrame(t.spr, cardPose(t, c.t + 30), x + 25, y + h + 6, 1, null, 0, null)) drawRaw(SPR[t.spr], x + 25, y + h + 6, 1, 1, 1, null);
-  ctx.restore(); ctx.textAlign = 'left'; ctx.font = 'bold 6px monospace'; ctx.fillStyle = A0; ctx.fillText(cardTag(t), x + 54, y + 9);
-  let fs = 13; ctx.font = fs + 'px "LC Display"'; while (fs > 8 && ctx.measureText(t.label).width > w - 60) ctx.font = --fs + 'px "LC Display"'; bigText(t.label, x + 54, y + 21, fs, '#fff', { glow: false });
-  cardMoves(t).slice(0, 2).forEach((n, i) => { const m = EMOVES[n], q = x + 54, yy = y + 25 + i * 10; ctx.save(); ctx.translate(q, yy); ctx.scale(0.73, 0.73); cardMark(m.kind, 0, 0); ctx.restore(); ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(m.label.toUpperCase().split(' - ')[0], q + 11, yy + 6); });
+  para(x, w, h, y, '#0d0a18', 0.85); para(x, 32, h, y, B0, 1); ctx.fillStyle = A0; ctx.fillRect(x + 8, y, w - 8, 1); ctx.fillRect(x, y + h - 1, w, 1);
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y - 10, 34, h + 9); ctx.clip();
+  { const P = portraitOf(t.spr, 'idle0'); if (P) { const c = P.cv || P, k = Math.min(32 / c.width, 32 / c.height); ctx.drawImage(c, x + 17 - c.width * k / 2, y + h - c.height * k, c.width * k, c.height * k); } else drawRaw(SPR[t.spr], x + 16, y + 52, 1, 1, 1, null); }      // their head, nothing more
+  ctx.restore(); ctx.textAlign = 'left';
+  let fs = 11; ctx.font = fs + 'px "LC Display"'; while (fs > 6 && ctx.measureText(t.label).width > w - 40) ctx.font = --fs + 'px "LC Display"'; bigText(t.label, x + 36, y + 12, fs, '#fff', { glow: false });
+  cardMoves(t).slice(0, 3).forEach((n, i) => { ctx.save(); ctx.translate(x + 36 + i * 13, y + 15); ctx.scale(0.8, 0.8); cardMark(EMOVES[n].kind, 0, 0); ctx.restore(); });      // block, jump: the colours say the rest
 }
 function drawIntro() {
   const c = introCard, t = TYPES[c.type], T = c.t, [A0, B0, C0] = CARD_COL(t), kin = cardEase(T, 0, 10), hit = T >= 14 && T < 22 ? (22 - T) / 8 : 0, sx = hit ? Math.round(Math.sin(T * 9) * 3 * hit) : 0;
@@ -24198,7 +24350,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612262342', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612270127', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
