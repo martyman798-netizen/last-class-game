@@ -3289,7 +3289,7 @@ function drawWallDamage() {
 }
 
 function stepProps() {
-  WEIGHT.step();
+  FURN.step(); WEIGHT.step();
   kickThrough(player);
   geysers = geysers.filter(g => {                         // a broken hydrant keeps going for a while
     if (--g.t <= 0) return false;
@@ -3301,7 +3301,7 @@ function stepProps() {
     if (o.gone) return;
     if (o.alarm > 0 && --o.alarm % 24 === 0) A.tone(o.alarm % 48 ? 900 : 700, o.alarm % 48 ? 700 : 900, 0.2, 'square', 0.05);
     if (o.flash > 0) o.flash--;
-    if (o.held) return;
+    if (o.held || o.hung) return;
     if (o.hitT > 0) o.hitT--;
     if (o.wob || o.wobV) { o.wobV = ((o.wobV || 0) - (o.wob || 0) * 0.35) * 0.84; o.wob = (o.wob || 0) + o.wobV; if (Math.abs(o.wob) < 0.003 && Math.abs(o.wobV) < 0.003) o.wob = o.wobV = 0; }     // still rattling from the last hit
     const wt = WEIGHT.body(o); if (!wt) {
@@ -3426,6 +3426,12 @@ function stepProps() {
 }
 
 // solids block you unless you are above them
+/* Pushing against something that won't move (wedged against a wall, bolted down): after half a second he slips round it by himself, on the side with room. */
+function slipPast(p, o) {
+  let s = p.slipO; if (!s || s.o !== o || classTime - s.at > 8 || Math.abs(p.x - s.x) > 6 || !s.d && Math.abs(p.y - s.y) > 5) s = p.slipO = { o, x: p.x, y: p.y, n: 0, d: 0, at: classTime }; s.at = classTime; if (++s.n < 28) return;
+  if (!s.d) { const ok = d => { const y = o.y + d * (o.d + 6); return y > DEPTH_TOP + 1 && y < FLOOR_BOT - 1 && !props.some(q => q !== o && !q.gone && !q.held && q.solid && !q.hung && q.heavy >= 9 && Math.abs(q.x - o.x) < q.w + o.w && Math.abs(q.y - y) < q.d + 5); }, a = sgn(p.y - o.y) || 1; s.d = ok(a) ? a : ok(-a) ? -a : a; }
+  if (p.vy * s.d < 0) p.vy = 0; p.y += s.d * 1.4;
+}
 function collideProps(a) {
   const az = (a.airY || 0) + (a.baseZ || 0);
   for (let i = 0; i < props.length; i++) {
@@ -3438,7 +3444,7 @@ function collideProps(a) {
       const penX = ow - Math.abs(ox), penY = od - Math.abs(oy);
       if (penX < penY * 2.0) {
         const push = -sgn(ox || 1);
-        a.x = o.x + sgn(ox || 1) * ow;
+        a.x = o.x + sgn(ox || 1) * ow; if (a === player && Math.sign(a.vx) === push && Math.abs(a.vx) > 0.2) slipPast(a, o);
         const wt = a === player && Math.sign(a.vx) === push && Math.abs(a.vx) > 0.2 && WEIGHT.body(o); if (wt) a.vx = WEIGHT.shove(o, a.vx);      // anything can be shoved: the heavier, the slower
         else if (o.heavy < 9 && a === player && Math.sign(a.vx) === push && Math.abs(a.vx) > 0.2) {   // leaning into it: it slides at your pace, no stutter
           const v = a.vx * 0.7; o.vx += (v - o.vx) * 0.6; a.vx = v;
@@ -8631,7 +8637,7 @@ function bark(e, kind, chance, pool) {
   if (!e || e.dead || e.crowd || scene || state !== 'play' || barkCool > 0 || Math.random() > chance) return;
   const lines = pool || (BARKS[barkKey(e)] || {})[kind];
   if (!lines || !lines.length) return;
-  if (enemies.some(o => o.bark)) return;               // one speech bubble at a time
+  if (enemies.some(o => o.bark || o.fur)) return;      // one speech bubble at a time (and none over somebody busy with the furniture)
   let txt = pick(lines);
   if (lines.length > 1 && e.lastBark === txt) txt = pick(lines);
   e.bark = { txt, t: 0, life: 110 + txt.length * 2 }; e.lastBark = txt;
@@ -9793,7 +9799,7 @@ function tryGrab() {
     const d = Math.abs(o.x - p.x) + (WEIGHT.body(o) ? Math.abs(o.z + o.h / 2 - 26) * 0.6 + (o.z > 58 ? 99 : 0) : 0);
     if (d < 38 && Math.abs(o.y - p.y) < 20 && d < bd) { bd = d; best = o; kind = 'prop'; }
   });
-  if (!best) return false;
+  if (!best) return FURN.grab(p);
 
   if (kind === 'foe' && RAGE.grabbed(best)) return true;
   best.held = true;
@@ -9994,6 +10000,7 @@ function resolvePlayerAttack(mv) {
     p.hitSet.add(o);
     if (o.flat) return;
     if (o.type === 'bag') o.swV += p.face * (mv.dmg > 12 ? 0.22 : 0.12);
+    if (/^(heavy|toss)$/.test(mv.name) || mv.charged || mv.guardBreak || mv.art && mv.knockdown) { if (FURN.smash(o, p.face)) return; }      // (over it goes: furn.js)
     if (o.heavy > 9) {                                   // fixed: it doesn't move, it breaks
       burst(o.x - p.face * 6, o.y - o.h * 0.5, 6, PROPT[o.type].col || '#fff', 2);
       A.light(0.6); hitStop = Math.max(hitStop, 2); shake = Math.max(shake, 3);
@@ -11185,6 +11192,7 @@ function updateEnemy(e) {
 
       if (BRAIN.over(e)) break;
       if (e.lookT > 0 && MIRROR.idle(e)) break;
+      if (FURN.think(e, dist)) break;
       if (stepChuck(e, dist)) break;
       if (TEMPER.idle(e, dx, dy, dist)) break;
       dodgeThreats(e);
@@ -12183,7 +12191,7 @@ function dgLayoutProps(R) {
   V.f.forEach(([t, x, y]) => put(t, x, y));
   V.w.forEach(([t, x, y]) => put(t, x, y));
   V.s.forEach(([t, x, y], i) => { if (i < 2 || Math.random() < 0.8) put(t, x, y); });
-  dgBoomProps(R, out, zones);
+  dgBoomProps(R, out, zones); FURN.lay(R, out, zones);
   return out;
 }
 // a few things in each crawl room that go bang (or fizz, or foam): what fits the floor
@@ -12375,7 +12383,7 @@ function drawDgEnd() {
 
 /* ---------- drawn in the room: the doors, the stands, the hole ---------- */
 function dgDrawWorld() {
-  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return; QUEST.drawBack(); LORE.drawBack(); POWER.box(); TWIST.back();
+  const D = dungeon, R = dgRoom(); if (!R || state === 'dgend') return; QUEST.drawBack(); LORE.drawBack(); POWER.box(); TWIST.back(); FURN.back();
   const open = R.cleared, t = classTime, mid = (DEPTH_TOP + FLOOR_BOT) / 2;
   const icon = j => { const r = D.rooms[j]; return !r.seen || WRONG.on() ? '' : r.type === 'boss' ? 'BOSS' : r.type === 'shop' ? '$' : r.type === 'treasure' ? '?' : r.type === 'challenge' ? '!' : r.type === 'arcade' ? '$?' : r.type === 'rest' ? '+' : ''; };
   const glow = 0.55 + 0.25 * Math.sin(t * 0.12);
@@ -13747,6 +13755,29 @@ const COLLAPSE_TXT = {
 
 /* ---------- furniture that only some rooms have ---------- */
 const XPROPS = {
+  // things on a rope (furn.js)
+  winch: { def: { w: 5, d: 4, h: 24, hp: 1, solid: true, heavy: 99, dmg: 0, col: '#ffb300' }, mat: 'metal', quip: 'LET GO',
+    draw(R, o) { R(-5, -3, 10, 3, '#3a3f4a'); R(-3, -20, 6, 17, '#5a6270'); R(-3, -20, 2, 17, '#78828f'); R(-5, -17, 10, 8, '#ffb300'); R(-5, -17, 10, 2, '#ffd23f'); R(-4, -14, 8, 1, '#c17f00'); R(-4, -12, 8, 1, '#c17f00'); const a = o.hg && !o.hg.hung ? 1 : 0; R(5, -16 + a * 4, 4, 2, '#cfd8dc'); R(8, -20 + a * 6, 2, 6, '#e53935'); R(-2, -23, 4, 3, '#3a3f4a'); }, onBreak: o => FURN.let_go(o) },
+  h_plates: { def: { w: 14, d: 8, h: 20, hp: 60, solid: true, heavy: 99, dmg: 0, col: '#37474f' }, mat: 'metal', stand: 1, quip: 'DROPPED WEIGHTS',
+    draw(R) { R(-2, -22, 4, 4, '#90a4ae'); R(-14, -18, 28, 5, '#37474f'); R(-14, -18, 28, 1, '#607d8b'); R(-12, -13, 24, 4, '#c62828'); R(-12, -13, 24, 1, '#ef5350'); R(-14, -9, 28, 5, '#263238'); R(-14, -9, 28, 1, '#546e7a'); R(-11, -4, 22, 4, '#1565c0'); R(-11, -4, 22, 1, '#42a5f5'); R(-1, -18, 2, 18, '#cfd8dc'); } },
+  h_disco: { def: { w: 11, d: 8, h: 22, hp: 30, solid: true, heavy: 99, dmg: 0, col: '#b0bec5' }, mat: 'glass', quip: 'LAST DANCE',
+    draw(R) { R(-7, -22, 14, 22, '#90a4ae'); R(-11, -18, 22, 14, '#90a4ae'); R(-9, -20, 18, 18, '#90a4ae'); const c = ['#eceff1', '#ff80ab', '#80d8ff', '#fff59d', '#b0bec5']; for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) { if ((y === 0 || y === 5) && (x === 0 || x === 5)) continue; R(-10 + x * 3.5, -20 + y * 3.2, 2.5, 2.2, c[(x * 7 + y * 3 + ((classTime >> 4) % 5)) % 5]); } R(-7, -18, 3, 3, '#ffffff'); }, onBreak: () => A.glass() },
+  h_boiler: { def: { w: 13, d: 8, h: 26, hp: 60, solid: true, heavy: 99, dmg: 0, col: '#8d6e63' }, mat: 'metal', quip: 'HOT WATER IS OUT',
+    draw(R) { R(-13, -24, 26, 22, '#a1553a'); R(-11, -26, 22, 26, '#a1553a'); R(-11, -25, 5, 24, '#c9764f'); R(8, -24, 4, 22, '#6d3523'); R(-13, -18, 26, 2, '#6d3523'); R(-13, -8, 26, 2, '#6d3523'); R(-1, -16, 7, 7, '#eceff1'); R(0, -15, 5, 5, '#cfd8dc'); R(2, -14, 1, 3, '#e53935'); R(12, -14, 5, 3, '#78909c'); } },
+  h_burger: { def: { w: 18, d: 8, h: 24, hp: 50, solid: true, heavy: 99, dmg: 0, col: '#ffb300' }, mat: 'plastic', stand: 1, quip: 'EXTRA LARGE',
+    draw(R) { R(-14, -24, 28, 3, '#e08a2c'); R(-17, -21, 34, 6, '#e08a2c'); R(-14, -24, 20, 2, '#f6ad55'); R(-10, -22, 2, 1, '#fff3c4'); R(-3, -20, 2, 1, '#fff3c4'); R(5, -22, 2, 1, '#fff3c4'); R(11, -19, 2, 1, '#fff3c4'); R(-18, -15, 36, 3, '#7cb342'); R(-16, -12, 32, 1, '#ffd23f'); R(-12, -11, 6, 2, '#ffd23f'); R(6, -11, 5, 2, '#ffd23f'); R(-17, -11 + 1, 34, 5, '#6b3a22'); R(-17, -10, 34, 1, '#8d5233'); R(-16, -5, 32, 5, '#d17d28'); R(-16, -5, 32, 1, '#f6ad55'); } },
+  h_pots: { def: { w: 18, d: 7, h: 18, hp: 40, solid: true, heavy: 99, dmg: 0, col: '#90a4ae' }, mat: 'metal', quip: 'POTS AND PANS',
+    draw(R) { R(-18, -18, 36, 3, '#546e7a'); R(-18, -18, 36, 1, '#90a4ae'); R(-15, -15, 1, 4, '#cfd8dc'); R(-3, -15, 1, 3, '#cfd8dc'); R(10, -15, 1, 4, '#cfd8dc'); R(-18, -11, 10, 10, '#b0bec5'); R(-18, -11, 10, 2, '#eceff1'); R(-7, -12, 12, 7, '#37474f'); R(-7, -12, 12, 1, '#607d8b'); R(-2, -5, 2, 5, '#263238'); R(6, -11, 11, 11, '#c26a3a'); R(6, -11, 11, 2, '#f0a878'); } },
+  h_beef: { def: { w: 9, d: 7, h: 38, hp: 60, solid: true, heavy: 99, dmg: 0, col: '#b23a3a' }, mat: 'fabric', quip: 'TENDERISED',
+    draw(R) { R(-2, -40, 4, 4, '#cfd8dc'); R(-5, -36, 10, 34, '#b23a3a'); R(-8, -28, 16, 20, '#b23a3a'); R(-8, -26, 3, 16, '#e8c9b0'); R(5, -30, 2, 22, '#7f2424'); for (let i = 0; i < 4; i++) R(-4, -25 + i * 5, 9, 2, '#f1ddc8'); R(-4, -6, 8, 5, '#e8c9b0'); } },
+  h_sign: { def: { w: 20, d: 6, h: 18, hp: 40, solid: true, heavy: 99, dmg: 0, col: '#ff4081' }, mat: 'metal', stand: 1, quip: 'NOW CLOSED',
+    draw(R, o) { R(-20, -18, 40, 18, '#1b1b2a'); R(-20, -18, 40, 1, '#4a4a66'); R(-20, -1, 40, 1, '#0c0c14'); const c = o.hung ? '#ff4fa0' : '#7a3355', L = ['111101101101111', '111101111100100', '111100111100111', '101111111111101']; L.forEach((g, n) => { for (let i = 0; i < 15; i++) if (g[i] === '1') R(-17 + n * 9 + (i % 3) * 2, -14 + ((i / 3) | 0) * 2, 2, 2, c); }); R(-17, -3, 34, 1, o.hung ? '#4fc3f7' : '#2a4a5a'); } },
+  h_log: { def: { w: 20, d: 7, h: 14, hp: 50, solid: true, heavy: 99, dmg: 0, col: '#6d4c41' }, mat: 'wood', stand: 1, quip: 'BRANCH OFFICE',
+    draw(R) { R(-20, -13, 40, 12, '#6d4c41'); R(-20, -13, 40, 3, '#8d6e63'); R(-18, -3, 36, 2, '#4a332b'); R(-14, -8, 9, 1, '#4a332b'); R(1, -6, 12, 1, '#4a332b'); R(-22, -12, 4, 10, '#d7b98e'); R(-21, -9, 2, 4, '#a1805a'); R(6, -17, 3, 4, '#6d4c41'); R(8, -20, 5, 4, '#558b2f'); R(-9, -16, 5, 3, '#7cb342'); } },
+  h_board: { def: { w: 24, d: 6, h: 18, hp: 40, solid: true, heavy: 99, dmg: 0, col: '#263238' }, mat: 'metal', stand: 1, quip: 'ALL TRAINS CANCELLED',
+    draw(R) { R(-24, -18, 48, 18, '#1c2329'); R(-24, -18, 48, 2, '#455a64'); for (let i = 0; i < 4; i++) { R(-21, -14 + i * 3.4, 6, 2, '#ffd23f'); R(-12, -14 + i * 3.4, 14 + (i * 5) % 9, 2, '#ffab40'); R(15, -14 + i * 3.4, 6, 2, (classTime >> 5) % 4 === i ? '#ff5252' : '#ffd23f'); } } },
+  h_chand: { def: { w: 18, d: 8, h: 20, hp: 30, solid: true, heavy: 99, dmg: 0, col: '#ffd54f' }, mat: 'glass', quip: 'LIGHTS DOWN',
+    draw(R, o) { const f = o.hung ? ((classTime >> 3) % 2) : -9; R(-1, -20, 2, 12, '#b8860b'); R(-18, -9, 36, 2, '#d4a017'); R(-10, -7, 20, 2, '#b8860b'); R(-4, -5, 8, 3, '#d4a017'); R(-1, -2, 2, 2, '#e1f5fe'); for (const x of [-17, -9, 0, 8, 16]) { R(x - 1, -13, 3, 4, '#fff8e1'); if (f > -9) { R(x - 1, -16 - f, 2, 3 + f, '#ffb300'); R(x, -15, 1, 2, '#fff59d'); } } for (const x of [-15, -7, 6, 14]) R(x, -7, 1, 4, '#b3e5fc'); }, onBreak: () => A.glass() },
   armchair: { def: { w: 12, d: 7, h: 16, hp: 24, solid: true, heavy: 99, dmg: 0, col: '#8e5b4a' }, mat: 'fabric', stand: 1, quip: 'ARMCHAIR QUARTERBACK',
     draw(R, o, hurt) { R(-12, -18, 24, 8, '#6d3b2e'); R(-12, -11, 24, 9, '#8e5b4a'); R(-14, -14, 4, 12, '#6d3b2e'); R(10, -14, 4, 12, '#6d3b2e');
       R(-9, -11, 18, 2, '#a1705e'); R(-11, -2, 2, 2, '#3e2723'); R(9, -2, 2, 2, '#3e2723'); if (hurt < 0.6) R(-4, -16, 5, 3, '#eceff1'); } },
@@ -14259,7 +14290,7 @@ function drawZones() {
   });
 }
 function drawChunkShadows() {
-  TWIST.floor(); RIVAL.floor(); drawZones(); drawBossFloor();
+  FURN.floor(); TWIST.floor(); RIVAL.floor(); drawZones(); drawBossFloor();
   chunks.forEach(c => {
     const k = c.delay > 0 ? 0.25 : clamp(1 - c.z / (c.y + 20), 0.25, 1);
     ctx.fillStyle = 'rgba(0,0,0,' + (0.18 + k * 0.3) + ')'; ctx.beginPath(); ctx.ellipse(c.x, c.y, (c.s * 1.6 + 5) * k, 3 * k + 1, 0, 0, 7); ctx.fill();
@@ -21152,10 +21183,10 @@ const WEIGHT = (() => {
   try { if (new URLSearchParams(location.search).get('weight')) Kq.force = true; } catch (e) { /* no address to read */ }
   let P = null, W = null, room = null, recs = new Map(), wallKey = '', FL = null, tick = 0;
   const on = () => !S.off && (S.force || !!dungeon || !cardsOff);
-  const FIXED = new Set(['rig', 'lamppost', 'hydrant', 'shelter', 'counter', 'fence', 'tmach', 'sink']), WHEELS = new Set(['trolley', 'roller', 'hchair']), KG = { car: 420, dumpster: 150, washer: 90, fridge: 95 };
+  const FIXED = new Set(['rig', 'lamppost', 'hydrant', 'shelter', 'counter', 'fence', 'tmach', 'sink', 'winch']), WHEELS = new Set(['trolley', 'roller', 'hchair']), KG = { car: 420, dumpster: 150, washer: 90, fridge: 95 };
   const HANGS = new Set(['bag', 'mat', 'limb']), TOPS = new Set(['bench', 'table', 'dtable', 'prep', 'console', 'ctable']), ROUND = new Set(['ball', 'sball', 'plate']);
   const DENS = { metal: 0.042, wood: 0.04, fabric: 0.035, glass: 0.045, clay: 0.05, plastic: 0.03, paper: 0.02 };
-  const loose = o => !o.gone && !o.held && !o.flat && !HANGS.has(o.type);
+  const loose = o => !o.gone && !o.held && !o.flat && !o.hung && !HANGS.has(o.type);
   const kilos = o => o.kg || (o.kg = KG[o.type] || (o.heavy < 9 ? 4 + o.heavy * 13 : clamp((o.W0 || o.w) * 2 * (o.H0 || o.h) * (DENS[matOf(o)] || 0.05), 14, 160)));
   const body = o => { if (!on()) return null; const r = recs.get(o); return r && !r.fixed ? r : null; }, ours = o => o.cz !== undefined && !o.held && on();
   const vec = (x, y) => new P.Vec2(x, y);
@@ -21167,7 +21198,7 @@ const WEIGHT = (() => {
     W.on('pre-solve', c => { const a = c.getFixtureA(), b = c.getFixtureB(), q = a.getBody() === FL ? b : b.getBody() === FL ? a : null; if (!q) return; const r = q.getBody().rec; c.setFriction(r && r.slip ? 0.05 : Math.sqrt(a.getFriction() * b.getFriction())); });      // wet, greasy or frozen floor
     W.on('post-solve', (c, imp) => { let j = 0; for (const n of imp.normalImpulses) j += n || 0; const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody(); j /= V; note(a.rec, j, c, b.rec); note(b.rec, j, c, a.rec); });
   }
-  function near(a, b) { if (!a || !b || a.wall || b.wall) return true; if (a.skip && a.skip.has(b.o) || b.skip && b.skip.has(a.o)) return false; if (a.e && b.e) return a.e !== b.e && Math.abs(a.o.y - b.o.y) < 6; return Math.abs(a.o.y - b.o.y) < (a.d + b.d) * 0.8; }
+  function near(a, b) { if (!a || !b || a.wall || b.wall) return true; if (!FURN.touch(a.o, b.o)) return false; if (a.skip && a.skip.has(b.o) || b.skip && b.skip.has(a.o)) return false; if (a.e && b.e) return a.e !== b.e && Math.abs(a.o.y - b.o.y) < 6; return Math.abs(a.o.y - b.o.y) < (a.d + b.d) * 0.8; }
   function note(r, j, c, other) { if (!r || r.wall) return; if (j > r.hit) { r.hit = j; const m = c.getWorldManifold(null); r.hx = m && m.points[0] ? m.points[0].x * K : r.o.x; r.hz = m && m.points[0] ? -m.points[0].y * K : 0; r.nx = m ? Math.abs(m.normal.x) : 0; r.by = other; } }
   function walls() {
     const k = WALL_L + ',' + WALL_R; if (k === wallKey) return; wallKey = k; if (FL) W.destroyBody(FL);
@@ -21208,6 +21239,10 @@ const WEIGHT = (() => {
     o.x = p.x * K; o.cz = -p.y * K; o.rot = a; o.down = s > 0.6 && !q; o.vx = v.x / V; o.vz = -v.y / V; o.rotV = b.getAngularVelocity() / 60;
     o.w = q ? o.W0 : o.W0 * c + o.H0 / 2 * s; o.h = q ? o.H0 : o.H0 * c + o.W0 * 2 * s; o.z = Math.max(0, o.cz - o.h / 2); if (Math.abs(o.vx) < 0.02) o.vx = 0; if (Math.abs(o.vz) < 0.05) o.vz = 0; keep(r);
   }
+  function place(o, x, cz, a, vx, vz, w) {                                  // moved along by hand (furn.js: a shelf on its way over)
+    const r = body(o); if (!r) return; r.b.setTransform(vec(x / K, -cz / K), a); r.b.setLinearVelocity(vec(vx * V, -vz * V)); r.b.setAngularVelocity(w * 60); r.b.setAwake(true); give(r); r.hit = 0;
+  }
+  const hush = o => { o.kgHit = tick + 12; };                               // (no knocks counted against it for a moment)
   function drop(o) { const r = recs.get(o); if (!r) return; recs.delete(o); if (r.parts) { r.parts.forEach(b => W.destroyBody(b)); } else { W.destroyBody(r.b); if (o.held && !o.gone) upright(o); } }
   function upright(o) { if (o.W0 === undefined) return; o.w = o.W0; o.h = o.H0; o.rot = 0; o.cz = undefined; o.down = false; }      // picked up (what stays behind in another room stays the way it lies)
 
@@ -21270,7 +21305,7 @@ const WEIGHT = (() => {
   function ragHitWall(e, r, v) { const m = massOf(e); ragWall(e, Object.assign({}, r, { sit: { d: 1, t: 0 } })); A.land(true); shake = Math.max(shake, Math.min(9, 3 + v * m)); dust(e.x, e.y - r.z, 6, sgn(-r.vx)); if (gore && !e.t.noGore) stainFloor(e.x, e.y, 3); }
   // things on the move hurt whoever is standing there: the heavier and the faster, the more
   function hurt(o) {
-    const r = recs.get(o); if (!r || r.fixed || !r.b.isAwake() || o.lastFrom === 'enemy' && !(o.thrown > 0)) return; const top = Math.hypot(o.vx, o.vz) + Math.abs(o.rotV) * o.H0; if (top < 1.6) return;
+    if (FURN.mine(o)) return; const r = recs.get(o); if (!r || r.fixed || !r.b.isAwake() || o.lastFrom === 'enemy' && !(o.thrown > 0)) return; const top = Math.hypot(o.vx, o.vz) + Math.abs(o.rotV) * o.H0; if (top < 1.6) return;
     for (const e of enemies) {
       if (e.dead || e.held || e.finLock || e.hitByProp > 0 || ['down', 'getup', 'thrown', 'air', 'techroll'].includes(e.st) || (o.byFoe === e && o.foeT > 36) || (o.byBody === e && o.byBodyT > classTime) || (e.crowd && o.lastFrom === 'crowd')) continue;
       if (Math.abs(e.x - o.x) > o.w + 9 || Math.abs(e.y - o.y) > o.d + 10 || o.z > e.h || o.z + o.h < (e.airY || 0)) continue;
@@ -21320,7 +21355,7 @@ const WEIGHT = (() => {
     const list = new Set(props); for (const [o, r] of recs) { if (r.e) { if (r.seen < tick - 1 || !enemies.includes(o)) { drop(o); if (!o.dead && o.fold && o.fold.drape) o.fold = null; } } else if (!list.has(o) || !loose(o)) drop(o); }
     for (const o of props) if (loose(o)) { const r = recs.get(o); if (!r) make(o); else if (!r.fixed) take(r); }
     for (const r of recs.values()) { if (r.e) { takeP(r); const q = r.r; if (!r.e.dead && q.off && q.z > 5 && r.up.isAwake() !== undefined) { const d = q.on ? sgn(r.e.x - q.on.x) || 1 : 1; for (const b of r.parts) { b.setAwake(true); const v = b.getLinearVelocity(); if (Math.abs(v.x) < 2.2 * V) b.setLinearVelocity(vec(v.x + d * 0.3 * V, v.y)); } } } if (r.cool > 0) r.cool--; r.hit = 0; }
-    { const ice = TWIST.id() === 'ice'; for (const [o, r] of recs) if (!r.fixed) r.slip = ice || (puddles.length > 0 && wetUnder(o)); }
+    { const ice = TWIST.id() === 'ice'; for (const [o, r] of recs) if (!r.fixed) r.slip = ice || !!o.ram || (puddles.length > 0 && wetUnder(o)); }
     W.step(1 / 60, 8, 4);
     for (const r of recs.values()) if (r.e) { if (r.up.isAwake() && r.parts.every(b => b.m_sleepTime > 0.8)) r.parts.forEach(b => b.setAwake(false)); giveP(r); } else if (!r.fixed) give(r);      // (joints that push a little keep the engine from calling it a day)
     for (const r of [...recs.values()]) thud(r);
@@ -21352,7 +21387,7 @@ const WEIGHT = (() => {
     D.rooms[0].cleared = false; spawnQ = WAVES[D.wn % WAVES.length].slice(); spawnDelay = 40; banner = { a: 'AGAIN', b: 'round ' + (D.wn + 1), t: 90, T: 90 };
   }
   function open() { Kq.force = false; ngPlus = false; tutorial = null; endlessMode = false; dgWant = 'w:1'; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
-  return { S, K: Kq, FIXED, on, body, ours, shoveY, takes, hurt, knock, punch, blast, crash, shove, nudge, holds, step, draw, enter, open, again, furnish, kilos, recs: () => recs };
+  return { S, K: Kq, FIXED, place, hush, on, body, ours, shoveY, takes, hurt, knock, punch, blast, crash, shove, nudge, holds, step, draw, enter, open, again, furnish, kilos, recs: () => recs };
 })();
 
 /* ======================= A FIGHT YOU CAN SEE =======================
@@ -21673,6 +21708,184 @@ const TWIST = (() => {
   const dark = () => !!T.key && T.tw === 'dark' && !!T.dk && ok() && !dgRoom().cleared;
   return { T, DEF, SPOT, deal, def, id, step, wall, zones, back, floor, actors, front, dark, hold: () => T.box.length > 0, fling };
 })();
+
+/* ======================= ROOMS THAT FIGHT =======================
+   Step 3 of the plan the owner approved (2026-12-27): "shelves you can pull down on people, tables you can kick into a group, stacks that collapse, hanging things that drop; enemies use them too". FURN:
+     smash(o, d)   a HEAVY (or GRAB with nobody to grab) on furniture. Tall things (`tall`) go over onto whoever stands there, one shelf takes the next one with it; low heavy things (`low`) shoot across the floor (`o.ram`) and take
+                   everybody in their lane along; the bottom of a stack (`spill`) brings the rest down that way.
+     hung things   `HANG[background]` = what hangs on a rope in some rooms, tied to a winch at the back wall. Any hit on the winch (yours, theirs, a body, an explosion) = down it comes. It stays lying there as ordinary furniture.
+     think(e)      they do it too, one at a time, seldom (`F.cool`), only when you stand in the right place: `heave` (blue ring: block it, walk away, or a PERFECT BLOCK sends the shelf back onto them), `bootit` (red: jump the table), `yank` (blue,
+                   and a ring on the floor: step out). The ring closes exactly when the thing reaches you. What misses you hits their friends.
+   While a thing tips it's moved along by hand (`fall`), so it always lands where and when it looks like it will; before and after that it belongs to weight.js. Whoever is under it lies there for a while (`e.pin`).
+   Needs the real weight: nothing here happens in the old test campaign. */
+const FURN = (() => {
+  const F = { cool: 300, key: null, who: null, force: false, n: 0 }, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  const H = o => o.H0 || o.h, W = o => o.W0 || o.w, alive = e => !e.dead && !e.crowd && !e.held && !e.finLock && e.type !== 'demon' && !(e.boilT || e.rotT) && !['enter', 'climb'].includes(e.st);
+  const free = o => !o.gone && !o.held && !o.flat && !o.fall && !o.ram && !o.hung && !!WEIGHT.body(o);
+  const up = o => Math.abs(Math.sin(o.rot || 0)) < 0.2 && !(o.z > 3);
+  const tall = o => free(o) && up(o) && o.heavy >= 9 && H(o) >= 34 && H(o) > W(o) * 2.3 && o.type !== 'winch';
+  const low = o => free(o) && o.heavy >= 9 && !tall(o) && o.h <= 34 && !(o.z > 3) && WEIGHT.kilos(o) <= 160 && o.type !== 'winch';
+  const power = o => Math.round(cl(18 + WEIGHT.kilos(o) * 0.13, 20, 36));
+
+  // ---------- who would it hit? ----------
+  const inFall = (o, d, a) => { const r = (a.x - (o.x + d * W(o))) * d; return Math.abs(a.y - o.y) < o.d + 11 && r > -4 && r < H(o) + 4 && !((a.airY || 0) > 30); };
+  const inLane = (o, d, a, n) => { const r = (a.x - o.x) * d - o.w; return Math.abs(a.y - o.y) < o.d + 9 && r > -6 && r < (n || 120) && !((a.airY || 0) > 30); };
+  const under = (o, a) => Math.abs(a.x - o.x) < o.w + 8 && Math.abs(a.y - o.y) < o.d + 13;
+  const foes = () => enemies.filter(alive), count = (fn, o, d) => foes().reduce((n, e) => n + (e.st !== 'down' && fn(o, d, e) ? 1 : 0), 0);
+
+  // ---------- setting it off ----------
+  function tip(o, d, by, T) {
+    const px = o.x + d * W(o); Object.assign(o, { fall: { d, by: by || null, t: 0, T: T || 25, px, z: Math.max(0, o.z), hit: new Set(), a: 0, back: 0 }, lastFrom: by ? 'enemy' : 'player', wob: 0, wobV: 0 }); A.from(o.x, () => { A.smash(matOf(o), 0.35); A.whoosh && A.whoosh(1.3, 0.12); }); dust(o.x - d * W(o), o.y, 4, -d);
+    if (!by) foes().forEach(e => { if (!e.t.boss && !e.champ && inFall(o, d, e) && ['idle', 'hurt', 'rec', 'eblock'].includes(e.st)) { e.setState('hurt', 22); e.hasToken = false; e.queue = []; e.move = null; } });      // they look up
+    logEv('furn-tip');
+  }
+  function shoot(o, d, by) { const v = cl(9.4 - WEIGHT.kilos(o) / 34, 4.6, 8.6); o.ram = { d, by: by || null, v, t: 0, hit: new Set(), n: 0, x: o.x, stuck: 0 }; o.lastFrom = by ? 'enemy' : 'player'; o.vx = d * v; A.from(o.x, () => { A.smash(matOf(o), 0.6); A.whoosh && A.whoosh(1.2); }); dust(o.x - d * o.w, o.y, 6, -d); shake = Math.max(shake, 4); logEv('furn-ram'); }
+  const onTop = o => { const L = []; let fr = [o]; while (fr.length) { const n = []; for (const q of props) if (q !== o && !q.gone && !L.includes(q) && WEIGHT.body(q) && q.heavy < 9 && fr.some(b => q.z > b.z + 5 && q.z < b.z + b.h + 6 && Math.abs(q.x - b.x) < q.w + b.w - 1 && Math.abs(q.y - b.y) < q.d + b.d)) { L.push(q); n.push(q); } fr = n; } return L; };
+  function spill(o, d) { if (o.spilt > classTime) return true; const L = onTop(o); if (!L.length) return false; L.forEach(q => { WEIGHT.hush(q); q.spilt = classTime + 14; const k = Math.min(3, q.z / 24); q.vx += d * (2.4 + k * 1.2); q.vz += 0.5; q.rotV += d * 0.05; q.thrown = 50; q.lastFrom = 'player'; }); if (L.length > 1) { say(o.x, o.y - 60, 'TIMBER!', '#ffd23f', true); styleAdd('stack', 12); logEv('furn-spill'); shake = Math.max(shake, 5); A.from(o.x, () => A.smash('wood', 0.9)); } o.spilt = classTime + 14; WEIGHT.hush(o); o.vx += d * 3.2; o.thrown = 30; o.lastFrom = 'player'; o.flash = 4; hitStop = Math.max(hitStop, 3); return true; }
+  function smash(o, d) {                                                    // your heavy landed on it. true = that's all taken care of
+    if (o.type === 'box' || o.heavy < 9) return spill(o, d);
+    if (tall(o)) { dentProp(o, d, H(o) * 0.6, 0.6); hitStop = Math.max(hitStop, 3); o.flash = 5; tip(o, d); return true; }
+    if (low(o)) { dentProp(o, d, o.h * 0.6, 0.5); hitStop = Math.max(hitStop, 3); o.flash = 5; shoot(o, d); return true; }
+    return false;
+  }
+  function near(p, R) { let b = null, bd = 99; for (const o of props) { if (Math.abs(o.y - p.y) > o.d + 14 || Math.abs(o.x - p.x) > o.w + (R || 26) || !(tall(o) || low(o))) continue; const q = Math.abs(o.x - p.x) - o.w + Math.abs(o.y - p.y) * 0.5 - (count(tall(o) ? inFall : inLane, o, sgn(o.x - p.x) || p.face) ? 30 : 0); if (q < bd) { bd = q; b = o; } } return b; }
+  function grab(p) {                                                        // GRAB with nothing to pick up: he gets his hands behind it and heaves
+    const o = near(p, 22); if (!o || lesson || tutorial) return false; const d = tall(o) && !count(inFall, o, p.face) && count(inFall, o, -p.face) ? -p.face : sgn(o.x - p.x) || p.face; if (tall(o) && inFall(o, d, p)) p.x = o.x - d * (W(o) + 9); p.face = d;
+    p.setState('attack', PMOVES.grab.wind + PMOVES.grab.act + PMOVES.grab.rec); p.move = PMOVES.grab; p.hitSet = new Set(); p.hitLanded = false; p.stam -= PMOVES.grab.stam; smash(o, d); return true;
+  }
+
+  // ---------- what it does to people ----------
+  function crush(e, o, dmg, d, what) {
+    const boss = !!e.t.boss; e.flash = 8; e.hp -= boss ? Math.round(dmg * 0.8) : dmg; impact(e.x, e.y - e.h * 0.6, d, true); if (gore && !e.t.noGore) { bloodSpray(e.x, e.y - 20, e.y, 7, d, 0.9); stainFloor(e.x, e.y, 3); }
+    A.from(e.x, () => { A.crunch(0.8); A.heavy(0.9); }); hitStop = Math.max(hitStop, 5); shake = Math.max(shake, 7); if (o.lastFrom !== 'enemy') { addCombo(); score += 140; styleAdd('furn-' + what, 18); player.super = Math.min(player.maxsuper, player.super + 6); } say(e.x, e.y - e.h, String(dmg), '#ffd23f'); logEv('furn-crush'); F.n++;
+    if (e.hp <= 0) { e.pin = what === 'bowl' ? null : o; killEnemy(e); return; }
+    if (boss) { openUp(e); e.vx += d * 2; if (!(e.furT > classTime) && ['idle', 'rec', 'hurt', 'eblock'].includes(e.st)) { e.furT = classTime + 480; e.setState('stagger', 46); e.hasToken = false; e.queue = []; } return; }
+    e.hasToken = false; e.queue = []; e.move = null; e.poise = e.maxpoise;
+    if (what === 'bowl') { TWIST.fling(e, d * Math.max(4.5, o.ram ? o.ram.v : 5), 3.3); return; }
+    e.setState('down', 118); e.pin = o; e.vx = d * 1.2; e.y = cl(Math.min(e.y, o.y - 0.4), DEPTH_TOP, FLOOR_BOT);
+  }
+  const reaches = (f, o, a) => { const r = Math.max(3, (a.x - f.px) * f.d), h = a === player ? 46 : a.h; return r <= H(o) * Math.sin(f.a) + 4 && r / Math.tan(Math.max(0.02, f.a)) <= h * 0.92; };
+  const callName = o => ({ locker: 'a whole locker', bookcase: 'a bookcase', shelf: 'a shelf', fridge: 'a fridge', mirror: 'a gym mirror', phonebox: 'a phone box', table: 'a table', dtable: 'the dinner table', bench: 'a bench', couch: 'a couch' })[o.type] || 'the furniture';
+  function onYou(o, by, red, dmg, x) {                                      // one of theirs reaches you
+    const mv = { kind: red ? 'red' : 'white', dmg, knockdown: true, label: callName(o), fur: 1 }, src = by && !by.dead ? by : { x, y: player.y, t: {} }, res = hitPlayer(src, mv);
+    if (by && !by.dead) { BRAIN.result(by, mv, res); TEMPER.result(by, res); if (res === 'block' || res === 'dodge') openUp(by, BRAIN.pays(by, res === 'dodge' ? 1.3 : 1.6)); } logEv('furn-you-' + res); return res;
+  }
+
+  // ---------- tipping over ----------
+  function fall(o) {
+    const f = o.fall, p = player; if (o.gone || o.held || !WEIGHT.body(o)) { o.fall = null; return; }
+    if (f.back) { f.a = Math.max(0, f.a - f.back); if (f.a <= 0) { o.fall = null; WEIGHT.place(o, f.x0 !== undefined ? f.x0 : f.px - f.d * W(o), f.z + H(o) / 2, 0, 0, 0, 0); if (f.ret) tip(o, -f.d, null, 17); else { o.wobV = 0.05 * f.d; A.from(o.x, () => A.land(false)); } return; } }
+    else { f.t++; let a = Math.PI / 2 * Math.pow(Math.min(1, f.t / f.T), 2.1);
+      for (const q of props) {                                              // the next one goes with it, low things hold it up, light ones fly
+        if (q === o || q.gone || q.held || q.flat || q.hung || !(q.z < H(o)) || Math.abs(q.y - o.y) > (q.d + o.d) * 0.8) continue; const c = (q.x - f.px) * f.d; if (c < 0 || c - q.w > H(o)) continue;
+        if (q.heavy < 9) { if (!f.hit.has(q) && c < H(o) * Math.sin(a) && Math.max(3, c) / Math.tan(Math.max(0.05, a)) < q.z + q.h) { f.hit.add(q); punt(q, f.d * 4, rnd(-1, 1), 2.4, f.by ? 'enemy' : 'player'); damageProp(q, 8, f.d); } continue; }
+        const r = Math.max(1.5, c - q.w); if (r > H(o) * Math.sin(a) || r / Math.tan(Math.max(0.02, a)) > q.z + q.h) continue;
+        if (tall(q)) { tip(q, f.d, f.by, 22); q.lastFrom = o.lastFrom; q.fall.dom = (f.dom || 0) + 1; if (!f.by && q.fall.dom === 1) { say(q.x, q.y - 70, 'DOMINO!', '#ffd23f', true); styleAdd('dominoshelf', 14); } }
+        if (q.fall) a = Math.min(a, q.fall.a + 0.3); else { o.fall = null; if (!f.hit.has(q)) damageProp(q, 14, f.d); thump(o, f, 0.5); WEIGHT.place(o, o.x, o.cz, (o.rot || 0), 0, 0, f.d * 0.03); return; }
+      }
+      f.a = Math.max(f.a, a); }
+    const s = Math.sin(f.a), c = Math.cos(f.a), w = W(o), h = H(o), x = f.px + f.d * (-w * c + h / 2 * s), z = f.z + w * s + h / 2 * c; WEIGHT.place(o, x, z, f.d * f.a, 0, 0, 0); if (f.back) return;
+    if (f.a > 0.12) for (const e of foes()) { if (f.hit.has(e) || e === f.by || !inFall({ x: f.px - f.d * w, y: o.y, d: o.d, W0: w, H0: h, w, h }, f.d, e) || (e.st === 'down' ? f.a < 1.3 : !reaches(f, o, e))) continue; f.hit.add(e); crush(e, o, power(o), f.d, 'crush'); }
+    if (f.by !== null && !f.hit.has(p) && f.a > 0.12 && inFall({ x: f.px - f.d * w, y: o.y, d: o.d, W0: w, H0: h, w, h }, f.d, p) && reaches(f, o, p)) {
+      f.hit.add(p); const res = onYou(o, f.by, false, 13, f.px); if (res === 'parry') { f.back = 0.09; f.ret = 1; if (f.by && !f.by.dead) f.by.vx *= 0.2; say(p.x, p.y - 74, 'RIGHT BACK', '#4fc3f7', true); return; } if (res === 'block') { f.back = 0.05; say(p.x, p.y - 66, 'HELD IT', '#4fc3f7'); p.vx -= -f.d * 2; return; } if (res === 'hit') p.vx += f.d * 4;
+    }
+    if (f.t >= f.T && f.a > 1.5) { o.fall = null; WEIGHT.place(o, x, z, f.d * Math.PI / 2, 0, 0, 0); thump(o, f, 1); }
+  }
+  function thump(o, f, k) {
+    const m = cl(WEIGHT.kilos(o) / 70, 0.5, 1.5), x = f.px + f.d * H(o) * 0.5; shake = Math.max(shake, 5 + 3 * m * k); A.from(x, () => { A.land(true); A.smash(matOf(o), 1); }); jolt(x, 0.2 * m); for (let i = 0; i < 5; i++) dust(f.px + f.d * H(o) * i / 4, o.y + 2, 3, f.d); ring(x, o.y, '#d7c3a1', 6, 34); if (k === 1) floorBreak(x, o.y, 0.35 * m);
+    HITZ = H(o) * 0.8; dentProp(o, f.d, H(o) * 0.8, 0.8); HITZ = null; if (o.hp > 0) o.hp = Math.max(1, Math.round(o.hp * 0.6)); if (FALLOUT[o.type]) FALLOUT[o.type](o, x, f.d); WEIGHT.hush(o); if (!f.by) wreckAdd(2);
+  }
+  const bits = (o, x, d, cols, n) => { for (let i = 0; i < n; i++) parts.push({ x: x + rnd(-20, 20), y: o.y - rnd(2, 14), vx: d * rnd(0, 2.4) + rnd(-1, 1), vy: rnd(-3, -0.6), g: 0.24, life: 60, col: pick(cols), s: rnd(1.5, 3), land: o.y + rnd(-6, 9) }); };
+  const FALLOUT = { bookcase: (o, x, d) => bits(o, x, d, ['#c62828', '#1565c0', '#2e7d32', '#ffd23f', '#eceff1'], 12), shelf: (o, x, d) => bits(o, x, d, ['#c62828', '#1565c0', '#8d6e63', '#eceff1'], 10), locker: (o, x, d) => bits(o, x, d, ['#eceff1', '#ff8a65', '#4fc3f7'], 7), fridge: (o, x, d) => { bits(o, x, d, ['#8bc34a', '#ffd23f', '#e53935'], 8); debrisSauce(x, o.y); }, mirror: (o, x) => { A.glass(); debrisGlass(x, o.y, 20); }, phonebox: (o, x) => { A.glass(); debrisGlass(x, o.y, 14); } };
+
+  // ---------- across the floor ----------
+  function ram(o) {
+    const m = o.ram, p = player; if (o.gone || o.held || !WEIGHT.body(o)) { o.ram = null; return; } m.t++; if (Math.abs(o.x - m.x) < m.v * 0.3 && m.t > 2) m.stuck++; m.x = o.x; m.v *= 0.976; o.vx = m.d * m.v; o.vy = 0; o.rotV *= 0.4; WEIGHT.hush(o); if (m.t % 3 === 0) dust(o.x - m.d * o.w, o.y, 2, -m.d); if (m.t % 7 === 1) A.from(o.x, () => A.smash(matOf(o), 0.15));
+    for (const q of props) if (q !== o && !q.gone && !q.held && !q.flat && !q.hung && q.heavy < 9 && !m.hit.has(q) && !(q.z > o.h + 4) && Math.abs(q.y - o.y) < q.d + o.d && Math.abs(q.x - o.x - m.d * m.v) < q.w + o.w + 2 && (q.x - o.x) * m.d > 0) { m.hit.add(q); punt(q, m.d * 5, rnd(-0.8, 0.8), 2.6, m.by ? 'enemy' : 'player'); }
+    for (const e of foes()) { if (m.hit.has(e) || e === m.by && m.t < 20 || ['thrown', 'air', 'down', 'getup'].includes(e.st) || (e.airY || 0) > o.h || Math.abs(e.y - o.y) > o.d + 11 || Math.abs(e.x - o.x) > o.w + 9 || (e.x - o.x) * m.d < -6) continue; m.hit.add(e); if (e.t.boss) { crush(e, o, 16, m.d, 'bowl'); m.v *= 0.35; continue; } m.n++; crush(e, o, Math.round(12 + m.v), m.d, 'bowl'); m.v *= 0.86; if (m.n === 2 && !m.by) { say(o.x, o.y - 60, 'STRIKE!', '#ffd23f', true); styleAdd('strike', 20); A.sting && A.inKey; } }
+    if (m.by && !m.hit.has(p) && (p.x - o.x) * m.d > -6 && Math.abs(p.x - o.x) < o.w + 9 && Math.abs(p.y - o.y) < o.d + 10 && !p.dead) { if ((p.airY || 0) + (p.baseZ || 0) > o.h - 6) { m.over = 1; if ((p.x - o.x) * m.d < 4) { m.hit.add(p); logEv('furn-you-jump'); if (!m.by.dead) openUp(m.by, BRAIN.pays(m.by, 1.3)); say(p.x, p.y - 70, 'OVER IT', '#8bc34a'); } } else { m.hit.add(p); const r = onYou(o, m.by, true, 11, o.x - m.d * 12); if (r === 'hit') { p.vx += m.d * 5; m.v *= 0.5; } } }
+    if (m.v < 1.6 || m.stuck > 3 || m.t > 70 || o.x < WALL_L + o.w + 2 && m.d < 0 || o.x > WALL_R - o.w - 2 && m.d > 0) { if (m.v > 3 && m.stuck <= 3) { shake = Math.max(shake, 6); A.from(o.x, () => A.smash(matOf(o), 0.9)); wallBreak(m.d < 0 ? WALL_L : WALL_R, o.y - o.h * 0.6, 0.4); dgKnock(o.x, o.y, 1.5); if (o.hp > 0) { o.ram = null; damageProp(o, Math.round(m.v * 3), -m.d); } } o.ram = null; }
+  }
+
+  // ---------- on a rope ----------
+  const HANG = { gym: 'h_plates', garage: 'h_plates', spin: 'h_disco', locker: 'h_boiler', pool: 'h_boiler', diner: 'h_burger', play: 'h_burger', kitchen: 'h_pots', homekit: 'h_pots', freezer: 'h_beef', street: 'h_sign', alley: 'h_sign', carpark: 'h_sign', park: 'h_log', garden: 'h_log', ticket: 'h_board', metro: 'h_board', hall: 'h_chand', living: 'h_chand', landing: 'h_chand', bedroom: 'h_chand' }, UPZ = 82;
+  function let_go(w) { const o = w.hg; if (!o || !o.hung || o.gone) return; o.hung = false; o.solid = true; o.hp = PROPT[o.type].hp; o.vz = -0.6; o.drop = { by: F.who, hit: new Set(), z: o.z }; o.lastFrom = F.who ? 'enemy' : 'player'; A.from(o.x, () => { A.tone(1400, 300, 0.18, 'sawtooth', 0.05); A.whoosh && A.whoosh(1.2, 0.16); }); if (!F.who) say(o.x, o.y - 70, pick(['LOOK UP!', 'HEADS UP!', 'BELOW!']), '#ffd23f', true); logEv('furn-drop'); }
+  function drop(o) {
+    const q = o.drop, p = player; if (o.gone || o.held) { o.drop = null; return; } WEIGHT.hush(o);
+    for (const e of foes()) if (!q.hit.has(e) && under(o, e) && o.z < (e.st === 'down' ? 12 : e.h - 6)) { q.hit.add(e); if (e !== q.by) { crush(e, o, 34, sgn(e.x - o.x) || 1, 'drop'); } }
+    if (q.by && !q.hit.has(p) && under(o, p) && o.z < 44 && !p.dead) { q.hit.add(p); const r = onYou(o, q.by, false, 14, o.x); if (r === 'parry' || r === 'block') { o.vx = -p.face * (r === 'parry' ? 0 : 1.5); if (r === 'parry') { const D = q.by.x - o.x; q.by.vx *= 0.2; o.vx = cl(D / 21, -7.5, 7.5); o.vy = cl((q.by.y - o.y) / 19, -2.5, 2.5); o.vz = 3; o.thrown = 60; o.lastFrom = 'player'; o.drop = { by: null, hit: new Set(), t: 0 }; say(p.x, p.y - 74, 'RIGHT BACK', '#4fc3f7', true); return; } } }
+    if (o.z < 2 || q.t > 90) { o.drop = null; shake = Math.max(shake, 9); hitStop = Math.max(hitStop, 3); A.from(o.x, () => { A.land(true); A.smash(matOf(o), 1); }); jolt(o.x, 0.35); ring(o.x, o.y, '#d7c3a1', 8, 60); dust(o.x, o.y, 10, 1); dust(o.x, o.y, 10, -1); floorBreak(o.x, o.y, 0.8); dentProp(o, 1, 4, 0.9); } q.t = (q.t || 0) + 1;
+  }
+  // which rooms have what (the same for the same room and layout, so a saved game shows the same)
+  function lay(R, out, zones) {
+    if (!dungeon || !WEIGHT.on() || !['fight', 'boss', 'mini', 'rival', 'lead', 'challenge'].includes(R.type)) return; const k = (R.id * 73 + (R.lay || 0) * 31 + dungeon.floor * 17 + (R.x || 0) * 7 + (R.y || 0) * 11) % 97, big = R.type !== 'fight', solid = out.filter(q => !q.flat && !q.type.startsWith('w_'));
+    const fits = o => !dgBlocks(o, zones) && o.x - o.w >= WALL_L && o.x + o.w <= WALL_R && !solid.some(q => Math.abs(q.x - o.x) < (q.w + o.w) * 0.92 && Math.abs(q.y - o.y) < q.d + o.d), put = o => { out.push(o); solid.push(o); };
+    if (k < 46 && HANG[curRoom()]) { const xs = [166, 314, 184, 296, 150, 330], y = 216; for (let i = 0; i < 6; i++) { const x = xs[(i + k) % 6], h = makeProp(HANG[curRoom()], x, y); let w = null; for (const dx of [54, -54, 66, -66, 40, -40, 80, -80]) { const c = makeProp('winch', x + dx, DEPTH_TOP + 5); if (c.x > WALL_L + 16 && c.x < WALL_R - 16 && fits(c)) { w = c; break; } } if (!w) continue; Object.assign(h, { hung: true, solid: false, hp: 0, z: UPZ, kg: 130 }); w.hg = h; h.wn = w; put(w); out.push(h); break; } }
+    if (!big && (k * 7) % 10 < 4) { const xs = [WALL_L + 46, WALL_R - 46, 150, 330, 170, 310], y = DEPTH_TOP + 12, B = makeProp('box', 0, y); for (let i = 0; i < 6; i++) { const x = xs[(i + k) % 6], A0 = [-1, 1].map(s => makeProp('box', x + s * (B.w + 0.6), y)); if (!A0.every(fits)) continue; if (Math.abs(x - LW / 2) < 60) continue; A0.forEach(put); [[-0.55, 1], [0.6, 1], [0.05, 2]].forEach(([s, n]) => out.push(Object.assign(makeProp('box', x + s * B.w * 1.02, y), { z: n * (B.h + 0.2) }))); break; } }
+  }
+
+  // ---------- they do it too ----------
+  const can = e => canChuck(e) && !e.t.bike && !e.vault && !(e.baseZ > 0) && !(e.airY > 0) && e.t.mir !== 3 && !RIVAL_TYPES.has(e.type), RIVAL_TYPES = new Set(['brenda', 'linda', 'tyler', 'gerald']);
+  function chance(e) {                                                      // something within a few steps that would get you where you're standing
+    const p = player; let b = null, bd = 130; if ((p.baseZ || 0) > 4 || p.airY > 0) return null;
+    for (const o of props) {
+      if (o.claimed || Math.abs(o.x - e.x) > 170) continue; let c = null;
+      if (o.type === 'winch' && !o.gone && o.hg && o.hg.hung && under(o.hg, p) && Math.abs(p.x - o.hg.x) < o.hg.w) c = { k: 'yank', d: sgn(o.x - e.x) || 1, x: o.x - (sgn(o.x - e.x) || 1) * 15, y: o.y + 6 };
+      else if (tall(o)) { const d = sgn(p.x - o.x) || 1, r = (p.x - o.x) * d - W(o); if (r > 6 && r < H(o) * 0.8 && Math.abs(p.y - o.y) < o.d + 7) c = { k: 'heave', d, x: o.x - d * (o.w + 11), y: o.y }; }
+      else if (low(o) && !o.down) { const d = sgn(p.x - o.x) || 1; if (inLane(o, d, p, 130) && (p.x - o.x) * d - o.w > 34 && Math.abs(p.y - o.y) < o.d + 3) c = { k: 'bootit', d, x: o.x - d * (o.w + 12), y: o.y }; }
+      if (!c || c.x < WALL_L + 8 || c.x > WALL_R - 8) continue; const q = Math.hypot(c.x - e.x, (c.y - e.y) * 1.6) + (c.k === 'bootit' ? 24 : 0); if (q < bd) { bd = q; b = Object.assign(c, { o, t: 0, ph: 'go' }); }
+    }
+    return b;
+  }
+  const still = (c, slack) => { const p = player, o = c.o; if (o.gone || o.held || o.fall || o.ram) return false; if (c.k === 'yank') return o.hg && o.hg.hung && Math.abs(p.x - o.hg.x) < o.hg.w + 10 + slack && Math.abs(p.y - o.hg.y) < o.hg.d + 14 + slack; if (c.k === 'heave') return tall(o) && (p.x - o.x) * c.d > W(o) - 4 && (p.x - o.x) * c.d < W(o) + H(o) + slack && Math.abs(p.y - o.y) < o.d + 10 + slack; return low(o) && inLane(o, c.d, p, 150) && Math.abs(p.y - o.y) < o.d + 8 + slack; };
+  function let_be(e) { const c = e.fur; if (!c) return; if (c.o.claimed === e) c.o.claimed = null; e.fur = null; e.goTo = null; e.arms = undefined; }
+  function think(e, dist) {                                                 // from the idle branch of updateEnemy, next to throwing things
+    if (lesson || tutorial || player.dead || state !== 'play' || (cardsOff && !F.force)) return false; let c = e.fur;
+    if (!c) { if (F.cool > 0 || e.hasToken || !can(e) || enemies.some(q => q !== e && (q.fur || q.chuck && q.chuck.ph !== 'go')) || (classTime + (e.id || 0)) % 6) return false; if (props.some(o => o.fall || o.ram || o.drop) || bhz.length) return false; c = chance(e); if (!c) return false; e.fur = c; c.o.claimed = e; }
+    if (c.ph !== 'go') { let_be(e); return false; }
+    if (++c.t > 130 || !still(c, 14)) { let_be(e); F.cool = Math.max(F.cool, 40); return false; }
+    e.goTo = [cl(c.x, WALL_L + 8, WALL_R - 8), c.y]; if (Math.abs(e.x - c.x) > 8 || Math.abs(e.y - c.y) > 7) { steerEnemy(e, player.x - e.x, player.y - e.y, dist); return true; }
+    e.goTo = null; if (tokensHeld() > 1 || enemies.some(q => q !== e && q.st === 'tele' && q.f < 40)) return true;      // (never on top of somebody else's swing)
+    c.ph = 'do'; e.queue = []; e.bark = null; e.hasToken = true; const o = c.o, p = player; startEMove(e, c.k); const n = Math.round({ heave: 54, bootit: 50, yank: 58 }[c.k] * (SET.diff === 0 ? 1.25 : SET.diff === 2 ? 0.9 : 1)); e.move = Object.assign({}, e.move, { wind: n, reach: Math.abs(p.x - e.x) + 34 }); e.setState('tele', n); e.hitDone = true; e.face = c.d;
+    say(e.x, e.y - e.h - 14, { heave: pick(['TIMBER!', 'MIND YOUR HEAD!', 'THIS ISN\'T BOLTED DOWN!']), bootit: pick(['TABLE FOR ONE!', 'SPECIAL DELIVERY!', 'CATCH!']), yank: pick(['LOOK UP!', 'WHAT DOES THIS DO?', 'OOPS!']) }[c.k], '#ffd23f', true); F.cool = Math.round(rnd(480, 760) * (dungeon && dungeon.floor === 1 ? 1.5 : 1)); if (o.type !== 'winch') o.wobV = 0.04; return true;
+  }
+  function doing(e) {                                                       // the wind-up runs: start the thing early enough that it gets to you as the ring closes
+    const c = e.fur, o = c.o, p = player; if (e.dead || !['tele', 'act', 'rec'].includes(e.st) || !e.move || !e.move.fur) { let_be(e); return; } e.face = c.d; if (e.st === 'rec') { let_be(e); return; } e.arms = undefined; if (c.off) return; if (e.st === 'act') { c.off = 1; go(c, e); return; }
+    if (c.k === 'heave') { if (e.f % 9 === 0) { o.wobV = c.d * 0.035 * (1 - e.f / e.move.wind) + 0.01; A.from(o.x, () => A.smash(matOf(o), 0.12)); } const r = Math.max(4, (p.x - o.x) * c.d - W(o)), a = Math.min(1.45, Math.max(Math.atan(r / 42), Math.asin(Math.min(1, r / (H(o) + 4))))), t = 25 * Math.pow(a / (Math.PI / 2), 1 / 2.1); if (e.f <= t + 1) { c.off = 1; go(c, e); } }
+    else if (c.k === 'bootit') { const r = Math.max(0, (p.x - o.x) * c.d - o.w - 9), v = cl(9.4 - WEIGHT.kilos(o) / 34, 4.6, 8.6); if (e.f <= Math.min(26, r / (v * 0.86))) { c.off = 1; go(c, e); } }
+    else if (e.f <= 13) { c.off = 1; go(c, e); }
+  }
+  function go(c, e) { const o = c.o; if (o.gone || o.held) return; if (c.k === 'heave') { if (tall(o)) tip(o, c.d, e); } else if (c.k === 'bootit') { if (low(o)) shoot(o, c.d, e); } else { F.who = e; try { if (o.hp > 0) damageProp(o, 99, c.d); } finally { F.who = null; } } if (e.moveName === 'heave') e.sqT = 6; }
+
+  // ---------- every tick, before the physics ----------
+  function step() {
+    if (!WEIGHT.on()) return; const k = dungeon ? dungeon.floor + ':' + dungeon.cur : 'x'; if (F.key !== k) { F.key = k; F.cool = 260; } if (F.cool > 0 && enemies.some(e => !e.dead)) F.cool--;
+    for (const e of enemies) { if (e.fur && (e.dead || e.fur.ph !== 'go')) { if (e.dead) let_be(e); else doing(e); } if (e.pin) { const o = e.pin; if (o.gone || o.held || (!e.dead && e.st !== 'down')) { e.pin = null; if (!o.gone && !o.held && !e.dead) shoveOff(e, o); } else if (!e.dead && e.f === 9) shoveOff(e, o); } }
+    for (const o of props.slice()) { if (o.fall) fall(o); if (o.ram) ram(o); if (o.drop) drop(o); if (o.hung) { o.sway = (o.sway || 0) * 0.985 + Math.sin(classTime * 0.03 + o.x) * 0.0006; for (const e of enemies) if (['air', 'thrown'].includes(e.st) && e.airY > 34 && Math.abs(e.x - o.x) < o.w + 8 && Math.abs(e.y - o.y) < 14) { if (o.wn && !o.wn.gone) { crush(e, o, 10, sgn(e.x - o.x) || 1, 'bowl'); damageProp(o.wn, 99, 1); } } } }
+  }
+  function shoveOff(e, o) { if (e.shoved === classTime || Math.abs(o.x - e.x) > o.w + 12 || o.vz > 1) return; e.shoved = classTime; o.vz += 2.2; o.vx += (sgn(o.x - e.x) || 1) * 1.6; A.from(o.x, () => A.smash(matOf(o), 0.4)); dust(o.x, o.y, 4, 0); }
+  const mine = o => !!(o.fall || o.ram || o.drop), touch = (a, b) => !(a.pin && a.pin === b || b.pin && b.pin === a);
+
+  // ---------- how it looks ----------
+  function floor() {                                                        // under everybody: what hangs there throws a shadow
+    for (const o of props) { if (o.gone || !(o.hung || o.drop)) continue; const e = o.wn && o.wn.claimed && o.wn.claimed.fur && o.wn.claimed.fur.ph === 'do' ? o.wn.claimed : null, hot = e || o.drop && o.drop.by; ctx.fillStyle = 'rgba(0,0,0,.26)'; ctx.beginPath(); ctx.ellipse(o.x, o.y, o.w * 0.9, 5, 0, 0, 7); ctx.fill();
+      if (hot) { const k = e && e.st === 'tele' ? e.f / e.move.wind : 0, r = o.w + 8; ctx.strokeStyle = '#4fc3f7'; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.ellipse(o.x, o.y, r, r * 0.42, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.ellipse(o.x, o.y, r * (1 + k * 1.3), r * 0.42 * (1 + k * 1.3), 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; } }
+  }
+  function back() {                                                         // the rope: up out of the picture, over a wheel, and down to the winch
+    for (const o of props) { if (!o.hung || o.gone) continue; const x = Math.round(o.x), y = Math.round(o.y - o.z - o.h); FR('#3a2f28', x - 1, y - 130, 3, 130); for (let i = 0; i < 130; i += 5) FR('#b89a6a', x - 1 + (i % 10 ? 1 : 0), y - i - 4, 2, 3); const w = o.wn; if (!w || w.gone) continue; const X = Math.round(w.x), Y = Math.round(w.y - w.h + 5), n = Y + 40; for (let i = 0; i < n; i += 4) { FR('#3a2f28', X - 1, Y - i, 3, 4); FR('#a58a5c', X - (i % 8 ? 0 : 1), Y - i, 2, 3); } }
+  }
+  function cue() {                                                          // a small arrow on what would hit somebody right now: this way, HEAVY
+    const p = player; if (state !== 'play' || p.dead || p.carry || lesson || tutorial || !WEIGHT.on() || ['finish', 'down'].includes(p.st)) return; let o = null, d = p.face, up2 = false;
+    for (const w of props) if (w.type === 'winch' && !w.gone && w.hg && w.hg.hung && Math.abs(w.x - p.x) < 70 && foes().some(e => under(w.hg, e))) { o = w; up2 = true; break; }
+    if (!o) { const q = near(p, 24); if (q) { d = sgn(q.x - p.x) || p.face; if (count(tall(q) ? inFall : inLane, q, d)) o = q; } } if (!o) { F.see = 0; return; }
+    F.see = Math.min(12, (F.see || 0) + 1); const y = Math.round(o.y - (o.z || 0) - o.h - 9), b = Math.round(Math.sin(classTime * 0.2) * 1.5), x = Math.round(o.x); ctx.globalAlpha = F.see / 12;
+    if (up2) for (const [c, g] of [['#1b1020', 1], ['#ffd23f', 0]]) { FR(c, x - 1 - g, y - 6 + b - g, 3 + 2 * g, 6 + 2 * g); for (let i = 0; i < 4; i++) FR(c, x - 3 + i - g, y + b + i - g, 7 - 2 * i + 2 * g, 1 + 2 * g); }
+    else for (const [c, g] of [['#1b1020', 1], ['#ffd23f', 0]]) { FR(c, x - 6 * d - (d < 0 ? 6 : 0) + b * d - g, y - 1 - g, 6 + 2 * g, 3 + 2 * g); for (let i = 0; i < 4; i++) FR(c, x + (i * d) + b * d - (d < 0 ? 0 : 0) - g, y - 3 + i - g, 1 + 2 * g, 7 - 2 * i + 2 * g); }
+    ctx.globalAlpha = 1; if ((SET.furTold || 0) < 3 && !(FB.msg && FB.msg.life) && !(F.said > classTime)) { F.said = classTime + 900; SET.furTold = (SET.furTold || 0) + 1; saveSet(); FB.msg = { txt: up2 ? 'HIT THE WINCH' : isTouch() ? 'HOLD = KNOCK IT ONTO THEM' : 'HEAVY = KNOCK IT ONTO THEM', col: '#ffd23f', big: true, t: 0, life: 200 }; }
+  }
+  return { F, smash, grab, think, step, lay, let_go, mine, touch, floor, back, cue, tall, low, tip, shoot, count, inFall, inLane, let_be, HANG };
+})();
+Object.assign(EMOVES, { heave: { kind: 'white', wind: 54, act: 8, rec: 34, dmg: 13, reach: 60, anim: 'jab', fur: 1, still: 1, label: 'a shelf - block it, or step away' }, bootit: { kind: 'red', wind: 50, act: 8, rec: 34, dmg: 11, reach: 60, anim: 'jab', fur: 1, label: 'a table - jump over it' }, yank: { kind: 'white', wind: 58, act: 8, rec: 34, dmg: 14, reach: 60, anim: 'jab', fur: 1, label: 'something on a rope - step out from under it' } });
 
 const RIVAL = (() => {
   const S = { force: false, key: null, spot: null, star: 0, soft: 0, next: 240, out: null, gap: 0, at: -99, clash: 0, said: 0 };
@@ -24237,7 +24450,7 @@ function render() {
 
   drawNeonWash();
   drawHints();                                     // what you could climb or cutter right now
-  if (MIRROR.on()) MIRROR.drawWires(true); WRONG.dark(true); TWIST.front(); POWER.dark(); RIVAL.words(); drawFinExtra(); drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawTraitsFX(); drawChamps(); HELL.blaze(); BLOK.draw(); drawSmears(); drawBossHZ(); HELL.front(); drawRain(true); WRONG.front(); MIRROR.front(); ANGEL.front();
+  if (MIRROR.on()) MIRROR.drawWires(true); WRONG.dark(true); FURN.cue(); TWIST.front(); POWER.dark(); RIVAL.words(); drawFinExtra(); drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawTraitsFX(); drawChamps(); HELL.blaze(); BLOK.draw(); drawSmears(); drawBossHZ(); HELL.front(); drawRain(true); WRONG.front(); MIRROR.front(); ANGEL.front();
   if (state === 'scene' && scene) drawSceneWorld();
   shots.forEach(s => {
     if (s.kind === 'grease') {                     // a blob of fryer oil
@@ -25106,7 +25319,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612272116', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612272145', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
