@@ -11935,7 +11935,7 @@ function dgTake(it) {
 /* ---------- going into a room ---------- */
 function dgEnterRoom(id, dir) {
   const D = dungeon, p = player;
-  if (D.cur != null) { saveRoom(dgKey(D.cur)); D.rooms[D.cur].loot = loot; }
+  if (D.cur != null) { saveRoom(dgKey(D.cur)); D.rooms[D.cur].loot = loot; mapStale(D.cur); }
   D.cur = id; round = id; D.visits = (D.visits || 0) + 1; setWalls(roomIn(D.rooms[id]));
   const R = D.rooms[id], first = !R.visited;
   R.visited = true; R.seen = true; Object.values(R.n).forEach(j => { D.rooms[j].seen = true; });
@@ -12358,6 +12358,7 @@ function dgDrawWorld() {
   const icon = j => { const r = D.rooms[j]; return !r.seen || WRONG.on() ? '' : r.type === 'boss' ? 'BOSS' : r.type === 'shop' ? '$' : r.type === 'treasure' ? '?' : r.type === 'challenge' ? '!' : r.type === 'arcade' ? '$?' : r.type === 'rest' ? '+' : ''; };
   const glow = 0.55 + 0.25 * Math.sin(t * 0.12);
   const arrow = (x, y, dx, dy, j) => {
+    if (MAPSH) return;                                   // (a picture for the map)
     ctx.save(); ctx.translate(x, y);
     ctx.globalAlpha = open ? glow : 0.8; ctx.fillStyle = open ? (WRONG.on() ? '#c9b8c4' : D.rooms[j].type === 'boss' ? '#ff5252' : '#ffd23f') : '#7a2a2a';
     if (dx) { ctx.beginPath(); ctx.moveTo(dx * 7, 0); ctx.lineTo(-dx * 2, -7); ctx.lineTo(-dx * 2, 7); ctx.fill(); }
@@ -12419,9 +12420,9 @@ function dgDrawWorld() {
    TAB (pad: VIEW/SELECT, touch: tap it) opens the whole floor: every room you've seen, which are done,
    where the shop, the supply closet and the bosses are, and where you are. The fight waits. */
 let mapOpen = false, mapT = 0, simT = 0, mapSel = 0, mapAt = 0, mapLv = 0;
-function openMap() { if (!dungeon || state !== 'play') return; if (WRONG.on()) { banner = { a: 'THE MAP IS BLANK', b: 'this place is not on it', t: 90, T: 90, neon: true }; return; } mapOpen = true; mapT = 0; mapAt = performance.now(); mapSel = dungeon.cur; mapLv = lvOf(dungeon.rooms[mapSel]); M.muffle(true); A.tone(520, 700, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
+function openMap() { if (!dungeon || state !== 'play') return; if (WRONG.on()) { banner = { a: 'THE MAP IS BLANK', b: 'this place is not on it', t: 90, T: 90, neon: true }; return; } mapOpen = true; mapT = 0; mapNote = null; MSLIDE.t = 99; mapSheet(); mapStale(dungeon.cur); mapAt = performance.now(); mapSel = dungeon.cur; mapLv = lvOf(dungeon.rooms[mapSel]); M.muffle(true); A.tone(520, 700, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
 function closeMap() { mapOpen = false; M.muffle(false); A.tone(700, 520, 0.06, 'square', 0.08); ['space', 'enter', 'j', 'k', 'l', 'h', 'u'].forEach(k => { buf[k] = 0; keys[k] = false; }); }
-const MINI = { cw: 11, ch: 8, y: () => isTouch() && !GP.active ? 32 : 6 };   // on a phone the SETTINGS/BAG pills own the top-right corner
+const MINI = { y: () => isTouch() && !GP.active ? 32 : 6 };   // on a phone the SETTINGS/BAG pills own the top-right corner
 function miniMapAt(x, y) { const r = HUD.miniRect; return !!r && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; }
 const ROOM_COL = { boss: '#ff5252', mini: '#ff9800', shop: '#4dd0b4', treasure: '#ffd23f', start: '#8bc34a', challenge: '#e040fb', arcade: '#ff4fa3', rest: '#4fc3f7', secret: '#7cf5ff', lead: '#ffab40', rival: '#8ea2ff' };
 function roomGlyph(r, x, y, s) {                         // a tiny picture for the kind of room: skull, $, ?, !, flag
@@ -12432,74 +12433,136 @@ function roomGlyph(r, x, y, s) {                         // a tiny picture for t
   else if (r.type === 'lead') { P(0, 1, 1, 4); P(2, 0, 1, 5); P(4, 1, 1, 4); P(0, 3, 5, 2); }
   else if (r.type === 'rival') { P(0, 0, 1, 5); P(1, 1, 1, 3); P(4, 0, 1, 5); P(3, 1, 1, 3); }
   else if (r.type === 'shop') { P(1, 0, 3, 1); P(0, 1, 1, 1); P(1, 2, 3, 1); P(4, 3, 1, 1); P(1, 4, 3, 1); P(2, -1, 1, 6); }
-  else if (r.type === 'treasure') { P(1, 0, 3, 1); P(4, 1, 1, 1); P(2, 2, 2, 1); P(2, 4, 1, 1); }
+  else if (r.type === 'treasure') { P(0, 1, 5, 4); P(1, 0, 1, 1); P(3, 0, 1, 1); ctx.fillStyle = '#c0392b'; P(2, 1, 1, 4); P(0, 2, 5, 1); }
   else if (r.type === 'start') { P(1, 0, 1, 5); P(2, 0, 3, 2); }
   else if (r.type === 'challenge') { for (let i = 0; i < 5; i++) { P(i, i, 1, 1); P(4 - i, i, 1, 1); } }
   else if (r.type === 'arcade') { P(2, 0, 1, 3); P(1, -1, 3, 1); P(0, 3, 5, 2); }
   else if (r.type === 'rest') { P(2, 0, 1, 5); P(0, 2, 5, 1); }
   else if (r.type === 'secret') { P(1, 0, 3, 1); P(0, 1, 2, 2); P(3, 1, 2, 2); P(1, 3, 3, 1); P(2, 4, 1, 1); P(2, 1, 1, 1); }
 }
-/* THE FLOOR PLAN. The big map is the floor seen from above: every room you've been in with its own floor and the furniture that's still standing in it (`planRoom`),
-   walls where there are walls and gaps where there are doors. Rooms you've only seen the door of are empty blueprint. Pick one (tap, or the arrow keys) and the line below
-   says what it is; a room that's done has GO THERE (`dgTravel`). The minimap is the same plan, small. */
+/* ======================= THE MAP =======================
+   The owner: "The map lacks information and looks underwhelming ... either in more detail than the rest of the game ... The player needs to clearly see where they go up or down, where they
+   can and can't go and if there are missing important items they forgot to pick up. The rooms don't all have to be bundled up either."
+     the rooms    each is a small model of the real one: `mapShoot` paints the room itself once (walls, floor, what's still standing, the stands, the blood) and keeps the picture on one
+                  sheet (`MSHOT`); the one you were in last is painted again. One a frame, so opening the map never stalls. Not been in yet = a dark outline with its sign or "?".
+     the ways     rooms stand apart; what joins them is a real corridor (`mapWay`): lit = you can walk it, dashed = goes somewhere you haven't been, red with a padlock = shut (`dgLocked`)
+     the stairs   a sign with steps, an arrow and the storey's letter on the side of the room they start from (`G.stairs`): blue = up, orange = down; a tap takes the map there. Behind the
+                  rooms: the night sky upstairs, the street on the ground floor, earth and pipes below
+     the shelf    top right, `mapLeft()`: everything worth having that's still on this floor (gear on the ground, prizes, the closet, pages, keys, what you can afford ...), each with its own
+                  picture, also on its room. A tap picks the room and says what it is; GO THERE takes you (`dgTravel`)
+   Everything that doesn't move is drawn once per storey (`planBake`); while the map is open the room behind it isn't drawn at all. */
 const PLAN = {
   gym: ['#9c6a3c', '#87592f', 'boards'], locker: ['#5f8f94', '#527f84', 'tiles'], spin: ['#4a3a78', '#5a4690', 'lights'], pool: ['#8fc3cf', '#7fb4c1', 'pool'],
   diner: ['#b8543f', '#d9c9ae', 'check'], kitchen: ['#8f4a34', '#7d3f2c', 'tiles'], freezer: ['#8fb3cc', '#7ea3bd', 'tiles'], play: ['#c77f3c', '#4a9a8a', 'check'],
   street: ['#3d3f4c', '#d9b23a', 'road'], alley: ['#494250', '#3f3946', 'slabs'], park: ['#3f7040', '#8a7a5c', 'path'], carpark: ['#50525e', '#b9bcc8', 'bays'],
   hall: ['#7a5236', '#8e2f36', 'runner'], living: ['#8a5c3a', '#a03a34', 'rug'], homekit: ['#a89a84', '#978a75', 'tiles'], landing: ['#6b4a68', '#7b5678', 'runner'],
   ticket: ['#8f9a94', '#7f8a84', 'tiles'], metro: ['#7f838c', '#737780', 'rails'], garden: ['#47703f', '#3d6236', 'lawn'], garage: ['#74767a', '#3a3c44', 'mats'], bedroom: ['#9a6a48', '#6f86a8', 'rug'] };
-const q3 = v => Math.round(v * 3) / 3, PLANC = {};
-function planCol(type) {                                 // what colour a thing is from above: the mean of its own picture
-  if (PLANC[type]) return PLANC[type]; let c = (PROPT[type] && PROPT[type].col) || '#8a8494';
-  try { const o = Object.assign(makeProp(type, 0, 0), { ps: 1 }); if (!noSkin(o)) { const k = bakeSkin(o, 1), D = k.img.getContext('2d').getImageData(0, 0, k.W, k.H).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < D.length; i += 4) if (D[i + 3] > 90) { r += D[i]; g += D[i + 1]; b += D[i + 2]; n++; } if (n) c = 'rgb(' + [r, g, b].map(v => Math.min(255, v / n * 1.12 + 10) | 0) + ')'; } } catch (e) { /* the plain colour then */ }
-  return (PLANC[type] = c);
+const q3 = v => Math.round(v * 3) / 3, mapF = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(q3(x), q3(y), q3(w), q3(h)); };
+/* ---- the pictures of the rooms ---- */
+const MSHOT = { W: 348, H: 224, N: 5, cv: null, key: '', slot: {}, old: {}, n: 0 }; let MAPSH = false;      // (MAPSH: a room is being painted for the map: no arrows)
+function mapStale(id) { MSHOT.old[id] = true; }
+function mapSheet() {
+  const key = dungeon.floor + ':' + dungeon.t0; if (MSHOT.key !== key) { MSHOT.key = key; MSHOT.slot = {}; MSHOT.old = {}; MSHOT.n = 0; }
+  if (!MSHOT.cv) MSHOT.cv = newCv(MSHOT.W * MSHOT.N, MSHOT.H * MSHOT.N);
 }
-function planThings(r) {                                 // what's standing in it: as you left it, or as it's laid out
-  if (r.id === dungeon.cur) return props; const m = roomMemo[dgKey(r.id)]; if (m) return m.props;
-  const L = DG_LAYOUTS[ROUNDS[r.id].room], V = L && L[r.lay || 0]; return V ? V.f.map(([type, x, y]) => ({ type, x, y, w: PROPT[type].w, d: PROPT[type].d, flat: PROPT[type].flat })) : [];
+const mapSpot = id => { const i = MSHOT.slot[id]; return i === undefined ? null : [i % MSHOT.N * MSHOT.W, Math.floor(i / MSHOT.N) * MSHOT.H]; };
+const mapShows = r => r.visited || (dungeon.floor === 4 && !r.hid);            // (your own house: you know what it looks like)
+function mapNext() {                                     // the next room that needs its picture taken: this storey first
+  mapSheet(); const L = dungeon.rooms.filter(r => r.seen && mapShows(r) && (MSHOT.slot[r.id] === undefined || MSHOT.old[r.id]) && (MSHOT.slot[r.id] !== undefined || Object.keys(MSHOT.slot).length < MSHOT.N * MSHOT.N));
+  return L.find(r => r.id === dungeon.cur) || L.find(r => lvOf(r) === mapLv) || L[0] || null;
 }
-function planFloor(bg, x, y, w, h, k) {                  // the floor, seen from above
-  const [a, b, kind] = PLAN[bg] || PLAN.gym, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(x + X), q3(y + Y), q3(W), q3(H)); }; F(a, 0, 0, w, h); if (k) return;
-  if (kind === 'boards') { for (let i = 3; i < h; i += 3) F(b, 0, i, w, 0.34); for (let i = 0; i * 3 < h; i++) for (let j = (i % 2) * 6 + 5; j < w; j += 12) F(b, j, i * 3, 0.34, 3); }
-  else if (kind === 'tiles') { for (let i = 4; i < w; i += 4) F(b, i, 0, 0.34, h); for (let i = 4; i < h; i += 4) F(b, 0, i, w, 0.34); }
-  else if (kind === 'check') { for (let i = 0; i * 4 < h; i++) for (let j = i % 2; j * 4 < w; j += 2) F(b, j * 4, i * 4, Math.min(4, w - j * 4), Math.min(4, h - i * 4)); }
-  else if (kind === 'lights') { for (let i = 0; i < 4; i++) F(['#e040fb', '#4fc3f7'][i % 2], 0, 3 + i * 6, w, 0.5); }
-  else if (kind === 'pool') { for (let i = 4; i < w; i += 4) F(b, i, 0, 0.34, h); F('#1f86c9', 2, 1.5, w - 4, h * 0.36); for (let i = 1; i < 3; i++) F('#bfe9ff', 3, 1.5 + i * h * 0.12, w - 6, 0.34); }
-  else if (kind === 'road') { F('#5a5b68', 0, 0, w, h * 0.42); F('#8b8c98', 0, h * 0.42, w, 0.67); for (let j = 2; j < w; j += 7) F(b, j, h * 0.72, 4, 0.67); }
-  else if (kind === 'rails') { F('#14161c', 0, 0, w, h * 0.3); F('#b9c4cc', 0, h * 0.09, w, 0.5); F('#b9c4cc', 0, h * 0.21, w, 0.5); for (let i = 1; i < w; i += 3) F('#4a3a30', i, h * 0.05, 1, h * 0.21); F('#ffd23f', 0, h * 0.34, w, 0.8); for (let i = 5; i < w; i += 5) F(b, i, h * 0.38, 0.34, h * 0.62); }
-  else if (kind === 'lawn') { for (let i = 0; i < w; i += 8) F(b, i, 0, 4, h); F('#8d8078', 0, 0, w * 0.2, h); }
-  else if (kind === 'mats') { F(b, w * 0.3, h * 0.2, w * 0.46, h * 0.6); for (let i = 1; i < 4; i++) F('#25262c', w * 0.3 + i * w * 0.115, h * 0.2, 0.34, h * 0.6); }
-  else if (kind === 'slabs') { for (let i = 5; i < h; i += 5) F(b, 0, i, w, 0.34); for (let i = 7; i < w; i += 7) F(b, i, 0, 0.34, h); }
-  else if (kind === 'path') { F(b, 0, h * 0.42, w, h * 0.24); for (let i = 0; i < 12; i++) F('#4f8650', (i * 17) % (w - 1), (i * 7) % (h - 1), 1, 0.67); }
-  else if (kind === 'bays') { for (let j = 5; j < w; j += 7) { F(b, j, 1, 0.5, h * 0.3); F(b, j, h * 0.68, 0.5, h * 0.3); } }
-  else if (kind === 'runner') { F(b, 1, h * 0.36, w - 2, h * 0.3); F('rgba(255,220,150,.35)', 1, h * 0.36, w - 2, 0.34); F('rgba(255,220,150,.35)', 1, h * 0.66, w - 2, 0.34); }
-  else if (kind === 'rug') { for (let i = 3; i < h; i += 3) F('#7a4f30', 0, i, w, 0.34); F(b, w * 0.24, h * 0.26, w * 0.52, h * 0.5); F('#d9a441', w * 0.28, h * 0.32, w * 0.44, 0.34); F('#d9a441', w * 0.28, h * 0.69, w * 0.44, 0.34); }
+function mapShoot(r) {                                   // painted on the screen (the map goes over it), then copied onto the sheet: picture to picture, nothing comes back from the graphics chip
+  const D = dungeon, was = { round, cur: D.cur, props, decor, panes, wallCracks, WRK, wrecks, puddles, geysers, falling, chunks, loot, WIN, PLATE, vx: DP.vx, fl: DP.flash, side: DP.side }, here = r.id === D.cur, m = roomMemo[dgKey(r.id)], marks = ROOM_MARKS.slice();
+  let blood = here ? bloodLayer : null, mess = here ? debrisLayer : null;
+  try {
+    if (!here) {
+      round = r.id; D.cur = r.id; setWalls(roomIn(r)); wrecks = []; puddles = []; geysers = []; wallCracks = []; panes = null; loot = r.loot || [];
+      if (m) { props = m.props; decor = m.decor; panes = m.panes; wallCracks = m.wallCracks; WRK = m.WRK; wrecks = m.wrecks || []; puddles = m.puddles; geysers = m.geysers; if (m.blood && m.bloodBB) { blood = m.blood; blood.bb = m.bloodBB; } if (m.debris && m.debrisBB) { mess = m.debris; mess.bb = m.debrisBB; } }
+      else { layoutRoom(); dgShuffle(); }
+    }
+    MAPSH = true; RPT.all = true; DP.vx = DP.flash = 0; const s = MSHOT.W / (LW - 2 * (WIN + 18)), top = 268 - MSHOT.H / s;
+    ctx.save(); ctx.setTransform(s, 0, 0, s, -(WIN + 18) * s, -top * s); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
+    drawGym(); const mr = MIRROR.on(); if (mr) { ctx.save(); ctx.translate(LW, 0); ctx.scale(-1, 1); } drawWallDamage(); drawRuin(); drawDecor(); if (mr) ctx.restore();
+    if (mess) { ctx.globalAlpha = 0.55; drawBB(mess); ctx.globalAlpha = 1; } props.forEach(o => { if (o.flat && !o.gone) drawProp(o); }); wrecks.forEach(drawWreck); drawPuddles(); if (blood && gore) { ctx.globalAlpha = 0.6; drawBB(blood); ctx.globalAlpha = 1; }
+    dgDrawWorld(); props.filter(o => !o.gone && !o.flat && !o.held).sort((a, b) => a.y - b.y).forEach(o => drawProp(o));
+  } catch (e) { MSHOT.err = String(e && e.stack || e); } finally {
+    ctx.restore(); MAPSH = false; RPT.all = false; RPT.key = ''; round = was.round; D.cur = was.cur; ({ props, decor, panes, wallCracks, WRK, wrecks, puddles, geysers, falling, chunks, loot } = was); if (WIN !== was.WIN) setWalls(was.WIN); PLATE = was.PLATE; DP.vx = was.vx; DP.flash = was.fl; DP.side = was.side; ROOM_MARKS.length = 0; ROOM_MARKS.push(...marks);
+  }
+  if (MSHOT.slot[r.id] === undefined) MSHOT.slot[r.id] = Object.keys(MSHOT.slot).length; delete MSHOT.old[r.id]; MSHOT.n++;
+  const [x, y] = mapSpot(r.id), g = MSHOT.cv.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, MSHOT.W, MSHOT.H, x, y, MSHOT.W, MSHOT.H);
 }
-function mapGeo() {                                      // where everything on the big map is: rooms (by id), the button, the close box
-  const D = dungeon, all = D.rooms.filter(r => r.seen), seen = all.filter(r => lvOf(r) === mapLv), lvs = [...new Set(all.map(lvOf))].sort((a, b) => b - a), more = lvs.length > 1, mx = LW / 2 + (more ? 24 : 0), xs = all.map(r => r.x), ys = all.map(r => r.y), x0 = Math.min(...xs), y0 = Math.min(...ys), nx = Math.max(...xs) - x0 + 1, ny = Math.max(...ys) - y0 + 1;
-  const cw = Math.floor(Math.min(66, (more ? 356 : 410) / nx, (more ? 138 : 146) / ny * 1.47)), ch = Math.round(cw / 1.47), gw = nx * cw, gh = ny * ch;                    // as big as fits: a small floor gets big rooms
-  const ox = Math.round(mx - gw / 2), oy = Math.round((more ? 129 : 125) - gh / 2), G = { x: ox, y: oy, w: gw, h: gh, mx, all: {}, lvs: more ? lvs.map((l, i) => ({ lv: l, x: 12, y: Math.round(128 - lvs.length * 19 + i * 38), w: 38, h: 34 })) : [], rooms: {}, go: { x: 338, y: 219, w: 92, h: 32 }, close: { x: LW - 46, y: 8, w: 32, h: 28 } };
-  all.forEach(r => { const q = { x: ox + (r.x - x0) * cw, y: oy + (r.y - y0) * ch, w: cw, h: ch }; G.all[r.id] = q; if (lvOf(r) === mapLv) G.rooms[r.id] = q; }); return G;      // (every storey on the same grid: they lie right on top of each other)
+/* ---- where everything is ---- */
+function mapGeo() {                                      // rooms (by id), the stairs, the things on the shelf, the lift buttons, GO THERE, the close box
+  const D = dungeon, all = D.rooms.filter(r => r.seen), on = all.filter(r => lvOf(r) === mapLv), seen = on.length ? on : all, lvs = [...new Set(all.map(lvOf))].sort((a, b) => b - a), more = lvs.length > 1;
+  const xs = seen.map(r => r.x), ys = seen.map(r => r.y), x0 = Math.min(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), nx = Math.max(...xs) - x0 + 1, ny = y1 - y0 + 1, stairs = (r, k) => r.n[k] != null && D.rooms[r.n[k]].seen && lvStep(r.id, r.n[k]) !== 0;
+  const L = more ? 58 : 12, R = LW - 12, T = 45 + (seen.some(r => r.y === y0 && stairs(r, 'n')) ? 12 : 2), B = 203 - (seen.some(r => r.y === y1 && stairs(r, 's')) ? 13 : 1), W = R - L, H = B - T, sg = ny > 3 ? 11 : 16;
+  const hm = (H - sg * (ny - 1) - 3) / ny, w = Math.floor(Math.min(90, (W - 13 * (nx - 1)) / nx, hm * (ny > 3 ? 2 : 1.55))), h = Math.floor(Math.min(hm, w / 1.55)), gx = nx > 1 ? Math.min(30, Math.floor((W - nx * w) / (nx - 1))) : 0, gy = ny > 1 ? Math.min(26, Math.floor((H - 3 - ny * h) / (ny - 1))) : 0, gw = nx * w + gx * (nx - 1), gh = ny * h + gy * (ny - 1);
+  const ox = Math.round(L + (W - gw) / 2), oy = Math.round(T + (H - gh - 3) / 2), G = { x: ox, y: oy, w: gw, h: gh, gx, gy, rooms: {}, stairs: [], left: [], go: { x: 364, y: 216, w: 100, h: 34 }, close: { x: LW - 40, y: 5, w: 32, h: 28 },
+    lvs: more ? lvs.map((l, i) => ({ lv: l, x: 8, y: Math.round(125 - lvs.length * 19 + i * 38), w: 42, h: 34 })) : [] };
+  seen.forEach(r => { const q = G.rooms[r.id] = { x: ox + (r.x - x0) * (w + gx), y: oy + (r.y - y0) * (h + gy), w, h }; for (const k of ['n', 's']) if (stairs(r, k)) { const j = r.n[k], sw = 36, sh = 15; G.stairs.push({ from: r.id, to: j, up: lvStep(r.id, j) > 0, k, x: Math.round(q.x + w / 2 - sw / 2), y: k === 'n' ? q.y - 11 : q.y + h - 1, w: sw, h: sh }); } });
+  const N = mapLeft(), n = Math.min(6, N.length); for (let i = 0; i < n; i++) G.left.push({ x: LW - 48 - (n - i) * 29, y: 5, w: 25, h: 25, it: N[i], more: i === n - 1 && N.length > n ? N.length - n + 1 : 0 });
+  return G;
 }
+/* ---- what's still on this floor ---- */
+let mapNote = null, mapLT = -1, mapLL = [];
+const planLeft = r => (r.id === dungeon.cur ? loot : r.loot || []).length;
+const MICO = {                                           // 9 x 9 pictures (colours: ICPAL's letters)
+  gift: ['...r.r...', '....r....', 'yyyyryyyy', 'yyyyryyyy', '.oooRooo.', '.oooRooo.', '.oooRooo.', '.oooRooo.', '.........'], page: ['.wwwwww..', '.wkkkkww.', '.wwwwwww.', '.wkkkkkw.', '.wwwwwww.', '.wkkkwww.', '.wwwwwww.', '.wrrrrww.', '.wwwwwww.'],
+  key: ['..yyy....', '.yy.yy...', '.y...y...', '.yy.yy...', '..yyy....', '...y.....', '...yyy...', '...y.....', '...yyy...'], mkey: ['..www....', '.wc.cw...', '.w...w...', '.wc.cw...', '..www....', '...c.....', '...www...', '...c.....', '...www...'],
+  glass: ['.yyyyyyy.', '.ycwwccy.', '.ycwcccy.', '.yccccwy.', '.yckckcy.', '.ycccccy.', '.ycccwcy.', '.yyyyyyy.', '..y...y..'], cup: ['..ccccc..', '..cwccc..', '..cwccc..', '..ccccc..', '.wwwwwww.', '..wbbww..', '..wbbww..', '..wwwww..', '..w...w..'],
+  wall: ['rrrkrrrrk', 'kkkkkkkkk', 'rkrkk.krr', 'kk.....kk', 'rk......r', 'kkk....kk', 'rrk...krr', 'kkkkkkkkk', 'rkrrrkrrr'], fuse: ['....yyy..', '...yyy...', '..yyy....', '.yyyyyy..', '....yy...', '...yy....', '..yy.....', '.yy......', '.y.......'],
+  shop: ['....g....', '..ggggg..', '.gg.g....', '.gg.g....', '..ggggg..', '....g.gg.', '....g.gg.', '..ggggg..', '....g....'] };
+const MCOL = { r: '#e5484d', R: '#8e1a1a', y: '#ffd23f', o: '#ff9f43', w: '#ffffff', k: '#2a1c18', c: '#7cc4ee', b: '#3a8fd0', g: '#4dd0b4' }, MICOC = {};
+function mapIco(k) { if (MICOC[k]) return MICOC[k]; const c = newCv(11, 11), g = c.getContext('2d'), P = MICO[k], on = (i, j) => P[j] && P[j][i] && P[j][i] !== '.'; for (let j = -1; j <= 9; j++) for (let i = -1; i <= 9; i++) { if (on(i, j)) g.fillStyle = MCOL[P[j][i]]; else if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) g.fillStyle = '#0c0814'; else continue; g.fillRect(i + 1, j + 1, 1, 1); } return (MICOC[k] = c); }
+function mapLeftNow() {                                  // [{ id: room or null, pic, c: colour, n: name, s: what to say, big: worth going back for }], best first
+  const D = dungeon, L = [], where = r => ROUNDS[r.id].title || ROUNDS[r.id].name, add = (id, pic, c, n, s, p, big) => L.push({ id, pic, c, n, s, p, big }), poor = player && player.hp < player.maxhp * 0.98;
+  if (WRONG.on() || D.solo) return L;
+  D.rooms.forEach(r => {
+    if (!r.seen || r.hid) return; const I = (r.items || []).filter(i => !i.taken && !i.used);
+    if (!r.visited) { if (r.type === 'treasure') add(r.id, mapIco('gift'), '#ffd23f', 'THE SUPPLY CLOSET', 'A free item, and no fight. You haven’t been in yet.', 1, true); return; }
+    if (r.type === 'treasure' && !r.items) return;
+    (r.id === D.cur ? loot : r.loot || []).forEach(l => { const it = ITEMS[l.id], q = RARITY[it.rar]; add(r.id, l.id, q.c, it.name, q.n[0] + q.n.slice(1).toLowerCase() + ' gear, still on the floor: ' + where(r) + '.', 0.9 - it.rar * 0.1, true); });
+    I.forEach(i => {
+      if (i.free && !i.reuse && r.cleared) add(r.id, iconCanvas(i.kind, i.id || 'heal', 1), i.kind === 'abs' ? '#ff4fa3' : '#8bc34a', i.name, 'It’s free, and still waiting for you: ' + where(r) + '.', 0.2, true);
+      if (i.kind === 'rest' && poor) add(r.id, mapIco('cup'), '#7cc4ee', 'THE WATER COOLER', 'Still full. It gives you half your health back.', 5);
+    });
+    if (r.type === 'shop') { const S = I.filter(i => i.price && i.price <= D.cash && (i.kind !== 'heal' || poor)); if (S.length) add(r.id, mapIco('shop'), '#4dd0b4', 'GAINZ SUPPLEMENTS', 'You can afford ' + (S.length > 1 ? S.length + ' things in here.' : 'the ' + S[0].name + '.'), 4); }
+    if (LORE.waits(r) && r.cleared) add(r.id, mapIco('page'), '#efe2c2', 'A LOOSE PAGE', 'Somebody left it lying in ' + where(r) + '.', 2, true);
+    if (D.pow === 1 && POWER.fuse(r)) add(r.id, mapIco('fuse'), '#ffd23f', 'THE FUSE BOX', planWords(r)[1], 0);
+    if (r.type === 'start' && D.story && D.floor < 5 && !QUEST.have(D.floor)) add(r.id, mapIco('key'), '#ffd23f', 'A PIECE OF A KEY', QUEST.riddle(D.floor), 3);
+    if (r.cleared && D.john !== 2 && r.id === WRONG.glassRoom()) add(r.id, mapIco('glass'), '#a9cfee', 'THE MIRROR', 'Somebody knocks from the inside. Hit the glass three times.', 6);
+  });
+  { const k = MIRROR.wants(); if (k != null) add(k, mapIco('mkey'), '#cfe8ff', 'A KEY MADE OF MIRROR', planWords(D.rooms[k])[1], 0.1, true); }
+  if (!D.found && D.rooms.some(r => r.hid) && !mapFights()) add(null, mapIco('wall'), '#7cf5ff', 'A HOLLOW WALL', 'One of the walls on this floor sounds hollow. Hit it.', 3.5);
+  return L.sort((a, b) => a.p - b.p);
+}
+function mapLeft() { const k = mapOpen ? mapT : classTime >> 4; if (k !== mapLT) { mapLT = k; mapLL = mapLeftNow(); } return mapLL; }
+const mapFights = () => dungeon.rooms.filter(r => ['fight', 'mini', 'lead', 'rival'].includes(r.type) && !r.cleared && !r.hid).length;
+/* ---- fingers and keys ---- */
 function mapTap(x, y) {
-  if (performance.now() - mapAt < 180) return; const G = mapGeo(), hit = (q, m) => x >= q.x - m && x <= q.x + q.w + m && y >= q.y - m && y <= q.y + q.h + m;
+  if (performance.now() - mapAt < 180) return; const G = mapGeo(), hit = (q, m, n = m) => x >= q.x - m && x <= q.x + q.w + m && y >= q.y - n && y <= q.y + q.h + n;
+  if (hit(G.close, 4)) { closeMap(); return; }
   if (hit(G.go, 3) && canTravel(mapSel)) { dgTravel(mapSel); return; }
+  for (const q of G.left) if (hit(q, 2, 5)) { if (q.more) { const N = mapLeft().slice(5), i = N.findIndex(n => mapNote && n.n === mapNote.n && n.id === mapNote.id); mapShow(N[(i + 1) % N.length]); } else mapShow(q.it); return; }      // (the last one, +3: one after the other)
   for (const q of G.lvs) if (hit(q, 2)) { mapStorey(q.lv); return; }
-  for (const id in G.rooms) if (hit(G.rooms[id], 0)) { mapPick(+id); return; }
-  if (y > 210 && y < 260 && x > 44 && x < LW - 44) return;        // the words under it
-  closeMap();
+  for (const q of G.stairs) if (hit(q, 3)) { mapStorey(lvOf(dungeon.rooms[q.to])); mapPick(q.to, true); return; }
+  for (const id in G.rooms) if (hit(G.rooms[id], Math.min(6, G.gx / 2), Math.min(6, G.gy / 2))) { mapPick(+id); return; }
+  if (y < 42 || y > 206) return; closeMap();               // (the words above and under it)
 }
+function mapShow(it) { if (it.id != null) { const l = lvOf(dungeon.rooms[it.id]); if (l !== mapLv) mapStorey(l); mapPick(it.id, true); } mapNote = it; A.tone(700, 900, 0.05, 'square', 0.07); }
+const MSLIDE = { old: null, t: 99, d: 0 };
 function mapStorey(l) {                                  // another storey: picks you if you're there, else the top of the nearest stairs
-  const D = dungeon, on = D.rooms.filter(r => r.seen && lvOf(r) === l); if (!on.length || l === mapLv) return false; const up = l > mapLv, d = dgDist(D.rooms, D.cur); mapLv = l; mapSel = on.some(r => r.id === D.cur) ? D.cur : on.sort((a, b) => (d[a.id] === undefined ? 99 : d[a.id]) - (d[b.id] === undefined ? 99 : d[b.id]))[0].id; A.tone(up ? 420 : 560, up ? 640 : 380, 0.08, 'square', 0.07); return true;
+  const D = dungeon, on = D.rooms.filter(r => r.seen && lvOf(r) === l); if (!on.length || l === mapLv) return false; const up = l > mapLv, d = dgDist(D.rooms, D.cur); mapLv = l; mapNote = null; mapSel = on.some(r => r.id === D.cur) ? D.cur : on.sort((a, b) => (d[a.id] === undefined ? 99 : d[a.id]) - (d[b.id] === undefined ? 99 : d[b.id]))[0].id; A.tone(up ? 420 : 560, up ? 640 : 380, 0.08, 'square', 0.07);
+  if (PLANB) { const o = MSLIDE.old; MSLIDE.old = PLANB; PLANB = o; if (PLANB) PLANB.key = ''; MSLIDE.t = 0; MSLIDE.d = up ? 1 : -1; } return true;      // (the old picture slides out the way you came from)
 }
-function mapPick(id) { if (mapSel !== id) { mapSel = id; A.tone(620, 760, 0.04, 'square', 0.07); } }
+function mapPick(id, quiet) { mapNote = null; if (mapSel !== id) { mapSel = id; if (!quiet) A.tone(620, 760, 0.04, 'square', 0.07); } }
 function mapKey(k) {
   const v = { arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1] }[k];
   if (v) { const D = dungeon, c = D.rooms[mapSel] || D.rooms[D.cur], L = D.rooms.filter(r => r.seen && r !== c && lvOf(r) === mapLv && (r.x - c.x) * v[0] + (r.y - c.y) * v[1] > 0).sort((a, b) => { const f = r => Math.abs((r.x - c.x) * v[0] + (r.y - c.y) * v[1]) + 2.5 * Math.abs((r.x - c.x) * v[1] + (r.y - c.y) * v[0]); return f(a) - f(b); }); if (L[0]) mapPick(L[0].id); else if (v[1]) { const O = [...new Set(D.rooms.filter(r => r.seen).map(lvOf))].filter(l => (l - mapLv) * -v[1] > 0).sort((a, b) => Math.abs(a - mapLv) - Math.abs(b - mapLv)); if (O.length) mapStorey(O[0]); } return; }
+  if (['l', 'h'].includes(k)) { const N = mapLeft(); if (N.length) mapShow(N[(N.findIndex(i => mapNote && i.n === mapNote.n && i.id === mapNote.id) + 1) % N.length]); return; }      // through the things on the shelf
   if (['enter', ' ', 'j'].includes(k)) { if (!dgTravel(mapSel)) { if (mapSel === dungeon.cur) closeMap(); else A.tone(200, 140, 0.1, 'square', 0.06); } return; }
-  if (['tab', 'escape', 'p', 'l', 'map'].includes(k)) closeMap();
+  if (['tab', 'escape', 'p', 'map'].includes(k)) closeMap();
 }
-const planLeft = r => (r.id === dungeon.cur ? loot : r.loot || []).length;
 const PLAN_IS = { rival: ['ONE AGAINST ONE', 'Somebody is waiting for you in there. Alone.'], boss: ['THE BOSS', 'The one who runs this place. Go in rested.'], mini: ['THE GATEKEEPER', 'Somebody big stands between you and the boss.'], shop: ['GAINZ SUPPLEMENTS', 'Items for cash.'], treasure: ['THE SUPPLY CLOSET', 'A free item. No fight.'], challenge: ['THE CHALLENGE', 'Champions behind a locked door, then a prize.'], arcade: ['THE ARCADE', 'A claw machine. Anything could come out.'], rest: ['THE BREAK ROOM', 'Half your health back, once.'], lead: ['A RINGLEADER', 'One of the three keeping your living room shut.'], fight: ['?', 'You haven’t been in here yet.'] };
 function planWords(r) {
   const D = dungeon, RR = ROUNDS[r.id], items = (r.items || []).filter(i => !i.taken && !i.used).length; { const w = MIRROR.plan(r) || NIGHTS.plan(r); if (w) return w; } if (dgLocked(r.id) && D.floor === 3) return ['LEGDAY PETE', 'The road is closed. Take the last train: it leaves from the platform, under the street.']; if (dgLocked(r.id)) { const n = leadsLeft(); return ['THE LIVING ROOM', 'Boarded up. Throw out ' + (n === 1 ? 'the last ringleader' : 'the ' + (n === 3 ? 'three' : 'two') + ' ringleaders') + ' and the boards come off.']; }
@@ -12512,7 +12575,7 @@ function planWords(r) {
   if (!r.cleared) return [name, 'They’re still in there.'];
   if (r.id === WRONG.glassRoom() && D.john !== 2 && !WRONG.on()) return ['THE MIRROR', 'Somebody knocks from the inside. Hit the glass three times.'];
   if (r.type === 'boss' && D.story) return [name, (D.floor === 4 ? 'All clear. Your wife is waiting outside: use the front door.' : 'All clear. The way out is the lit door in the back wall.') + got];
-  if (r.type === 'start' && D.story && !QUEST.have(D.floor)) return [name, QUEST.riddle(D.floor)];
+  if (r.type === 'start' && D.story && D.floor < 5 && !QUEST.have(D.floor)) return [name, QUEST.riddle(D.floor)];
   if (r.type === 'shop') return [name, (items ? items + (items === 1 ? ' thing' : ' things') + ' left to buy.' : 'Sold out.') + got];
   if (r.type === 'treasure' || r.type === 'secret') return [name, (items ? 'The item is still there!' : 'You took the item.') + got];
   if (r.type === 'challenge') return [name, (items ? 'Beaten. The prize is still there!' : 'Beaten.') + got];
@@ -12520,115 +12583,145 @@ function planWords(r) {
   if (r.type === 'arcade') return [name, 'A claw machine, and a record held by somebody you will fight.'];
   return [name, 'Cleared.' + got];
 }
+/* ---- the minimap: the same rooms, standing apart ---- */
 function dgDrawHUD() {
   const D = dungeon; if (!D || !D.rooms.length || state === 'dgend') return; if (WRONG.on()) { HUD.miniRect = null; return; }
-  const { cw, ch } = MINI, R = D.rooms[D.cur], seen = D.rooms.filter(r => r.seen && lvOf(r) === lvOf(R || {}));   // just the part of the floor you've seen
+  const cw = 13, ch = 10, bw0 = 9, bh0 = 6, R = D.rooms[D.cur], seen = D.rooms.filter(r => r.seen && lvOf(r) === lvOf(R || {})), left = mapLeft();   // just the part of the floor you've seen
   const x0 = Math.min(...seen.map(r => r.x)), x1 = Math.max(...seen.map(r => r.x)), y0 = Math.min(...seen.map(r => r.y)), y1 = Math.max(...seen.map(r => r.y));
-  const gw = Math.max(4, x1 - x0 + 1), gh = Math.max(3, y1 - y0 + 1), mw = Math.max(gw * cw, 66), right = LW - 72;
-  const ox = right - mw + Math.round((mw - (x1 - x0 + 1) * cw) / 2), oy = MINI.y() + Math.round((gh - (y1 - y0 + 1)) * ch / 2);
-  const bx = right - mw - 4, by = MINI.y() - 3, bw = mw + 8, bh = gh * ch + 17;
+  const gw = Math.max(4, x1 - x0 + 1), gh = Math.max(3, y1 - y0 + 1), mw = Math.max(gw * cw - 4, 66), right = LW - 72;
+  const ox = right - mw + Math.round((mw - (x1 - x0 + 1) * cw + 4) / 2), oy = MINI.y() + 1 + Math.round((gh - (y1 - y0 + 1)) * ch / 2);
+  const bx = right - mw - 4, by = MINI.y() - 3, bw = mw + 8, bh = gh * ch + 16;
   HUD.miniRect = { x: bx, y: by, w: bw, h: bh };
-  const fighting = R && !R.cleared && enemies.some(e => !e.dead && !e.crowd);
+  const fighting = R && !R.cleared && enemies.some(e => !e.dead && !e.crowd), F = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
   HUD.mapA = (HUD.mapA === undefined ? 1 : HUD.mapA) + ((fighting ? 0.45 : 1) - (HUD.mapA === undefined ? 1 : HUD.mapA)) * 0.08;
   ctx.save(); ctx.globalAlpha = HUD.mapA;
-  ctx.fillStyle = 'rgba(13,10,24,.92)'; ctx.fillRect(bx, by, bw, bh);
+  F('rgba(13,10,24,.92)', bx, by, bw, bh);
   neonFrame(bx, by, bw, bh, uiAccent2(), 0.55);
-  const at = r => [ox + (r.x - x0) * cw, oy + (r.y - y0) * ch];
+  const at = r => [ox + (r.x - x0) * cw, oy + (r.y - y0) * ch], blink = (classTime >> 4) % 2;
+  seen.forEach(r => { const [x, y] = at(r); for (const k of ['e', 's']) { const j = r.n[k], q = j != null && D.rooms[j]; if (!q || !q.seen || lvStep(r.id, j)) continue; const c = dgLocked(r.id) || dgLocked(j) ? '#ff5252' : r.visited && q.visited ? '#cbbf9a' : '#6d6296'; if (k === 'e') F(c, x + bw0, y + 2, cw - bw0, 2); else F(c, x + 3, y + bh0, 3, ch - bh0); } });      // the ways between them
   seen.forEach(r => {
-    const [x, y] = at(r), cur = r.id === D.cur, sp = ROOM_COL[r.type] && r.type !== 'start';
-    ctx.fillStyle = cur ? '#ffffff' : !r.visited ? '#2a2342' : !r.cleared ? '#7a2a38' : (PLAN[ROUNDS[r.id].room] || PLAN.gym)[0]; ctx.fillRect(x, y, cw - 1, ch - 1);
-    if (r.visited && !cur && sp) { ctx.fillStyle = 'rgba(13,10,24,.72)'; ctx.fillRect(x + 1, y + 1, cw - 3, ch - 3); }
-    if (sp && !cur) roomGlyph(r, x + 3, y + 1, 1);
-    if (cur) { ctx.fillStyle = C().col; ctx.fillRect(x + 3, y + 2, cw - 7, ch - 5); }
-    ctx.fillStyle = r.visited ? '#d8cdf0' : '#5a4f7a';                                          // the doors between them
-    if (r.n.e != null && D.rooms[r.n.e].seen) ctx.fillRect(x + cw - 1, y + 2, 1, 3); if (r.n.s != null && D.rooms[r.n.s].seen && !lvStep(r.id, r.n.s)) ctx.fillRect(x + 4, y + ch - 1, 3, 1);
-    if (r.visited) for (const k of ['n', 's']) if (r.n[k] != null && lvStep(r.id, r.n[k])) { const u = lvStep(r.id, r.n[k]) > 0; ctx.fillStyle = '#ffd23f'; ctx.fillRect(x + cw - 4, y + 1 + (u ? 1 : 0), 3, 1); ctx.fillRect(x + cw - 3, y + 1 + (u ? 0 : 1), 1, 1); }          // stairs
+    const [x, y] = at(r), cur = r.id === D.cur, sp = ROOM_COL[r.type] && r.type !== 'start' && !(r.type === 'rival' && r.cleared);
+    F(cur ? '#ffffff' : !r.visited ? '#3a3160' : !r.cleared ? '#8e2c3c' : (PLAN[ROUNDS[r.id].room] || PLAN.gym)[0], x, y, bw0, bh0);
+    if (!cur && !r.visited) F('#17122c', x + 1, y + 1, bw0 - 2, bh0 - 2); else if (r.visited && !cur && sp) F('rgba(13,10,24,.72)', x + 1, y, bw0 - 2, bh0);
+    if (sp && !cur) roomGlyph(r, x + 2, y + (['arcade', 'shop'].includes(r.type) ? 1 : 0), 1);
+    if (cur) F(C().col, x + 2, y + 1, bw0 - 4, bh0 - 2);
+    if (r.visited) for (const k of ['n', 's']) if (r.n[k] != null && lvStep(r.id, r.n[k])) { const u = lvStep(r.id, r.n[k]) > 0, X = x + 3, Y = k === 'n' ? y - 3 : y + bh0 + 1; F('#0a0714', X - 1, Y, 5, 2); ctx.fillStyle = u ? '#7cf5ff' : '#ffab40'; ctx.fillRect(X, Y + (u ? 1 : 0), 3, 1); ctx.fillRect(X + 1, Y + (u ? 0 : 1), 1, 1); }      // the stairs: blue up, orange down
+    if (!cur && blink && left.some(i => i.id === r.id && i.big)) { F('#0a0714', x + bw0 - 3, y - 1, 4, 4); F('#ffd23f', x + bw0 - 2, y, 2, 2); }      // you left something in there
   });
   ctx.font = 'bold 6px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, bx + 3, by + bh - 4);
   ctx.textAlign = 'right'; ctx.fillStyle = '#9fa8da';
   ctx.fillText((isTouch() && !GP.active ? 'TAP' : GP.active ? 'VIEW' : 'TAB') + ' MAP  ' + (D.floor > 4 ? 'R' : 'F') + MIRROR.base2(D.floor) + (Object.keys(LEVELS[D.floor] || {}).length > 1 ? ' ' + lvName(lvOf(R))[0] : ''), bx + bw - 3, by + bh - 4);
   ctx.restore(); ctx.textAlign = 'left';
 }
-function planRoom(r, q) {                                // one room from above
-  const D = dungeon, { x, y, w, h } = q, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(X), q3(Y), q3(W), q3(H)); }, bg = ROUNDS[r.id].room, inX = X => x + 3 + clamp((X - WALL_L) / (WALL_R - WALL_L), 0, 1) * (w - 6), inY = Y => y + 3 + clamp((Y - DEPTH_TOP) / (FLOOR_BOT - DEPTH_TOP), 0, 1) * (h - 6);
-  if (!r.visited && D.floor === 4) { planFloor(bg, x, y, w, h); F('rgba(12,8,28,.66)', x, y, w, h); if (ROOM_COL[r.type]) roomGlyph(r, x + w / 2 - 7, y + h / 2 - 7, 3); return; }          // your own house: you know what's where
-  if (!r.visited) {
-    F('#15112a', x, y, w, h); ctx.save(); ctx.beginPath(); ctx.rect(x + 2, y + 2, w - 4, h - 4); ctx.clip(); ctx.fillStyle = 'rgba(110,130,220,.13)'; for (let i = -h; i < w; i += 6) for (let j = 0; j < h; j += 1) ctx.fillRect(x + i + j, y + j, 1, 1); ctx.restore();
-    if (ROOM_COL[r.type]) roomGlyph(r, x + w / 2 - 7, y + h / 2 - 7, 3); else { ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#7f78b8'; ctx.fillText('?', x + w / 2, y + h / 2 + 4); ctx.textAlign = 'left'; }
-    return;
-  }
-  planFloor(bg, x, y, w, h);
-  const T = planThings(r).filter(o => !o.gone && !o.held && !o.type.startsWith('w_') && o.type !== 'limb').sort((a, b) => a.y - b.y);
-  T.forEach(o => { const W = Math.max(1.67, o.w * 0.24 * w / 44), H = Math.max(1.34, (o.flat ? 2 : (o.d || 5) * 0.46) * w / 44), X = clamp(inX(o.x), x + 2 + W / 2, x + w - 2 - W / 2), Y = clamp(inY(o.y), y + 2 + H / 2, y + h - 2 - H / 2); if (!o.flat) F('rgba(0,0,0,.35)', X - W / 2 + 0.34, Y - H / 2 + 0.67, W, H); F(planCol(o.type), X - W / 2, Y - H / 2, W, H); if (!o.flat && W > 2) F('rgba(255,255,255,.28)', X - W / 2, Y - H / 2, W, 0.34); });
-  if (gore) { const B = r.id === D.cur ? enemies.filter(e => e.dead && e.rag && !e.flee) : (roomMemo[dgKey(r.id)] || { bodies: [] }).bodies || []; B.slice(0, 10).forEach(e => { F('#8e1c22', inX(e.x) - 1, inY(e.y) - 0.34, 2, 1); F('#c23a35', inX(e.x) - 0.34, inY(e.y) - 0.67, 1, 0.67); }); }
-  if (ROOM_COL[r.type] && r.type !== 'start') { F('rgba(12,8,24,.86)', x + 3, y + 3, 9, 9); roomGlyph(r, x + 5, y + 5, 1); }
-}
 function planTrain(x, y) { const F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(x + X), q3(y + Y), q3(W), q3(H)); }, b = Math.sin(mapT * 0.13) > 0 ? 1 : 0; F('#0a0714', -8, -5 - b, 16, 11); F('#ffd23f', -7, -4 - b, 14, 8); for (let i = 0; i < 3; i++) F('#1b1630', -5 + i * 4, -2.5 - b, 2.67, 3); F('#c62828', -7, 2 - b, 14, 1.34); F('#0a0714', -5, 4 - b, 3, 2); F('#0a0714', 2, 4 - b, 3, 2); }
-const D0J = () => dungeon && dungeon.john;
-function planLive(r, q) {                                // what blinks: a fight waiting, something left behind
-  MIRROR.mark(r, q, mapT);
-  if (trainHere(r)) planTrain(q.x + q.w / 2, q.y + q.h / 2);
-  if (!r.visited) return; const { x, y, w, h } = q, F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(X), q3(Y), q3(W), q3(H)); };
-  if (!r.cleared) F('rgba(170,20,40,' + (0.26 + 0.14 * Math.sin(mapT * 0.12)).toFixed(3) + ')', x + 1, y + 1, w - 2, h - 2);
-  const left = (['treasure', 'secret', 'challenge', 'shop'].includes(r.type) && (r.items || []).some(i => !i.taken)) || planLeft(r) > 0;       // something of yours is still in there
-  if (r.cleared && D0J() !== 2 && r.id === WRONG.glassRoom()) { const b = Math.sin(mapT * 0.2) > 0 ? 1 : 0, X = x + w / 2 + 6, Y = y + 2; F('#0a0714', X - 1, Y - 1, 8, 11); F('#c9a24a', X, Y, 6, 9); F(b ? '#ffffff' : '#7fa9d0', X + 1, Y + 1, 4, 7); F('#0a0714', X + 1.67, Y + 3, 1, 1); F('#0a0714', X + 3.33, Y + 3, 1, 1); }      // the mirror that knocks
-  if (r.type === 'boss' && r.cleared && dungeon.story) { const b = Math.sin(mapT * 0.16) > 0 ? 1 : 0, X = x + w * 0.76, Y = y; F('#0a0714', X - 4, Y - 2, 9, 7); F(b ? '#ffffff' : '#5fe08a', X - 3, Y - 1, 7, 5); F('#0a0714', X, Y, 1, 3); F('#0a0714', X - 1, Y + 1, 3, 1); }      // the way out
-  if (left && r.cleared) { const b = Math.sin(mapT * 0.14) > 0 ? 1 : 0, X = x + w - 9, Y = y + 5 - b * 0.34; F('rgba(12,8,24,.86)', X - 2, y + 3, 8, 8); F('#ffd23f', X + 1.33, Y, 1.34, 4); F('#ffd23f', X, Y + 1.33, 4, 1.34); F('#fff6c8', X + 1.33, Y + 1.33, 1.34, 1.34); }
+/* ---- the drawing ---- */
+let PLANB = null;
+function mapBack(G) {                                    // where you are in the building: the sky over the roofs, the street, or the ground with its pipes
+  const lv = mapLv, F = mapF, rn = (i, m) => ((i * 7919 + 131) * 48271 % 2147483647) % m, band = (A, y0, y1) => { const n = A.length, h = (y1 - y0) / n; A.forEach((c, i) => F(c, 0, y0 + i * h, LW, h + 0.34)); };
+  if (lv > 0) {
+    band(['#0a0d26', '#0c1130', '#0f153a', '#131a45', '#182050', '#1d2659'], 0, 210); for (let i = 0; i < 70; i++) F(i % 5 ? 'rgba(200,215,255,.35)' : '#e8efff', rn(i, LW), 40 + rn(i * 3 + 1, 150), i % 9 ? 0.67 : 1, i % 9 ? 0.67 : 1);
+    F('#e9e4c9', 436, 52, 12, 14); F('#e9e4c9', 434, 54, 16, 10); F('#cfc8a6', 440, 56, 3, 3); F('#cfc8a6', 444, 61, 2, 2);
+    for (let i = 0, x = 0; x < LW; i++) { const w = 22 + rn(i, 26), h = 8 + rn(i * 5, 16); F('#0a0c1e', x, 208 - h, w, h); if (i % 3 === 0) { F('#0a0c1e', x + 6, 204 - h - 4, 6, 8); F('#0a0c1e', x + 5, 203 - h - 4, 8, 2); } else if (i % 3 === 1) F('#0a0c1e', x + 9, 200 - h, 1, 8); for (let j = 0; j < w - 6; j += 6) if (rn(i * 9 + j, 3) === 0) F('#4a4a34', x + 3 + j, 212 - h, 2, 2); x += w + 1; }
+  } else if (lv < 0) {
+    band(['#221712', '#1e1410', '#1a110e', '#160f0d', '#120c0b', '#0e0a0a'], 0, 210); F('#2e4a2a', 0, 42, LW, 1.67); F('#3b2a1c', 0, 43.67, LW, 2);
+    for (let i = 0; i < 90; i++) { const x = rn(i, LW), y = 50 + rn(i * 3 + 1, 152), w = 2 + rn(i * 5, 5); F(i % 3 ? '#2b1e18' : '#33251d', x, y, w, w * 0.6); F('rgba(255,230,200,.06)', x, y, w, 0.67); }
+    F('#2d3a44', 0, 66, LW, 4); F('#41525e', 0, 66, LW, 1); for (let x = 30; x < LW; x += 74) { F('#1f2a32', x, 65, 4, 6); F('#4d606d', x, 65, 1, 6); } F('#2d3a44', 452, 70, 4, 140); F('#41525e', 452, 70, 1, 140);
+    { const x = 24, y = 190; F('#5d5348', x, y, 9, 1.34); F('#5d5348', x - 1, y - 1, 2, 3); F('#5d5348', x + 8, y - 1, 2, 3); F('#6a5f52', x + 16, y - 3, 6, 5); F('#120c0b', x + 17, y - 1.67, 1.34, 1.34); F('#120c0b', x + 19.67, y - 1.67, 1.34, 1.34); F('#6a5f52', x + 17, y + 2, 4, 1); }      // (somebody buried a dumbbell. and somebody)
+  } else {
+    band(['#0b0a1c', '#0e0c24', '#120f2c', '#161233', '#191538', '#1c173d'], 0, 210); for (let k = 0; k < 2; k++) for (let i = 0, x = -k * 14; x < LW; i++) { const w = 26 + rn(i * 3 + k, 30), h = (k ? 46 : 78) + rn(i * 7 + k * 5, 50), c = k ? '#0c0a1b' : '#110e25'; F(c, x, 196 - h, w, h); for (let a = 4; a < w - 4; a += 6) for (let b = 5; b < h - 4; b += 8) if (rn(i * 31 + a * 7 + b, 7) === 0) F(k ? '#3b3450' : '#2a2540', x + a, 196 - h + b, 2, 3); x += w + 2; }
+    F('#15112a', 0, 196, LW, 14); F('#241d40', 0, 196, LW, 1); for (let x = 6; x < LW; x += 26) F('#2b2348', x, 202, 12, 1);
+  }
+  F('rgba(6,4,14,.34)', 0, 40, LW, 170);
 }
-let PLANB = null;                                        // the plan itself is drawn once when the map opens; only what blinks is drawn every time
-function planStairs(x, y, up) {                          // the stairs, from above: steps and which way they go
-  const F = (c, X, Y, W, H) => { ctx.fillStyle = c; ctx.fillRect(q3(X), q3(Y), q3(W), q3(H)); }; F('#0a0714', x - 9, y - 5, 18, 10); F('#ffd23f', x - 8.34, y - 4.34, 16.67, 8.67); for (let i = 0; i < 4; i++) F(i % 2 ? '#8a6a14' : '#a8811a', x - 8.34 + i * 2, y - 4.34, 1, 8.67);
-  for (let i = 0; i < 3; i++) F('#1b1210', x + 4 - i, up ? y - 3 + i : y + 2 - i, 1 + i * 2, 1); F('#1b1210', x + 3.67, y - (up ? 0 : 3), 1.67, 3);
+const mapFloorY = q => q.y + q.h * 0.78;
+function mapLockPic(x, y, s = 1) { const F = (c, a, b, w, h) => mapF(c, x + a * s, y + b * s, w * s, h * s); F('#0a0714', -6, -7, 12, 14); F('#ff5252', -5, -6, 10, 12); F('#7a1020', -5, 4, 10, 2); F('#ffffff', -2, -4, 4, 1); F('#ffffff', -3, -3, 1, 3); F('#ffffff', 2, -3, 1, 3); F('#ffffff', -3, -1, 6, 5); F('#7a1020', -0.5, 0.5, 1, 2); }
+function mapWay(G, r, k) {                               // the corridor out of r to the right ('e') or down ('s')
+  const D = dungeon, j = r.n[k], b = j != null && D.rooms[j]; if (!b || !b.seen || lvStep(r.id, j) || !G.rooms[j]) return null; const q = G.rooms[r.id], p = G.rooms[j], F = mapF, shut = dgLocked(r.id) || dgLocked(j), both = r.visited && b.visited, road = r.tag === 'road' && b.tag === 'road', S = 5 + (road ? 2 : 0);
+  const hz = k === 'e', y0 = hz ? mapFloorY(q) : q.y + q.h + 2, x0 = hz ? q.x + q.w - 1 : q.x + q.w / 2, len = hz ? p.x - x0 + 1 : p.y - y0 + 1, put = (c, a, o, l, t) => hz ? F(c, x0 + a, y0 + o, l, t) : F(c, x0 + o, y0 + a, t, l);
+  put('#05030c', -1, -S - 2, len + 2, S * 2 + 4); const fl = both ? (road ? '#4b4d5b' : '#6a5540') : '#241d40', hi = both ? (road ? '#5e6070' : '#7d664c') : '#2d2550', rim = shut ? '#ff5252' : both ? '#ffe2a0' : '#7a6fb0';
+  put(fl, -1, -S, len + 2, S * 2); for (let a = 2; a < len; a += 5) put(hi, a, -S, 0.67, S * 2); if (road && both) for (let a = 2; a < len - 2; a += 6) put('#d9b23a', a, -0.5, 3, 1);
+  if (both || shut) { put(rim, -1, -S - 1, len + 2, 1); put(rim, -1, S, len + 2, 1); } else for (let a = 0; a < len; a += 4) { put(rim, a, -S - 1, 2, 1); put(rim, a, S, 2, 1); }
+  if (both && !shut && !road) for (let a = 4; a < len - 2; a += 8) put('rgba(255,226,160,.5)', a, -1, 2, 2);
+  return shut ? hz ? [x0 + len / 2, y0] : [x0, y0 + len / 2 - 1] : null;
 }
-function planBake(G, seen) {                              // (drawn on the screen itself, then photographed: canvas to canvas, so nothing comes back from the graphics chip)
-  const key = [dungeon.floor, mapLv, dungeon.cur, seen.length, RES, cv.width, dungeon.t0].join();
-  if (!PLANB || PLANB.key !== key || mapT === 1) { ctx.fillStyle = '#080512'; ctx.fillRect(0, 0, LW, LH); planDraw(G, seen); PLANB = copyCanvas(cv, PLANB); PLANB.key = key; return; }
-  ctx.drawImage(PLANB, 0, 0, LW, LH);
+function mapCard(r, q) {                                 // one room: the model on its slab, or a dark outline of one you haven't been in
+  const D = dungeon, F = mapF, { x, y, w, h } = q, sp = mapSpot(r.id), sh = mapShows(r) && sp, next = mapCanGo(r), c = r.visited ? (r.cleared ? '#efe6ff' : '#ff5a5a') : next ? '#ffd23f' : '#6f65a5';
+  F('rgba(0,0,0,.45)', x - 1, y + h + 2, w + 6, 4); F('rgba(0,0,0,.45)', x + w + 2, y + 5, 3, h); F('#05030c', x - 2, y - 2, w + 4, h + 7); F(r.visited ? '#5a4f86' : '#2b2448', x - 1, y + h, w + 2, 4); F(r.visited ? '#3b3360' : '#1d1834', x - 1, y + h + 2, w + 2, 2);      // (the slab it stands on)
+  if (sh) {
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; const cut = Math.max(0, Math.round(MSHOT.H - MSHOT.W * h / w)); ctx.drawImage(MSHOT.cv, sp[0], sp[1] + cut, MSHOT.W, MSHOT.H - cut, q3(x), q3(y), q3(w), q3(h)); const up = { street: 0.55, home: 0.25 }[NEON_OF[ROUNDS[r.id].room]] || 0; if (up && r.visited) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = up; ctx.drawImage(MSHOT.cv, sp[0], sp[1] + cut, MSHOT.W, MSHOT.H - cut, q3(x), q3(y), q3(w), q3(h)); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } ctx.imageSmoothingEnabled = false;      // (night places: the lights on)
+    if (!r.visited) F('rgba(9,6,24,.66)', x, y, w, h); else F('rgba(255,240,210,.07)', x, y, w, h);
+  } else { F('#17122c', x, y, w, h); F('#1f1939', x, y + h * 0.55, w, h * 0.45); for (let i = 0; i < 5; i++) F('#262045', x + i * w / 4 - (i - 2) * -2, y + h * 0.55, 0.67, h * 0.45); }
+  if (!r.visited && !next && !(D.floor === 4 && sh)) for (let i = 0; i < w; i += 5) { F(c, x + i, y - 1, 2.67, 1); F(c, x + i, y + h - 0.34, 2.67, 1); } else { F(c, x - 1, y - 1, w + 2, 1); F(c, x - 1, y + h - 0.34, w + 2, 1); }
+  if (!r.visited && !next && !(D.floor === 4 && sh)) for (let i = 0; i < h; i += 5) { F(c, x - 1, y + i, 1, 2.67); F(c, x + w, y + i, 1, 2.67); } else { F(c, x - 1, y - 1, 1, h + 2); F(c, x + w, y - 1, 1, h + 2); }
+  const G = ROOM_COL[r.type] && r.type !== 'start' && !(r.type === 'rival' && r.cleared);
+  if (!r.visited) {
+    const s = Math.max(2, Math.min(4, Math.floor(h / 11))); if (G) { ctx.fillStyle = 'rgba(8,5,18,.7)'; ctx.fillRect(x + w / 2 - s * 4, y + h / 2 - s * 4, s * 8, s * 8); roomGlyph(r, Math.round(x + w / 2 - s * 2.5), Math.round(y + h / 2 - s * 2.5), s); }
+    else { const t = Math.round(s * 0.75), X = x + w / 2 - 2.5 * t, Y = y + h / 2 - 3.5 * t, P = (a, b, l, m) => F(next ? '#ffd23f' : '#8a80c4', X + a * t, Y + b * t, l * t, m * t); P(1, 0, 3, 1); P(0, 1, 1, 1); P(4, 1, 1, 2); P(3, 3, 1, 1); P(2, 4, 1, 1); P(2, 6, 1, 1); }
+  } else if (G) { F('#0a0714', x - 4, y - 5, 13, 13); F(ROOM_COL[r.type], x - 3, y - 4, 11, 11); F('#140e26', x - 2, y - 3, 9, 9); roomGlyph(r, x, y - 1, 1); }
+  if (r.visited && r.cleared && !dgLocked(r.id)) { const X = x + 2, Y = y + h - 5; F('rgba(5,3,12,.75)', X - 1, Y - 2, 8, 6.67); [[0, 1], [1, 2], [2, 3], [3, 2], [4, 1], [5, 0]].forEach(([a, b]) => F('#7dff9a', X + a, Y + b - 1, 1, 1.67)); }      // done here
+}
+const mapCanGo = r => !r.visited && !dgLocked(r.id) && Object.values(r.n).some(j => { const q = dungeon.rooms[j]; return q.visited && q.cleared; });      // the next step
+function mapStairs(q, hot) {                             // steps, an arrow and the storey's letter: blue goes up, orange goes down
+  const F = mapF, { x, y, w, h, up } = q, c = up ? '#7cf5ff' : '#ffab40', dk = up ? '#123a4a' : '#4a2a10'; F('#05030c', x - 1.67, y - 1.67, w + 3.34, h + 3.34); F(c, x - 0.67, y - 0.67, w + 1.34, h + 1.34); F(dk, x + 0.34, y + 0.34, w - 0.67, h - 0.67);
+  for (let i = 0; i < 5; i++) { const H = up ? 2 + i * 2 : 10 - i * 2; F('#fff6dc', x + 2 + i * 2.67, y + h - 1.67 - H, 2.67, 1); F(up ? '#5f93a5' : '#a8743c', x + 2 + i * 2.67, y + h - 0.67 - H, 2.67, H - 0.34); }
+  const X = x + 20.5, Y = y + h / 2 - 0.5; for (let i = 0; i < 4; i++) F(hot ? '#ffffff' : c, X - i, up ? Y - 5 + i : Y + 4 - i, 1 + i * 2, 1.34); F(hot ? '#ffffff' : c, X - 1, up ? Y - 1 : Y - 4, 3, 5);
+  ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#ffffff'; ctx.fillText(lvName(lvOf(dungeon.rooms[q.to]))[0], x + w - 6, y + h - 3); ctx.textAlign = 'left'; if (dgLocked(q.to)) mapLockPic(x + w, y + 2, 0.8);
+}
+function planBake(G, seen) {                             // (drawn on the screen itself, then photographed: canvas to canvas, so nothing comes back from the graphics chip)
+  const key = [dungeon.floor, mapLv, dungeon.cur, seen.length, RES, cv.width, dungeon.t0, MSHOT.n].join();
+  if (!PLANB || PLANB.key !== key || mapT === 1) { ctx.fillStyle = '#080512'; ctx.fillRect(0, 0, LW, LH); planDraw(G, seen); PLANB = copyCanvas(cv, PLANB); PLANB.key = key; } else ctx.drawImage(PLANB, 0, 0, LW, LH);
+  if (MSLIDE.t < 10) { const k = easeIO(++MSLIDE.t / 10), o = 210 * MSLIDE.d; if (MSLIDE.old && MSLIDE.old.width === cv.width && k < 1) { ctx.drawImage(PLANB, 0, Math.round(-o * (1 - k)), LW, LH); ctx.drawImage(MSLIDE.old, 0, Math.round(o * k), LW, LH); } }      // up: the storey above comes down to you
 }
 function planDraw(G, seen) {
-  const D = dungeon, line = '#d6cbf2', wall = '#0a0714';
-  const hw = Math.max(G.w / 2 + 12, 110), px = Math.round(G.mx - hw), py = Math.min(G.y - 10, 82), W = hw * 2, H = Math.max(G.y + G.h + 10, 162) - py;
-  glass(px, py, W, H); ctx.fillStyle = 'rgba(120,140,240,.07)'; for (let x = px + 8; x < px + W; x += 11) ctx.fillRect(x, py, 1, H); for (let y = py + 8; y < py + H; y += 10) ctx.fillRect(px, y, W, 1); neonFrame(px - 1, py - 1, W + 2, H + 2, uiAccent2(), 0.8);
-  if (G.lvs.length) for (const id in G.all) if (!G.rooms[id]) { const q = G.all[id], F = (x, y, w, h) => { ctx.fillStyle = 'rgba(150,165,255,.16)'; ctx.fillRect(q3(x), q3(y), q3(w), q3(h)); }; for (let i = 0; i < q.w; i += 6) { F(q.x + i, q.y, 3, 0.67); F(q.x + i, q.y + q.h, 3, 0.67); } for (let i = 0; i < q.h; i += 6) { F(q.x, q.y + i, 0.67, 3); F(q.x + q.w, q.y + i, 0.67, 3); } }      // what's above and below, faintly
-  seen.forEach(r => planRoom(r, G.rooms[r.id]));
-  // the walls, then the gaps where the doors are
-  const Q = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(q3(x), q3(y), q3(w), q3(h)); };
-  seen.forEach(r => { const q = G.rooms[r.id], c = r.visited ? line : '#544a80'; Q(wall, q.x - 1.67, q.y - 1.67, q.w + 3.34, 3.34); Q(wall, q.x - 1.67, q.y + q.h - 1.67, q.w + 3.34, 3.34); Q(wall, q.x - 1.67, q.y, 3.34, q.h); Q(wall, q.x + q.w - 1.67, q.y, 3.34, q.h); });
-  seen.slice().sort((a, b) => !!a.visited - !!b.visited).forEach(r => { const q = G.rooms[r.id], c = r.visited ? line : '#544a80'; Q(c, q.x - 0.67, q.y - 0.67, q.w + 1.34, 1.34); Q(c, q.x - 0.67, q.y + q.h - 0.67, q.w + 1.34, 1.34); Q(c, q.x - 0.67, q.y, 1.34, q.h); Q(c, q.x + q.w - 0.67, q.y, 1.34, q.h); });
-  seen.forEach(r => ['e', 's'].forEach(k => { const j = r.n[k]; if (j == null || !D.rooms[j].seen || lvStep(r.id, j)) return; const b = D.rooms[j], q = G.rooms[r.id], both = r.visited && b.visited, road = r.tag === 'road' && b.tag === 'road' && k === 'e', L = road ? 18 : 9, c = both ? (r.cleared && b.cleared ? '#ffd98a' : '#c9483f') : '#8f86c4', X = k === 'e' ? q.x + q.w : q.x + q.w / 2, Y = k === 'e' ? q.y + q.h / 2 : q.y + q.h;
-    if (k === 'e') { Q(both ? '#6b5a48' : '#2a2342', X - 1.67, Y - L / 2, 3.34, L); Q(c, X - 1.67, Y - L / 2 - 1, 3.34, 1); Q(c, X - 1.67, Y + L / 2, 3.34, 1); } else { Q(both ? '#6b5a48' : '#2a2342', X - L / 2, Y - 1.67, L, 3.34); Q(c, X - L / 2 - 1, Y - 1.67, 1, 3.34); Q(c, X + L / 2, Y - 1.67, 1, 3.34); if (dgLocked(r.id)) { for (let i = 0; i < 3; i++) Q(i % 2 ? '#8d5a2b' : '#c98a4b', X - 7, Y - 3 + i * 2, 14, 1.67); } } }));
-  seen.forEach(r => ['n', 's'].forEach(k => { const j = r.n[k]; if (j == null || !lvStep(r.id, j) || !D.rooms[j].seen) return; const q = G.rooms[r.id]; planStairs(q.x + q.w / 2, k === 'n' ? q.y + 6 : q.y + q.h - 6, lvStep(r.id, j) > 0); }));
+  mapBack(G); const locks = []; seen.forEach(r => ['e', 's'].forEach(k => { const l = mapWay(G, r, k); if (l) locks.push(l); })); seen.forEach(r => mapCard(r, G.rooms[r.id])); G.stairs.forEach(q => mapStairs(q)); locks.forEach(([x, y]) => mapLockPic(x, y)); seen.forEach(r => { if (dgLocked(r.id)) { const q = G.rooms[r.id]; mapLockPic(q.x + q.w - 5, q.y + 5); } });
 }
+function mapPic(it, x, y, s) { if (typeof it.pic === 'string') { const I = ITEMS[it.pic]; if (ICART[itemBase(it.pic)]) ctx.drawImage(itemArt(it.pic), x, y, 11 * s, 11 * s); else drawItemIcon(I, x + s, y + s, s); } else ctx.drawImage(it.pic, x, y, 11 * s, 11 * s); }
 function drawFloorMap() {
   const D = dungeon; if (!D) { mapOpen = false; return; }
   mapT++; if (!D.rooms[mapSel] || !D.rooms[mapSel].seen) mapSel = D.cur;
   if (!D.rooms.some(r => r.seen && lvOf(r) === mapLv)) mapLv = lvOf(D.rooms[D.cur]); if (lvOf(D.rooms[mapSel]) !== mapLv) mapSel = D.rooms.find(r => r.seen && lvOf(r) === mapLv).id;
-  const G = mapGeo(), seen = D.rooms.filter(r => r.seen && lvOf(r) === mapLv), touch = isTouch() && !GP.active, wall = '#0a0714';
-  planBake(G, seen);
-  ctx.textAlign = 'center'; bigText(D.floor > 4 ? D.F.name : 'FLOOR ' + D.floor + ':  ' + D.F.name, LW / 2, 25, 18, '#ffd23f', { grad: '#fff6c8' }); if (G.lvs.length) { ctx.font = DESC_F; ctx.fillStyle = '#7cf5ff'; ctx.fillText(lvName(mapLv)[1], G.mx, 39); }
-  const fights = D.rooms.filter(r => (r.type === 'fight' || r.type === 'mini' || r.type === 'lead' || r.type === 'rival') && !r.cleared).length; ctx.font = DESC_F; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText('$' + D.cash, 16, 24); ctx.fillStyle = '#fff'; ctx.fillText(fights ? fights + (fights === 1 ? ' fight left' : ' fights left') : 'every fight done', 16, 36);
-  const Q = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(q3(x), q3(y), q3(w), q3(h)); };
-  seen.forEach(r => planLive(r, G.rooms[r.id]));
-  // the way there
-  const S = D.rooms[mapSel], P = mapSel !== D.cur ? dgPath(mapSel) : null, mid = id => { const q = G.rooms[id]; return [q.x + q.w / 2, q.y + q.h / 2]; };
-  if (P) { const pts = [D.cur].concat(P.map(q => q[0])).map(i => G.rooms[i] ? mid(i) : null); let n = 0; for (let i = 1; i < pts.length; i++) { if (!pts[i] || !pts[i - 1]) continue; const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.abs(bx - ax) + Math.abs(by - ay); for (let t = 0; t < L; t++, n++) { const u = (n - (mapT >> 1) % 8 + 800) % 8; if (u < 4) { Q(wall, ax + (bx - ax) * t / L - 1, ay + (by - ay) * t / L - 1, 3, 3); } } n -= L; for (let t = 0; t < L; t++, n++) { const u = (n - (mapT >> 1) % 8 + 800) % 8; if (u < 4) Q('#ffd23f', ax + (bx - ax) * t / L - 0.34, ay + (by - ay) * t / L - 0.34, 1.67, 1.67); } } }
-  // the storeys, like the buttons in a lift
-  G.lvs.forEach(b => { const on = b.lv === mapLv, me = lvOf(D.rooms[D.cur]) === b.lv, R = D.rooms.filter(r => r.seen && lvOf(r) === b.lv), pathOn = P && P.some(q => lvOf(D.rooms[q[0]]) === b.lv); if (on) pixGlow(b.x, b.y, b.w, b.h, '#7cf5ff', 0.4); plate(b.x, b.y, b.w, b.h, on ? '#2a4a78' : 'rgba(22,16,40,.95)', on ? '#7cf5ff' : pathOn ? '#ffd23f' : '#6b6388'); ctx.textAlign = 'center'; ctx.font = 'bold 18px monospace'; ctx.fillStyle = on ? '#fff' : '#b8aedd'; ctx.fillText(lvName(b.lv)[0], b.x + b.w / 2 - 5, b.y + 23);
-    if (R.some(trainHere)) planTrain(b.x + b.w - 10, b.y + 18);
-    if (me) { Q(wall, b.x + b.w - 13, b.y + 4, 8, 8); Q(C().col, b.x + b.w - 12, b.y + 5, 6, 6); } if (R.some(r => r.type === 'boss' || r.type === 'mini' && !r.cleared)) roomGlyph(R.find(r => r.type === 'boss') || R.find(r => r.type === 'mini' && !r.cleared), b.x + b.w - 12, b.y + 14, 1.34); if (R.some(r => r.visited && !r.cleared || !r.visited)) Q('#c9483f', b.x + b.w - 11, b.y + b.h - 9, 4, 4); });
-  // you, where you're standing
-  if (G.rooms[D.cur]) { const q = G.rooms[D.cur], x = q.x + 5 + clamp((player.x - WALL_L) / (WALL_R - WALL_L), 0, 1) * (q.w - 10), y = q.y + 7 + clamp((player.y - DEPTH_TOP) / (FLOOR_BOT - DEPTH_TOP), 0, 1) * (q.h - 11), u = (mapT % 50) / 50; ctx.strokeStyle = C().col; ctx.globalAlpha = 1 - u; ctx.lineWidth = 1; ctx.strokeRect(q3(x - 3 - u * 7), q3(y - 3 - u * 6), q3(6 + u * 14), q3(6 + u * 12)); ctx.globalAlpha = 1;
-    Q(wall, x - 4, y - 7.67, 8, 9); Q('#fff', x - 3.34, y - 7, 6.67, 7.67); Q('#ffb27a', x - 2.34, y - 6, 4.67, 5.67); Q('#3a2418', x - 2.34, y - 6, 4.67, 1.34); Q(C().col, x - 2.34, y - 4.67, 4.67, 1.34); Q('#1b1210', x - 1.34, y - 2.67, 0.67, 1); Q('#1b1210', x + 0.67, y - 2.67, 0.67, 1); Q('#fff', x - 1, y + 0.67, 2, 1.34); }
-  // the room you've picked
-  { const q = G.rooms[mapSel], o = Math.sin(mapT * 0.15) > 0 ? 1 : 0, c = '#fff'; [[q.x - 2 - o, q.y - 2 - o, 1, 1], [q.x + q.w + 2 + o, q.y - 2 - o, -1, 1], [q.x - 2 - o, q.y + q.h + 2 + o, 1, -1], [q.x + q.w + 2 + o, q.y + q.h + 2 + o, -1, -1]].forEach(([x, y, a, b]) => { Q(c, a > 0 ? x : x - 8, b > 0 ? y : y - 2, 8, 2); Q(c, a > 0 ? x : x - 2, b > 0 ? y : y - 8, 2, 8); }); }
-  const [name, words] = planWords(S), here = mapSel === D.cur, go = canTravel(mapSel); plate(44, 212, LW - 88, 46, 'rgba(18,12,34,.95)', ROOM_COL[S.type] || '#6b6388');
-  ctx.textAlign = 'left'; let tx = 54; if (ROOM_COL[S.type] && S.type !== 'start') { roomGlyph(S, 54, 219, 2); tx = 70; }
-  ctx.font = 'bold 12px monospace'; ctx.fillStyle = ROOM_COL[S.type] || '#fff'; ctx.fillText(name === '?' ? 'UNKNOWN ROOM' : name, tx, 229);
-  const hint = here && !fights && !D.found && D.rooms.some(r => r.hid) ? 'One wall on this floor sounds hollow...' : !go && !here && S.visited && S.cleared && !D.rooms[D.cur].cleared ? words + ' Finish your fight first, then you can go there.' : words; ctx.font = DESC_F; ctx.fillStyle = hint.startsWith(words) ? '#e8e0ff' : '#7cf5ff'; wrapLines(hint, go || here ? 270 : 360).slice(0, 2).forEach((l, i) => ctx.fillText(l, 54, 242 + i * 11));
-  if (go) { const b = G.go; pixGlow(b.x, b.y, b.w, b.h, '#ffd23f', 0.5 + 0.25 * Math.sin(mapT * 0.12)); plate(b.x, b.y, b.w, b.h, '#ffd23f', '#fff'); ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#1b1210'; ctx.fillText('GO THERE', b.x + b.w / 2, b.y + 20); }
-  else if (here) { ctx.textAlign = 'right'; ctx.font = 'bold 10px monospace'; ctx.fillStyle = C().col; ctx.fillText('YOU ARE HERE', LW - 54, 229); }
+  { const t0 = performance.now(); for (let r = mapNext(), n = 0; r && (n < 1 || (n < 3 && performance.now() - t0 < 9)); r = mapNext(), n++) mapShoot(r); }
+  const G = mapGeo(), Q = mapF, seen = D.rooms.filter(r => r.seen && lvOf(r) === mapLv), touch = isTouch() && !GP.active, wall = '#0a0714', still = MSLIDE.t >= 10, beat = Math.sin(mapT * 0.14) > 0 ? 1 : 0, S = D.rooms[mapSel], P = mapSel !== D.cur ? dgPath(mapSel) : null, spot = id => { const q = G.rooms[id]; return [q.x + q.w / 2, mapFloorY(q)]; };
+  ctx.imageSmoothingEnabled = false; planBake(G, seen);
+  if (still) {
+    // a fight waiting, and where you can go next
+    seen.forEach(r => { const q = G.rooms[r.id], a = 0.5 + 0.5 * Math.sin(mapT * 0.12); if (r.visited && !r.cleared) Q('rgba(200,20,40,' + (0.14 + 0.16 * a).toFixed(3) + ')', q.x, q.y, q.w, q.h); else if (mapCanGo(r)) { ctx.globalAlpha = 0.25 + 0.45 * a; for (const [x, y, w, h] of [[-3, -3, q.w + 6, 1], [-3, q.h + 5, q.w + 6, 1], [-3, -3, 1, q.h + 9], [q.w + 2, -3, 1, q.h + 9]]) Q('#ffd23f', q.x + x, q.y + y, w, h); ctx.globalAlpha = 1; } });
+    // the way there: footsteps down the corridors
+    if (P) { const pts = []; let at = D.cur; P.forEach(([id, k]) => { const a = G.rooms[at], b = G.rooms[id]; if (a && b) pts.push([spot(at), spot(id)]); else if (a) pts.push([spot(at), [a.x + a.w / 2, k === 'n' ? a.y : a.y + a.h]]); else if (b) pts.push([[b.x + b.w / 2, k === 'n' ? b.y + b.h : b.y], spot(id)]); at = id; });
+      let n = 0; pts.forEach(([[ax, ay], [bx, by]]) => { const L = Math.max(1, Math.abs(bx - ax) + Math.abs(by - ay)); for (let pass = 0; pass < 2; pass++) for (let t = 0; t < L; t++) { if ((n + t - (mapT >> 1) % 8 + 800) % 8 >= 4) continue; const x = ax + (bx - ax) * t / L, y = ay + (by - ay) * t / L; if (pass) Q('#ffd23f', x - 0.67, y - 0.67, 1.67, 1.67); else Q(wall, x - 1.34, y - 1.34, 3, 3); } n += L; }); }
+    // the stairs you'd take, and the trains
+    G.stairs.forEach(q => { const hot = P && P.some(([id], i) => id === q.to && (i ? P[i - 1][0] : D.cur) === q.from); if (hot && beat) mapStairs(q, true); }); seen.forEach(r => { if (trainHere(r)) { const q = G.rooms[r.id]; planTrain(q.x + q.w / 2, q.y + q.h / 2); } });
+    seen.forEach(r => { if (r.type === 'boss' && r.cleared && D.story) { const q = G.rooms[r.id], X = q.x + q.w * (MIRROR.on() ? 0.26 : 0.74); Q('#0a0714', X - 6, q.y - 4, 13, 11); Q(beat ? '#ffffff' : '#5fe08a', X - 5, q.y - 3, 11, 9); for (let i = 0; i < 3; i++) Q('#0a0714', X - i, q.y - 2 + i, 1 + i * 2, 1); Q('#0a0714', X - 0.67, q.y + 1, 2.34, 4); } });      // the way out
+    // what you left in there
+    const by = {}; mapLeft().forEach(i => { if (i.id != null) (by[i.id] = by[i.id] || []).push(i); }); for (const id in by) { const q = G.rooms[id]; if (!q) continue; const L = by[id], it = L[0], X = q.x + q.w - 11, Y = q.y + q.h - 11 - beat * 0.67; pixGlow(X, Y, 15, 15, it.c, 0.5); Q('#05030c', X - 1, Y - 1, 17, 17); Q(it.c, X, Y, 15, 15); Q('#1a1430', X + 1, Y + 1, 13, 13); mapPic(it, X + 2, Y + 2, 1); if (L.length > 1) { Q('#05030c', X + 11, Y - 4, 8, 8); Q('#ffffff', X + 12, Y - 3, 6, 6); ctx.textAlign = 'center'; ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#1b1210'; ctx.fillText(String(L.length), X + 15, Y + 2); ctx.textAlign = 'left'; } }
+    // you
+    if (G.rooms[D.cur]) { const q = G.rooms[D.cur], x = q.x + 17 + clamp((player.x - WALL_L) / (WALL_R - WALL_L), 0, 1) * (q.w - 34), y = q.h < 40 ? q.y + q.h - 1 : q.y + q.h * (0.66 + 0.3 * clamp((player.y - DEPTH_TOP) / (FLOOR_BOT - DEPTH_TOP), 0, 1)), u = (mapT % 50) / 50, pic = portraitOf(playerSheet(), 'idle0'), hop = beat, c = C().col; ctx.globalAlpha = 1 - u; ctx.fillStyle = c; for (const [a, b, w, h] of [[-3 - u * 9, 0, 6 + u * 18, 1], [-3 - u * 9, 1 + u * 5, 6 + u * 18, 1]]) Q(c, x + a, y + b - 1, w, h); ctx.globalAlpha = 1;
+      Q(wall, x - 1.67, y - 5 - hop, 3.34, 4.67); Q(c, x - 0.67, y - 5 - hop, 1.34, 3.67); Q(wall, x - 9, y - 22 - hop, 18, 18); Q(c, x - 8, y - 21 - hop, 16, 16); Q('#241d40', x - 7, y - 20 - hop, 14, 14); if (pic) ctx.drawImage(pic.cv || pic, q3(x - 7), q3(y - 20 - hop), 14, 14); }
+    // the room you've picked
+    { const q = G.rooms[mapSel], o = beat; [[q.x - 4 - o, q.y - 4 - o, 1, 1], [q.x + q.w + 4 + o, q.y - 4 - o, -1, 1], [q.x - 4 - o, q.y + q.h + 7 + o, 1, -1], [q.x + q.w + 4 + o, q.y + q.h + 7 + o, -1, -1]].forEach(([x, y, a, b]) => { for (const [c, e] of [[wall, 0.67], ['#ffffff', 0]]) { Q(c, (a > 0 ? x : x - 9) - e, (b > 0 ? y : y - 2) - e, 9 + 2 * e, 2 + 2 * e); Q(c, (a > 0 ? x : x - 2) - e, (b > 0 ? y : y - 9) - e, 2 + 2 * e, 9 + 2 * e); } }); }
+  }
+  const left = mapLeft();
+  // the top: which floor, what's left to do, what's left to get
+  Q('#0b0818', 0, 0, LW, 41); Q('#2c2450', 0, 41, LW, 1); ctx.textAlign = 'left'; bigText(D.floor > 4 ? D.F.name : 'FLOOR ' + D.floor + ': ' + D.F.name, 12, 22, 18, '#ffd23f', { grad: '#fff6c8' });
+  const fights = mapFights(); ctx.font = DESC_F; let tx = 12; [[lvName(mapLv)[1], G.lvs.length ? '#7cf5ff' : ''], [fights ? fights + (fights === 1 ? ' fight left' : ' fights left') : 'all fights won', fights ? '#ff8a80' : '#7dff9a'], ['$' + D.cash, '#ffd23f']].forEach(([s, c]) => { if (!c) return; ctx.fillStyle = c; ctx.fillText(s, tx, 36); tx += ctx.measureText(s).width + 10; });
+  ctx.textAlign = 'right'; ctx.font = '8px monospace'; if (!G.left.length) { ctx.font = DESC_F; ctx.fillStyle = '#7dff9a'; ctx.fillText('nothing left behind', LW - 50, 22); } else { ctx.fillStyle = '#c9bfe8'; ctx.fillText('STILL ON THIS FLOOR', LW - 52, 38); }
+  G.left.forEach(b => { const on = mapNote && (b.more ? left.slice(5) : [b.it]).some(i => mapNote.id === i.id && mapNote.n === i.n); if (on || b.it.big) pixGlow(b.x, b.y, b.w, b.h, b.it.c, on ? 0.9 : 0.3 + 0.25 * beat); Q('#05030c', b.x - 1, b.y - 1, b.w + 2, b.h + 2); Q(on ? '#ffffff' : b.it.c, b.x, b.y, b.w, b.h); Q('#1a1430', b.x + 1, b.y + 1, b.w - 2, b.h - 2); if (b.more) { ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#fff'; ctx.fillText('+' + b.more, b.x + b.w / 2, b.y + 17); } else mapPic(b.it, b.x + 1.67, b.y + 1.67, 2); });
   { const b = G.close; plate(b.x, b.y, b.w, b.h, 'rgba(22,16,40,.95)', '#6b6388'); for (let i = 0; i < 10; i++) { Q('#fff', b.x + b.w / 2 - 5 + i, b.y + b.h / 2 - 5 + i, 1.67, 1.67); Q('#fff', b.x + b.w / 2 + 4 - i, b.y + b.h / 2 - 5 + i, 1.67, 1.67); } }
-  ctx.textAlign = 'center'; ctx.font = '8px monospace'; ctx.fillStyle = '#b8aedd'; ctx.fillText(touch ? (G.lvs.length ? 'tap a room to pick it, or another storey on the left' : 'tap a room to pick it') : GP.active ? 'stick: pick a room   A: go there   VIEW: close' : 'ARROWS: pick a room    ENTER: go there    TAB: close', LW / 2, LH - 3); ctx.textAlign = 'left';
+  // the storeys, like the buttons in a lift
+  G.lvs.forEach(b => { const on = b.lv === mapLv, me = lvOf(D.rooms[D.cur]) === b.lv, R = D.rooms.filter(r => r.seen && lvOf(r) === b.lv), pathOn = P && P.some(q => lvOf(D.rooms[q[0]]) === b.lv); if (on) pixGlow(b.x, b.y, b.w, b.h, '#7cf5ff', 0.4); plate(b.x, b.y, b.w, b.h, on ? '#2a4a78' : 'rgba(22,16,40,.95)', on ? '#7cf5ff' : pathOn ? '#ffd23f' : '#6b6388'); ctx.textAlign = 'center'; ctx.font = 'bold 18px monospace'; ctx.fillStyle = on ? '#fff' : '#b8aedd'; ctx.fillText(lvName(b.lv)[0], b.x + 15, b.y + 23);
+    const X = b.x + b.w - 14; if (me) { Q(wall, X, b.y + 3, 10, 10); Q(C().col, X + 1, b.y + 4, 8, 8); Q('#fff', X + 3, b.y + 6, 1.34, 2); Q('#fff', X + 5.67, b.y + 6, 1.34, 2); } else if (R.some(trainHere)) planTrain(X + 4, b.y + 9); else { const T = R.find(r => r.type === 'boss' && !r.cleared) || R.find(r => r.type === 'mini' && !r.cleared); if (T) roomGlyph(T, X + 2, b.y + 5, 1.34); }
+    if (R.some(r => !r.cleared && !dgLocked(r.id))) Q('#ff5a5a', X + 6, b.y + b.h - 9, 4, 4); if (left.some(i => i.big && i.id != null && lvOf(D.rooms[i.id]) === b.lv)) Q(beat ? '#fff6c8' : '#ffd23f', X, b.y + b.h - 9, 4, 4); });
+  // the words
+  Q('#0b0818', 0, 207, LW, LH - 207); Q('#2c2450', 0, 207, LW, 1); const N = mapNote, [name, words] = N ? [N.n, N.s] : planWords(S), here = mapSel === D.cur, go = canTravel(mapSel), col = N ? N.c : ROOM_COL[S.type] || '#ffffff'; plate(12, 211, LW - 24, 44, 'rgba(24,17,44,.98)', col);
+  ctx.textAlign = 'left'; tx = 22; if (N) { mapPic(N, 20, 215, 1); tx = 36; } else if (ROOM_COL[S.type] && S.type !== 'start') { roomGlyph(S, 22, 217, 1.67); tx = 36; }
+  ctx.font = 'bold 12px monospace'; ctx.fillStyle = col; ctx.fillText(name === '?' ? 'NOT BEEN HERE YET' : name, tx, 226);
+  const stuck = !D.rooms[D.cur].cleared, hint = !go && !here && S.visited && S.cleared && stuck ? words + ' Finish your fight first, then you can go there.' : words; ctx.font = DESC_F; ctx.fillStyle = '#e8e0ff'; wrapLines(hint, go || (here && !N) ? 330 : 430).slice(0, 2).forEach((l, i) => ctx.fillText(l, 22, 239 + i * 11));
+  if (go) { const b = G.go; pixGlow(b.x, b.y, b.w, b.h, '#ffd23f', 0.5 + 0.25 * Math.sin(mapT * 0.12)); plate(b.x, b.y, b.w, b.h, '#ffd23f', '#fff'); ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#1b1210'; ctx.fillText('GO THERE', b.x + b.w / 2, b.y + 21); }
+  else if (here && !N) { ctx.textAlign = 'right'; ctx.font = 'bold 10px monospace'; ctx.fillStyle = C().col; ctx.fillText('YOU ARE HERE', LW - 22, 226); }
+  // what the signs mean
+  ctx.font = '8px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#b8aedd'; const LG = [['way', 'OPEN'], ['lock', 'SHUT'], ['new', 'NOT BEEN YET'], ['up', 'UP'], ['down', 'DOWN'], ['left', 'LEFT BEHIND']].filter(q => G.lvs.length || q[0] !== 'up' && q[0] !== 'down'); tx = 12;
+  LG.forEach(([k, s]) => { const y = 263; if (k === 'way') { Q('#6a5540', tx, y - 3, 12, 5); Q('#ffe2a0', tx, y - 4, 12, 1); Q('#ffe2a0', tx, y + 2, 12, 1); tx += 15; } else if (k === 'lock') { mapLockPic(tx + 4, y - 0.67, 0.67); tx += 11; } else if (k === 'new') { Q('#ffd23f', tx, y - 4, 10, 7); Q('#17122c', tx + 1, y - 3, 8, 5); tx += 13; } else if (k === 'left') { Q('#ffd23f', tx, y - 4, 8, 8); Q('#1a1430', tx + 1, y - 3, 6, 6); Q('#ffd23f', tx + 3, y - 2, 2, 4); tx += 11; } else { const u = k === 'up', c = u ? '#7cf5ff' : '#ffab40'; for (let i = 0; i < 4; i++) Q(c, tx + 3 - i, u ? y - 4 + i : y + 2 - i, 1 + i * 2, 1); Q(c, tx + 2, u ? y - 1 : y - 4, 3, 4); tx += 10; } ctx.fillStyle = '#b8aedd'; ctx.fillText(s, tx, y + 3); tx += ctx.measureText(s).width + 11; });
+  if (!touch) { ctx.textAlign = 'right'; ctx.fillStyle = '#8f86c4'; ctx.fillText(GP.active ? 'A: GO THERE' : 'ENTER: GO THERE', LW - 12, 266); } ctx.textAlign = 'left';
 }
 
 /* ---------- the title menu ---------- */
@@ -20501,7 +20594,8 @@ const LORE = (() => {
   function guests(k) { const b = classTime * 0.16; ctx.save(); ROW.forEach((q, i) => { ctx.globalAlpha = 0.66 * k; const x = 44 + i * 43, y = 182 - Math.abs(Math.sin(b + i * 0.7)) * 5, s = sprOf(q); if (!ATQ.low) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * k; ctx.drawImage(glowOf([255, 224, 150]), x - 26, y - 46, 52, 56); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.66 * k; } drawCharFrame(s, 'idle' + ((classTime >> 4) & 1), x, y, x > LW / 2 ? -1 : 1, null, 0, null); });
     const st = scene && scene.steps[scene.i], t = scene ? scene.t : 0; if (st && st.party && t > 190 && t < 330) { ctx.globalAlpha = Math.min(1, (t - 190) / 30, (330 - t) / 14); ctx.drawImage(dark(), 222, 118); } ctx.restore(); }      // the eleventh, in the doorway, for two seconds. Nobody turns round
   let DARK = null; const dark = () => { if (DARK) return DARK; DARK = newCv(36, 62); man(DARK.getContext('2d'), ME, 'frontIdle', 18, 61, { k: 1.45, col: '#05030a' }); return DARK; };
-  return { hush: v => { quiet = v; }, PAGES, TALK, NAMES, AGAIN, EVE2, ALL, N, get DISMISS() { return freed() ? DISMISS2 : DISMISS; }, JOHN_C, again, eveL, night, rewound, nightWake, step, drawBack, first, next, pending, count, finds, of, textOf, after1, talk, crossed, reader, drawPage, isPage, still, open, drawLog, logTap, logKey, freed, free, wake, wakeTick, guests, dark, man, photo, page, mine: () => finds() > 10, fresh: () => { told = {}; P = null; }, st: () => ({ P, told, at, due: live() && due() }) };
+  const waits = r => live() && finds() < ALL && spot(r) && !(dungeon.paged || []).includes(dungeon.floor + ':' + r.id);      // (for the map: is there a page in that room?)
+  return { waits, hush: v => { quiet = v; }, PAGES, TALK, NAMES, AGAIN, EVE2, ALL, N, get DISMISS() { return freed() ? DISMISS2 : DISMISS; }, JOHN_C, again, eveL, night, rewound, nightWake, step, drawBack, first, next, pending, count, finds, of, textOf, after1, talk, crossed, reader, drawPage, isPage, still, open, drawLog, logTap, logKey, freed, free, wake, wakeTick, guests, dark, man, photo, page, mine: () => finds() > 10, fresh: () => { told = {}; P = null; }, st: () => ({ P, told, at, due: live() && due() }) };
 })();
 
 /* ============================== TIME RUNS BACK ==============================
@@ -21842,7 +21936,8 @@ const EXITS = (() => {
     return false;
   }
   function draw() {
-    const R = here(); if (!R) return; const t = classTime; for (const d of doors(R)) { if (d.draw) { d.draw(d, t); continue; } door(d, t); }
+    const R = here(); if (!R) return; const t = classTime; { const N = MAPSH || !R.cleared || Math.abs(player.x - X) > 46 || player.y > DEPTH_TOP + 40 ? [] : mapLeft().filter(i => i.big); if (N.length) PLATE = () => infoPlate(LW / 2 + (MIRROR.on() ? 24 : -24), FLOOR_TOP - 40, N.length > 1 ? N.length + ' THINGS LEFT BEHIND' : 'ONE THING LEFT BEHIND', N[0].n + (N.length > 1 ? ' and more' : '') + '. It’s on the map.', '#ffd23f'); }      // on his way out: is there anything he forgot?
+    for (const d of doors(R)) { if (d.draw) { d.draw(d, t); continue; } door(d, t); }
   }
   function door(d, t) {
     const x = d.x, y = FLOOR_TOP, w = 32, h = 46, on = d.open, k = on ? 0.75 + 0.25 * Math.sin(t * 0.09) : 0;
@@ -22232,8 +22327,9 @@ const MIRROR = (() => {
     if (on() && r.type === 'boss' && r.cleared) return ['MYG EHT', 'The way out is where you came in. Only the other way round.']; return null;
   };
   const mark = (r, q, t) => { if (!ready() || dungeon.hasKey || !dungeon.mhint || r.id !== keyRoom()) return; ctx.save(); const b = Math.sin(t * 0.16) > 0 ? 1 : 0; ctx.fillStyle = 'rgba(10,7,20,.9)'; ctx.fillRect(q.x + q.w / 2 - 10, q.y + q.h / 2 - 7 - b, 21, 13); keyPic(q.x + q.w / 2 - 1, q.y + q.h / 2 - b, 0.9, t * 3); ctx.restore(); };
+  const wants = () => ready() && !dungeon.hasKey && dungeon.mhint ? keyRoom() : null;      // (for the map: the room the key is in, once he knows about the door)
   const st = () => ({ on: on(), n: n(), S, K, ready: ready(), open: open(), key: ready() ? keyRoom() : null, foes: enemies.filter(e => e.t.mir).map(e => ({ t: e.type, cab: e.cab, st: e.st, look: e.lookT, bent: !!e.bent, swing: !!e.sw, drag: e.drag ? e.drag.t : 0 })) });
-  return { K, S, KIN, on, n, base, base2, hard, openPreview, dress, kin, face, story, neon: () => NEO[n()], grime, sky, sign, flipX, lamps, strung, ends, rigs, jerkUp, cable, drawBar, drawWires, cutLoose, yank, swing, drag, hung, startSwing, foe, idle, pose, jerk, dmgK, step, front, creak, twang, taut, crack, open, ready, keyRoom, keyHere, dropKey, takeKey, drawKey, keyPic, glint, door, enter, land, leave, done, preview, plan, mark, wire, st, W, NICE };
+  return { wants, K, S, KIN, on, n, base, base2, hard, openPreview, dress, kin, face, story, neon: () => NEO[n()], grime, sky, sign, flipX, lamps, strung, ends, rigs, jerkUp, cable, drawBar, drawWires, cutLoose, yank, swing, drag, hung, startSwing, foe, idle, pose, jerk, dmgK, step, front, creak, twang, taut, crack, open, ready, keyRoom, keyHere, dropKey, takeKey, drawKey, keyPic, glint, door, enter, land, leave, done, preview, plan, mark, wire, st, W, NICE };
 })();
 
 /* ============================== THE STACK ==============================
@@ -23666,6 +23762,7 @@ function drawEndNow() {
 function render() {
   stepMusic();
   if (covered()) { stepFinCam(); stepPhoneCam(); drawCovered(); return; }
+  if (mapOpen && dungeon && state === 'play' && !paused && !menu) { drawFloorMap(); return; }      // the map covers it all: the room behind it isn't drawn
   if (state === 'levelup' && lvlCard && !paused && !menu) { drawLevelUp(); return; }   // the web covers the whole screen: don't paint the room under it
   ctx.save();
   if (shake > 0.4 && SET.shake) ctx.translate(rnd(-shake, shake), rnd(-shake, shake));
@@ -24652,7 +24749,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612270219', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612271049', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -25195,6 +25292,8 @@ function boot() {
       return out; },
     dgBlocked: () => props.filter(o => dgBlocks(o, dgClear())).map(o => o.type + '@' + Math.round(o.x) + ',' + Math.round(o.y)),
     trash: () => { props.filter(o => o.solid && o.heavy >= 9 && !o.gone).forEach((o, i) => { if (i % 3) { dentProp(o, i % 2 ? 1 : -1, o.h * 0.6, 0.8); dentProp(o, 1, o.h * 0.3, 0.6); } else if (o.hp) damageProp(o, 9999, 1); }); floorBreak(200, 230, 1); wallBreak(20, 150, 1); return props.filter(o => o.dents).length; },      // (tests: the room after a bad evening)
+    mapDemo: f => { FEAT.nights = 0; resetGame(); dgNewRun(true); if (f > 1) dgGenFloor(f); ROUNDS = dungeon.rounds; dgQuiet = true; lesson = null; tutorial = false; state = 'play'; dgEnterRoom(0, null); scene = null; state = 'play'; spawnQ = []; enemies = []; spawnDelay = 9999; dungeon.rooms.forEach(r => { if (!r.hid) r.seen = r.visited = r.cleared = true; }); MSHOT.key = ''; },
+    mapOpenNow: () => { openMap(); }, mapClose: () => closeMap(), mapDraws: () => { if (!mapOpen) return 0; const t = performance.now(); render(); return performance.now() - t; },
     mapGeo: () => dungeon && Object.assign(mapGeo(), { sel: mapSel, can: canTravel(mapSel), cur: dungeon.cur }), knockWall: (side, pw) => dgKnock(side === 'w' ? WALL_L : WALL_R, 214, pw || 3), dgSec: () => dungeon && dungeon.rooms.map(r => r.sec || null),
     dgRoomAs: (k, stage, mood) => { if (!dungeon) return; { const q = /^mir(\d):(.*)/.exec(k); if (q || dungeon.floor > 4) { dungeon.floor = q ? 4 + +q[1] : 1; dungeon.F = DG_FLOORS[dungeon.floor - 1]; } if (q) { k = q[2]; stage = 0; ROUNDS[dungeon.cur].stage = 1; ROUNDS[dungeon.cur].mood = 1; } }      /* 'mir3:gym' = that room behind the mirror */
       if (WRONG.on()) { const w = dungeon.wrong.was; dungeon = w.D; ROUNDS = w.R; } if (/^wrong\d*$/.test(k) || k === 'meat') { WRONG.enter({ title: true }); dgEnterRoom(k === 'meat' ? 10 : +(k.slice(5) || 6), null); return; }      /* (Demon John's place: the room with the hooks, and his cold store) */
