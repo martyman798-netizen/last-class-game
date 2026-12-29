@@ -4565,7 +4565,7 @@ function smooth8(set, base, n) {
 const BREATH4 = ['idle0', 'idleH', 'idle1', 'idleH'], BREATH2 = ['idle0', 'idle1'];
 const breathe = set => set.idleH ? BREATH4 : BREATH2;
 function enemyFrame(e) {
-  e.gaitOff = 0; if (e.t && e.t.bike) return BMX.frame(e); if (e.chF) { const f = CHANGE.frame(e); if (f) return f; }
+  e.gaitOff = 0; if (e.t && e.t.bike) return BMX.frame(e); if (e.chF) { const f = CHANGE.frame(e); if (f) return f; } { const f = FOLK.frame(e); if (f) return f; }
   const t = e.animT, set = FS[e.sprName].f;
   const cyc = (names, hold) => names[Math.floor(t / hold) % names.length];
   const has = n => !!set[n];
@@ -5692,6 +5692,10 @@ const ITEMS = {
   mma:      { slot: 'HANDS', name: 'MMA GLOVES',       rar: 2, col: '#78909c', pal: { hand: [70, 80, 90] }, up: 'jab',        fx: { clinch: 0.4, jab: 0.1 } },
   lifting:  { slot: 'HANDS', name: 'LIFTING GLOVES',   rar: 2, col: '#6d4c41', pal: { hand: [93, 64, 55] }, up: 'weapons',     fx: { wpnK: 0.3, wpnUses: 0.5 } },
   spiked:   { slot: 'HANDS', name: 'SPIKED GLOVES',    rar: 4, col: '#d32f2f', pal: { hand: [183, 28, 28] }, up: 'finisher',   fx: { finHeal: 12, limb: 0.35 } },
+  ordernum: { slot: 'BODY',  name: 'ORDER NUMBER',     rar: 2, col: '#ffd23f', up: null, tr: 'ordernum', fx: {} },
+  doggybag: { slot: 'GEAR',  name: 'DOGGY BAG',        rar: 2, col: '#d7a86e', up: null, tr: 'doggybag', fx: {} },
+  holdmusic: { slot: 'GEAR', name: 'HOLD MUSIC',       rar: 3, col: '#80deea', up: null, tr: 'holdmusic', fx: {} },
+  headset:  { slot: 'GEAR',  name: 'DRIVE-THRU HEADSET', rar: 5, col: '#ff5252', up: null, tr: 'headset', from: 'bulkerBoss', fx: {} },
   redpen:   { slot: 'HANDS', name: 'THE RED PEN',      rar: 3, col: '#ff5252', pal: { hand: [198, 40, 40] }, up: null, tr: 'redpen', fx: {} },
   // ---- FEET ----
   steel:    { slot: 'FEET',  name: 'STEEL-TOE BOOTS',  rar: 1, col: '#90a4ae', pal: { shoe: [120, 144, 156] }, up: 'kick2',    fx: { kick: 0.3, kick3: 1 } },
@@ -5766,6 +5770,10 @@ const FXT = {
 };
 /* TRAITS: the tricks. t = what it says on the item, cd = its cooldown in ticks (the little clock on the HUD icon) */
 const TRAITS = {
+  doggybag:   { n: 'FOR LATER',    t: 'food you do not need goes in the bag (three at most). it feeds you when you are nearly out' },
+  holdmusic:  { n: 'PLEASE HOLD',  t: 'while you hold somebody the others stop and wait, five seconds at most', cd: 480 },
+  ordernum:   { n: 'NOW SERVING',  t: 'one of them gets a number. beat that one first for a reward' },
+  headset:    { n: 'DRIVE THROUGH', t: 'taunt (tap your portrait) and the shout knocks everyone near you down', cd: 480 },
   redpen:     { n: 'NEW MATERIAL', t: 'three different attacks in a row knock them down', cd: 200 },
   latenote:   { n: 'EXCUSED',      t: 'the first enemy in every room has not noticed you. your first hit on them counts double' },
   wetsign:    { n: 'CAUTION',      t: 'a perfect block puts up the sign. the next one to walk past it slips', cd: 240 },
@@ -6060,6 +6068,11 @@ const RANKS = [
 
 const EMOVES = {
   crash:   { kind: 'red', wind: 34, act: 62, rec: 14, dmg: 9, reach: 24, dash: 5.4, knockdown: true, label: 'late for class - jump him' },
+  snatch:  { kind: 'white', wind: 18, act: 5, rec: 15, dmg: 5, reach: 36, steal: true, label: 'yoink' },
+  fryt:    { kind: 'white', wind: 20, act: 18, rec: 16, dmg: 0, reach: 170, shots: 3, proj: 'fry', label: 'flying fries' },
+  eat:     { kind: 'move', wind: 8, act: 56, rec: 8, label: 'eating' },
+  palm:    { kind: 'white', wind: 30, act: 6, rec: 14, dmg: 9, reach: 48, push: 7, label: 'let me stop you there' },
+  talk:    { kind: 'move', wind: 18, act: 126, rec: 10, label: 'talking' },
   spill:   { kind: 'white', wind: 24, act: 5, rec: 20, dmg: 8, reach: 40, coffee: true, label: 'hot coffee' },
   point:   { kind: 'white', wind: 22, act: 5, rec: 15, dmg: 7, reach: 50, label: 'actually...' },
   clipsw:  { kind: 'white', wind: 32, act: 6, rec: 22, dmg: 11, reach: 44, label: 'the clipboard' },
@@ -6201,6 +6214,10 @@ TYPES.guest = { spr: 'guest', hp: 46, speed: 0.7, poise: 5, score: 300, label: '
 /* THE NEW PEOPLE OF THE FOUR STAGES (folk.js): `folk` = whose trick it is, `duel` = comes in last, alone */
 TYPES.late = { spr: 'late', hp: 30, speed: 1.0, poise: 3, score: 240, label: 'THE LATECOMER', folk: 'late',                  // the gym: through everybody, coffee first
                gap: [20, 60], near: [['spill'], ['jab', 'spill'], ['crash']], far: [['crash'], ['crash'], ['dashin', 'spill']] };
+TYPES.thief = { spr: 'thief', hp: 32, speed: 1.25, poise: 3, score: 260, label: 'THE FRY THIEF', folk: 'thief',              // the burger joint: after your food, not after you
+                gap: [22, 80], near: [['snatch'], ['jab', 'snatch'], ['snatch']], far: [['fryt'], ['dashin', 'snatch'], ['fryt']] };
+TYPES.intrpt = { spr: 'intrpt', hp: 108, speed: 0.8, poise: 12, score: 760, label: 'THE INTERRUPTER', folk: 'intrpt', duel: true,        // the burger joint: let him talk himself out of breath
+                 gap: [26, 66], near: [['jab', 'palm'], ['palm', 'talk'], ['jab', 'jab', 'palm']], far: [['talk'], ['dashin', 'palm'], ['dashin', 'jab', 'palm']] };
 TYPES.correct = { spr: 'correct', hp: 122, speed: 0.6, poise: 12, score: 700, label: 'THE CORRECTOR', folk: 'correct', duel: true,      // the gym: he's seen that one
                   gap: [26, 58], near: [['point'], ['point', 'point'], ['clipsw'], ['point', 'stance'], ['point', 'clipsw']], far: [['dashin', 'point'], ['dashin', 'stance'], ['dashin', 'clipsw']] };
 /* THE WIFE'S YOGA INSTRUCTOR: the last fight. Bendy, smug, fast - and do not hit him in tree pose. */
@@ -7378,6 +7395,8 @@ const TAGS = {
   clark: 'just wants a picture. turn your back when the lens glows.',
   late: 'the class started eleven minutes ago. he has brought coffee. for the floor.',
   correct: 'he has never taught a class. he has corrected four hundred.',
+  thief: 'he is not hungry. he said so when you ordered.',
+  intrpt: 'he has never heard the end of a sentence. including his own.',
   influ: 'streaming live from your class. 11 viewers. 10 are bots.',
   mascot: 'inside the burger is a teenager on minimum wage. he is so tired.',
   parkour: 'has never once used a door. or the floor.',
@@ -7525,6 +7544,8 @@ const WEAK = {
   clark: 'the flash only blinds you if you face him. turn away or block when the lens glows.',
   late: 'jump him and he runs into the wall. or into his friends.',
   correct: 'the same attack three times? he has seen it. mix it up.',
+  thief: 'he runs for the food. get there first, or knock it out of him.',
+  intrpt: 'he cuts off the third hit. let him talk until he is out of breath.',
   influ: 'keeps away and hypes the others while live. corner him and hit him first - he folds fast.',
   mascot: 'the slam is red - get out from under him. heavy, but the costume makes him bounce when hit.',
   parkour: 'dodges most things and hops over you. wait for the landing, then punish.',
@@ -8066,7 +8087,7 @@ function fmtTime(s) { s = Math.round(s); return (s / 60 | 0) + ':' + String(s % 
 function saveCheckpoint() {
   if (dungeon && (!dungeon.story || dungeon.demo || dungeon.wrong)) return;               // AFTER HOURS runs aren't saved, and nothing is behind the mirror
   if ((round <= 0 && !dungeon) || endlessMode || tutorial || !player) return;
-  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, johnLost: dungeon.johnLost, rotLost: dungeon.rotLost, form: dungeon.form, glassUp: dungeon.glassUp, dared: dungeon.dared, paged: dungeon.paged, mkey: dungeon.mkey, hasKey: dungeon.hasKey, mhint: dungeon.mhint, keyOut: dungeon.keyOut, mdoor: dungeon.mdoor, mir: dungeon.mir, m3at: dungeon.m3at,
+  const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, doggy: dungeon.doggy, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, johnLost: dungeon.johnLost, rotLost: dungeon.rotLost, form: dungeon.form, glassUp: dungeon.glassUp, dared: dungeon.dared, paged: dungeon.paged, mkey: dungeon.mkey, hasKey: dungeon.hasKey, mhint: dungeon.mhint, keyOut: dungeon.keyOut, mdoor: dungeon.mdoor, mir: dungeon.mir, m3at: dungeon.m3at,
                          rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items, lay: r.lay, bg: r.bg, sec: r.sec, secHp: r.secHp, hid: r.hid, tag: r.tag, lv: r.lv, lead: r.lead, nm: r.nm, tw: r.tw })) } : null;
   putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
@@ -8118,7 +8139,7 @@ function continueRun() {
   enemies = []; spawnQ = []; shots = []; pickups = []; clearBlood(); clearScene();
   if (dungeon) {                                        // the story crawl: back into the room you were in (an old save: the start of its area)
     scene = null; lesson = null;
-    if (cp.dg) { Object.assign(dungeon, { mkey: cp.dg.mkey, hasKey: cp.dg.hasKey, mhint: cp.dg.mhint, keyOut: cp.dg.keyOut, mdoor: cp.dg.mdoor, mir: cp.dg.mir, m3at: cp.dg.m3at, paged: cp.dg.paged, floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, wrongAt: cp.dg.wrongAt, johnLost: cp.dg.johnLost, rotLost: cp.dg.rotLost, form: cp.dg.form, glassUp: cp.dg.glassUp, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
+    if (cp.dg) { Object.assign(dungeon, { doggy: cp.dg.doggy || 0, mkey: cp.dg.mkey, hasKey: cp.dg.hasKey, mhint: cp.dg.mhint, keyOut: cp.dg.keyOut, mdoor: cp.dg.mdoor, mir: cp.dg.mir, m3at: cp.dg.m3at, paged: cp.dg.paged, floor: cp.dg.floor, cash: cp.dg.cash || 0, items: cp.dg.items || [], t0: cp.dg.t0 || 0, roomsCleared: cp.dg.roomsCleared || 0, rounds: cp.dg.rounds, rooms: cp.dg.rooms, F: DG_FLOORS[cp.dg.floor - 1], cur: null, resume: cp.dg.cur, beat: cp.dg.beat || {}, rode1: cp.dg.rode1, rushed: cp.dg.rushed, pow: cp.dg.pow, john: cp.dg.john, wrongAt: cp.dg.wrongAt, johnLost: cp.dg.johnLost, rotLost: cp.dg.rotLost, form: cp.dg.form, glassUp: cp.dg.glassUp, dared: cp.dg.dared, train: cp.dg.train === undefined ? (cp.dg.floor === 3 ? 3 : 0) : cp.dg.train }); if (dungeon.train) TRAIN.load(); }      // (a save from before the train: the road stays open, the train is there if you want it)
     else { dgGenFloor(Math.max(1, Math.min(4, cp.stage || stageOf(cp.round)))); dungeon.rooms[0].visited = true; }
     ROUNDS = dungeon.rounds; roomMemo = {};
     dgQuiet = true; startRound(); dgQuiet = false;
@@ -8622,6 +8643,12 @@ const BARKS = {
   correct: { in: ['Actually, your form is wrong.', "I'm not a trainer, but...", 'Can I give you a tip?'],
              hit: ['See? Elbows.', 'Told you.', 'Textbook.'],
              hurt: ['That is NOT how you do it!', 'Bad technique!'] },
+  thief:   { in: ["Are you going to finish that?", "I'm not hungry. I'll just have one.", 'Ooh, are those fries?'],
+             hit: ['Mine now!', 'Sharing is caring!', 'You snooze...'],
+             hurt: ['Not the fries!', 'I was EATING!'] },
+  intrpt:  { in: ['Sorry, can I just say something?', 'Before you start-', 'That reminds me of ME.'],
+             hit: ['As I was saying!', 'Let me finish!', 'Exactly my point!'],
+             hurt: ['I was TALKING!', 'Rude!'] },
   neigh:   { in: ['OFF. MY. LAWN.', 'I\'m calling the council!', 'It is SIX in the MORNING!'],
              hit: ['Cool off!', 'Back over the fence!', 'And STAY off!'],
              hurt: ['My roses!', 'I\'m writing a letter!'] },
@@ -8960,7 +8987,7 @@ function guardChance(e) {
   return Math.min(0.62, g + TEMPER.guard(e));
 }
 // returns true if they blocked it
-function enemyGuard(e, mv) {
+function enemyGuard(e, mv) { if (e.lateNo) return false;
   const p = player;
   const facing = e.face === sgn(p.x - e.x);
   const arms = !(e.missing && e.missing.has('armN') && e.missing.has('armF'));
@@ -9202,7 +9229,7 @@ function killEnemy(e) {
   if (e.type === 'demon' && !e.dead) { if (HELL.wake(e) || REMAINS.wake(e)) return; HELL.freed(e); }      // his first death isn't one (hell.js)
   if (e.t.boss && !e.dead && !e.crowd) { formAfter(e); LEARN.beaten(e); }
   if (!e.dead && !e.crowd) fxKO(e, player.face || 1);
-  if (!e.dead && e.took) payBack(e);
+  if (!e.dead && e.took) payBack(e); if (!e.dead) FOLK.dying(e);
   if (goreX && !e.dead && !e.crowd && !e.finLock && Math.random() < 0.3) spawnGibs(e, player.face || 1);   // EXTRA: sometimes, a big kill spills
   if (!e.dead && !e.crowd) { gainXP(e.t.boss ? 40 : 6); absurdKO(e); featKO(e); classKO(e); }
   if (e.t.boss && raid) raidEnd();
@@ -9279,7 +9306,7 @@ function tauntPay(p) {
   if (!p.furyT) { p.fury = Math.min(100, p.fury + (8 + 12 * Math.min(3, near.length)) * (1 + perk('furyK'))); if (p.fury >= 100) enterFury(p); }
   styleAdd('taunt', 20 + 10 * near.length); ring(p.x, p.y - 26, '#ffd23f', 3, 18);
   near.forEach(e => bark(e, 'hurt', 0.5));
-  if (near.length >= 3) featDone('showoff');
+  if (near.length >= 3) featDone('showoff'); FOLK.taunt(p);
 }
 // in the Wrong Gym a hit does less, but it leaves THE SICKNESS behind (wrong.js)
 function hitPlayer(e, mv) { FEEL.S.me = 1; if (!WRONG.sickOn(mv)) return hitPlayer0(e, mv); const r = hitPlayer0(e, Object.assign({}, mv, { dmg: mv.dmg * WRONG.SICK.dmg, frac: (mv.frac || 0) * WRONG.SICK.dmg })); WRONG.infect(r, mv); return r; }
@@ -11194,8 +11221,8 @@ function updateEnemy(e) {
           const fan = mv.shots > 3 ? (e.shotsLeft - (mv.shots - 1) / 2) * 0.13 : 0;
           const ang = Math.atan2(dy * 0.5, dx) + fan;
           const sp = mv.proj === 'burger' ? 3.4 : 2.9;
-          shots.push({ x: e.x + e.face * 10, y: e.y - e.h * 0.55, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 190, spin: 0,
-                       kind: mv.proj || 'orb', dmg: mv.proj === 'burger' ? Math.round(12 * (e.t.dmgK || 1)) : mv.proj === 'cup' || mv.proj === 'mug' ? 7 : mv.proj === 'om' ? 12 : mv.proj === 'taser' ? 7 : mv.proj === 'grease' ? 8 : mv.proj === 'tray' ? 6 : 11 });
+          shots.push({ L: e.y, x: e.x + e.face * 10, y: e.y - e.h * 0.55, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 190, spin: 0,
+                       kind: mv.proj || 'orb', dmg: mv.proj === 'burger' ? Math.round(12 * (e.t.dmgK || 1)) : mv.proj === 'cup' || mv.proj === 'mug' ? 7 : mv.proj === 'om' ? 12 : mv.proj === 'taser' ? 7 : mv.proj === 'grease' ? 8 : mv.proj === 'tray' ? 6 : mv.proj === 'fry' ? 4 : 11 });
           A.tele();
         }
       }
@@ -13093,13 +13120,13 @@ function startPressed() {
 
 function stepShots() {
   shots.forEach(s => {
-    s.x += s.vx; s.y += s.vy; s.spin += 0.3; s.life--;
+    s.x += s.vx; s.y += s.vy; if (s.L !== undefined) s.L += s.vy; s.spin += 0.3; s.life--;      // (L = the lane it flies in: where it hits; y = how high you see it)
     if (s.life <= 0) s.gone = true;
     const p = player;
-    if (Math.abs(s.x - p.x) < 16 && Math.abs(s.y - p.y) < 13) {
+    if (Math.abs(s.x - p.x) < 16 && Math.abs((s.L === undefined ? s.y : s.L) - p.y) < 13) {
       const r = hitPlayer({ x: s.x, y: s.y }, { dmg: s.dmg || 11, kind: 'white', hitsAir: true });
       if (r !== 'ignore') {
-        s.gone = true; if (r === 'parry') BLOK.sendBack({ x: s.x, y: p.y, z: p.y - s.y, dmg: s.dmg || 11, col: { burger: '#ff9800', cup: '#e53935', mug: '#e53935', om: '#ce93d8' }[s.kind] || '#e91e63' });
+        s.gone = true; if (r === 'parry' && s.from) FOLK.wordBack(s.from); if (r === 'parry') BLOK.sendBack({ x: s.x, y: p.y, z: p.y - s.y, dmg: s.dmg || 11, col: { burger: '#ff9800', cup: '#e53935', mug: '#e53935', om: '#ce93d8' }[s.kind] || '#e91e63' });
         if (s.kind === 'burger') { burst(s.x, s.y, 6, '#ff9800'); burst(s.x, s.y, 4, '#5d4037'); burst(s.x, s.y, 3, '#8bc34a'); }
         if (s.kind === 'cup') { burst(s.x, s.y, 8, '#6d4c41'); burst(s.x, s.y, 4, '#e53935'); }
         if (s.kind === 'mug') { burst(s.x, s.y, 7, '#e53935'); burst(s.x, s.y, 5, '#ffffff'); A.glass && A.glass(); }
@@ -13140,6 +13167,7 @@ function stepPickups() {
       return;
     }
     if (Math.abs(k.x - player.x) < 22 && Math.abs(k.y - player.y) < 15) {
+      if (FOLK.keep(k)) return;
       const heal = (k.burger ? 12 : 18) * (1 + perk('snack'));
       player.hp = Math.min(player.maxhp, player.hp + heal);
       player.stam = Math.min(player.maxstam, player.stam + 35);
@@ -17589,7 +17617,10 @@ function drawSelect() { drawPick(); }
 // tiny item icons: gloves, shoes, a top, or a round accessory
 /* every item has its own picture: nine by nine pixels, one letter per colour (ICPAL), with a dark edge; painted once, then copied */
 const ICPAL = { k: '#2b2438', w: '#ffffff', g: '#a9b2bd', G: '#5c6570', r: '#ee4440', R: '#a31c22', o: '#ff8a3d', y: '#ffd23f', Y: '#c79a00', l: '#9bea4e', L: '#3c9a45', b: '#4f9dff', B: '#2a5ab0', c: '#7fe3ff', p: '#b06bff', P: '#6f3ab8', m: '#ff6fb0', M: '#c2286f', n: '#9a6740', N: '#5e3b24', s: '#ffdcb0' };
-const ICART = { redpen: '.......rr|......rRr|.....rRr.|....rRr..|...rRr...|..rRr....|.wrr.....|.ww......|k........',
+const ICART = { doggybag: '..nnnnn..|.nwnwnwn.|.nnnnnnn.|.nnknknn.|.nnnnnnn.|.nnnknnn.|.nnkkknn.|.nnnnnnn.|.NNNNNNN.',
+  holdmusic: '...cccccc|...cccccc|...c....c|...c....c|...c....c|.ccc..ccc|cccc.cccc|cccc.cccc|.cc...cc.',
+  ordernum: '...yyy...|.yyyyyyy.|yykyykkyy|ykkyykyky|yykyyyykg|yykyyykyy|yykyykkky|.yyyyyyy.|...yyy...',
+  headset: '..rrrrr..|.r.....r.|r.......r|r.......r|kk.....kk|kr.....rk|kk.....kk|.k.......|..kkkw...', redpen: '.......rr|......rRr|.....rRr.|....rRr..|...rRr...|..rRr....|.wrr.....|.ww......|k........',
   latenote: '.ggggggg.|.gwwwwwg.|.gwrrwwg.|.gwwwwwg.|.gwsssgg.|.gwwwwwg.|.gwssswg.|.gwwwwwg.|.ggggggg.',
   wetsign: '....y....|...yyy...|...yky...|..yykyy..|..yykky..|.yykykyy.|.yykyyky.|yyyyyyyyy|y.......y',
   whistle: '.........|yy.......|yyyyyyyy.|yYYYYYYyy|..yyyyyyy|..yykkyyY|..yykkyyY|...yyyyY.|....YYY..', wraps: '..www....|.wwwwww..|wgwgwgww.|wwwwwwww.|sssssssw.|wwwwwwww.|gggggggg.|.wwwwww..|.gggggg..',
@@ -21967,20 +21998,22 @@ const TWIST = (() => {
    The owner (2026-12-29): new people and items for every stage, all of them there from the first run. Two a stage: one you plow through, one who's a fight of its own (`duel`: comes in last, when everybody else is down).
      1 gym      late      THE LATECOMER    sprints in, straight through everybody, and spills his coffee
                 correct   THE CORRECTOR    whatever you do twice in a row, he's ready for. Do something else
+     2 burgers  thief     THE FRY THIEF    runs for the food, not for you. Hit him and he drops it
+                intrpt    THE INTERRUPTER  cuts off long combos, then talks and talks until he's out of breath
    `deal()` puts them into the rooms of a floor (from dgGenFloor), `step(e)` is what's special about each (from updateEnemy, every tick), `took(e, mv)` = a hit of yours before it lands (true = it didn't).
    THE ITEMS (their numbers are in ITEMS / TRAITS, their pictures in ICART): `IT` holds what they remember. An item with `from: 'flower'` (gold) comes from that boss: always the first time, then 4 in 10, and from then on it can turn up anywhere (`SET.golds`).
    The bodies are stand-ins (bodies.py): the owner wants to draw them himself. Off in test mode (`cardsOff`) unless FOLK.S.force; the items always work. */
 LIQ.coffee = { c: [101, 58, 30], a: 0.5, hi: 'rgba(255,224,178,.5)', slip: 0.1, wet: 1, splash: ['#6d4c41', '#8d6e63', '#d7ccc8'] }; LIQ_NAME.coffee = 'COFFEE';
 const FOLK = (() => {
   const S = { force: false, t: 0 }, R = Math.random, cl = (v, a, b) => v < a ? a : v > b ? b : v, on = () => S.force || (!cardsOff && !tutorial && !lesson);
-  const newIT = () => ({ room: typeof round === 'undefined' ? null : round, seq: [], signs: [], late: null, hist: [], ghost: null, combo: null });
+  const newIT = () => ({ room: typeof round === 'undefined' ? null : round, seq: [], signs: [], late: null, hist: [], ghost: null, combo: null, hold: 0, fed: false, ord: null, ordDone: false });
   let IT = newIT();
   const is = (e, k) => e.t && (e.t.folk === k), news = (txt, col, life) => { FB.msg = { txt, col, big: true, t: 0, life: life || 110 }; };
   const foes = () => enemies.filter(e => !e.dead && !e.crowd && !e.leaving && e.t.role !== 'dummy');
   const fam = mv => !mv || mv.finisher ? null : /^air/.test(mv.name || '') || (player.airY || 0) > 6 ? 'J' : mv.art && !mv.art.simple ? 'C' : player.hitKind === 'heavy' || /heavy|charge/.test(mv.name || '') ? 'H' : /dash/.test(mv.name || '') ? 'D' : 'L';      // what kind of attack that was: light, heavy, a combo's last hit, from the air, running
 
   /* ---------- who comes where ---------- */
-  const WHO = { 1: { mob: 'late', duel: 'correct' } };
+  const WHO = { 1: { mob: 'late', duel: 'correct' }, 2: { mob: 'thief', duel: 'intrpt' } };
   function deal() {
     const D = dungeon, W = D && WHO[D.floor]; if (!W || D.wrong || !on()) return;
     const L = D.rooms.filter(r => r.type === 'fight' && r.id && !D.rounds[r.id].scene && !D.rounds[r.id].night && D.rounds[r.id].wave.length > 1).sort(() => R() - 0.5), dist = dgDist(D.rooms, 0);
@@ -22007,9 +22040,34 @@ const FOLK = (() => {
     correct(e) {
       if (e.cfT > 0 && --e.cfT === 0) { e.cf = null; e.cn = 0; }                       // leave him alone for a while and he forgets
       if (e.st === 'stagger' || e.st === 'down') { e.cn = Math.min(e.cn || 0, 1); }
+    },
+    thief(e) {
+      if (!IT.fed && e.st !== 'enter') { IT.fed = true; for (let n = pickups.filter(edible).length; n < 2; n++) food(rnd(WALL_L + 40, WALL_R - 40), rnd(DEPTH_TOP + 12, FLOOR_BOT - 8), -1500); }      // there's always something to eat in his room: you or him
+      if (e.st === 'act' && e.moveName === 'eat') { if (e.f % 9 === 0) { A.tone(180, 90, 0.04, 'square', 0.05); for (let i = 0; i < 3; i++) parts.push({ x: e.x + e.face * 8, y: e.y - 26, vx: rnd(-1, 1), vy: rnd(-1.6, -0.4), g: 0.16, life: 20, col: pick(['#ffd23f', '#ff9800', '#8bc34a']), s: 1.6 }); }
+        if (e.f <= 1 && e.bite) { e.bite = 0; e.food = (e.food || 0) + 1; const h = Math.min(12, e.maxhp - e.hp); e.hp += h; say(e.x, e.y - e.h - 8, pick(['MMM. YOURS IS BETTER.', "YOU WEREN'T GONNA FINISH THAT", 'JUST THE ONE']), '#ffd23f', true); logEv('thief-ate'); } }
+      if (e.bite && !(e.moveName === 'eat' && ['tele', 'act'].includes(e.st))) { e.bite = 0; food(e.x, e.y, -300); }      // knocked out of his hands
+      if (e.gone1 && e.st === 'rec') { e.gone1 = 0; e.queue = []; e.cool = 90; e.hasToken = false; startEMove(e, 'hopback'); }
+    },
+    intrpt(e) {
+      const p = player, up = !['down', 'air', 'thrown', 'held', 'getup', 'stagger', 'enter'].includes(e.st); if (e.runT > 0 && --e.runT === 0) e.run = 0;
+      if (!up) { e.run = 0; e.cut = 0; } if (e.moveName !== 'talk') e.rude = 0;
+      if (e.cut && up && e.st !== 'tele' && e.st !== 'act') { e.cut = 0; e.run = 0; e.face = sgn(p.x - e.x) || e.face; e.hasToken = true; e.queue = ['talk']; e.poise = e.maxpoise; startEMove(e, 'palm'); say(e.x, e.y - e.h - 12, pick(['LET ME STOP YOU THERE', "SORRY, CAN I JUST-", 'NO NO NO, LISTEN-']), '#ff8a65', true); logEv('interrupt'); }
+      if (e.moveName === 'talk' && e.st === 'act') { e.poise = e.maxpoise; e.face = sgn(p.x - e.x) || e.face; const n = e.move.act - e.f;
+        if (n % 24 === 10) { const a = Math.atan2((p.y - e.y) * 0.5, p.x - e.x), sp = 2.7; shots.push({ L: e.y, x: e.x + e.face * 14, y: e.y - e.h * 0.5, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 150, spin: 0, kind: 'word', w: BLAH[e.wi = ((e.wi || 0) + 1) % BLAH.length], dmg: 6, from: e }); A.tone(rnd(180, 260), rnd(120, 300), 0.09, 'sawtooth', 0.07); }
+        if (e.f <= 1) breath(e, 'OUT OF BREATH'); }
     }
   };
-  const result = (e, mv, res) => { if (e.t.folk) e.lres = res; };
+  const BLAH = ['WELL ACTUALLY', 'ME ME ME', 'FUNNY STORY', 'LONG STORY', 'AS I WAS SAYING', 'ANYWAY', 'BLAH', 'SO THIS GUY'];
+  const edible = k => !k.gone && k.burger, food = (x, y, t) => pickups.push({ x: cl(x, WALL_L + 20, WALL_R - 20), y: cl(y, DEPTH_TOP + 6, FLOOR_BOT - 4), t: t || 0, burger: true });
+  function breath(e, txt) { e.queue = []; e.hasToken = false; e.setState('stagger', 120); e.poise = e.maxpoise; openUp(e, 1.8); say(e.x, e.y - e.h - 10, txt, '#ffd23f', true); logEv('intrpt-out'); if (!(SET.intTold > 1)) { SET.intTold = (SET.intTold || 0) + 1; saveSet(); news('OUT OF BREATH: NOW', '#ffd23f', 150); } }
+  function wordBack(e) { if (e && !e.dead && e.moveName === 'talk' && e.st === 'act') { for (const s of shots) if (s.from === e) s.gone = true; breath(e, "...WHAT WAS I SAYING?"); } }      // one of his own words, back in his mouth
+  function dying(e) { if (!e.t.folk) return; if (e.bite) { e.bite = 0; food(e.x, e.y); } for (; e.food > 0; e.food--) food(e.x + rnd(-14, 14), e.y + rnd(-6, 6)); }
+  function frame(e) {                                         // the ones that keep moving in the middle of a move
+    if (!e.t || !e.t.folk || e.st !== 'act') return null; const t = e.animT;
+    if (e.moveName === 'talk') return 'blah' + ((t / 5 | 0) % 4); if (e.moveName === 'eat') return (t / 6 | 0) % 2 ? 'eat_a' : 'eat_t2'; return null;
+  }
+  const result = (e, mv, res) => { if (!e.t.folk) return; e.lres = res; if (mv.push && (res === 'hit' || res === 'block')) player.vx += e.face * (res === 'hit' ? mv.push : mv.push * 0.3);
+    if (mv.steal && res === 'hit') { const D = dungeon, n = D && D.cash ? Math.min(D.cash, 1 + D.floor) : 0; if (n) { D.cash -= n; e.took = (e.took || 0) + n; say(player.x, player.y - 72, "I'LL JUST TAKE THIS", '#ffd23f', true); for (let i = 0; i < n; i++) parts.push({ x: player.x, y: player.y - 30, vx: sgn(e.x - player.x) * rnd(1, 2.6), vy: rnd(-2.4, -0.6), g: 0.12, life: 26, col: '#ffd23f', s: 2 }); logEv('thief-cash'); } e.gone1 = 1; } };
   function oof(e, txt) { e.lhit = false; e.lres = null; e.queue = []; e.hasToken = false; e.dashV = 0; e.airY = 0; e.setState('stagger', 74); e.poise = e.maxpoise; openUp(e, 1.6); say(e.x, e.y - e.h - 8, txt, '#ffd23f', true); logEv('late-oof'); }
   function step(e) { const f = e.t.folk; if (!f || e.dead || e.finLock || e.held || !on()) return; if (STEP[f]) STEP[f](e); }
 
@@ -22023,6 +22081,12 @@ const FOLK = (() => {
       }
       if (e.cf === k) e.cn = (e.cn || 0) + 1; else { if ((e.cn || 0) >= 2) { openUp(e, 1.5); e.poise -= 5; if (!(e.supAt > classTime - 60)) { e.supAt = classTime; say(e.x, e.y - e.h - 12, pick(["THAT'S NOT IN THE BOOK", 'WAIT, WHAT?', 'HANG ON-']), '#ffd23f', true); } logEv('surprised'); } e.cf = k; e.cn = 1; }
       return false;
+    },
+    thief(e) { if (e.food > 0 && !(e.dropAt > classTime - 14)) { e.dropAt = classTime; e.food--; food(e.x - e.face * 10, e.y + rnd(-4, 4)); say(e.x, e.y - e.h - 8, pick(['MY LUNCH!', 'I PAID FOR THAT! (NO)', 'HEY!']), '#ff8a65'); logEv('thief-drop'); } return false; },
+    intrpt(e) {                                              // three in a row is as long as he can keep quiet
+      if (['stagger', 'down', 'air', 'thrown', 'held', 'getup'].includes(e.st) || player.furyT > 0) return false;
+      if (e.moveName === 'talk' && e.st === 'act') { e.rude = (e.rude || 0) + 1; if (e.rude >= 3) { e.rude = 0; e.run = 0; e.hasToken = true; e.queue = ['talk']; startEMove(e, 'palm'); say(e.x, e.y - e.h - 12, pick(["DON'T INTERRUPT ME!", 'I WAS TALKING!', 'LET. ME. FINISH.']), '#ff5252', true); logEv('rude'); } return false; }      // hitting him while he talks: he hates being interrupted
+      e.run = (e.run || 0) + 1; e.runT = 70; if (e.run >= 3 && e.st !== 'act' && !(e.st === 'tele' && e.moveName === 'palm')) e.cut = 1; return false;
     }
   };
   const took = (e, mv) => !!(e.t && e.t.folk && !e.dead && on() && TOOK[e.t.folk] && TOOK[e.t.folk](e, mv));
@@ -22031,7 +22095,7 @@ const FOLK = (() => {
   function reset() { IT = newIT(); }
   const first = k => TR.cd[k] > 0;
   function hitK(e, mv) {                                     // a factor on every hit (from traitK)
-    let k = 1; if (e.lateNo) { e.lateNo = false; k *= 2; say(e.x, e.y - e.h - 14, 'WHEN DID YOU GET HERE?!', '#ffd23f', true); logEv('latenote'); } return k;
+    let k = is(e, 'intrpt') && e.moveName === 'talk' && e.st === 'act' ? 0.3 : 1; if (e.lateNo) { e.lateNo = false; k *= 2; say(e.x, e.y - e.h - 14, 'WHEN DID YOU GET HERE?!', '#ffd23f', true); logEv('latenote'); } return k;
   }
   function onHit(e, mv) {                                    // after a hit has landed (from itemOnHit)
     if (trait('redpen') && mv && !mv.finisher && mv.name !== 'shock' && !first('redpen')) {
@@ -22046,7 +22110,7 @@ const FOLK = (() => {
   function combo(p, a) { if (trait('oldwhistle') && a && !a.simple && !first('oldwhistle') && !IT.ghost) IT.combo = { at: classTime + 26 }; }      // a combo has landed (from artHitLanded)
   function stepItems() {
     const p = player; if (!p || state !== 'play' || lesson || tutorial) return; const L = foes(), fight = L.length > 0 && !p.dead;
-    if (IT.room !== round) { IT.room = round; IT.signs = []; IT.seq = []; IT.late = null; IT.lateDone = false; IT.ghost = null; IT.combo = null; IT.hist = []; }
+    if (IT.room !== round) { IT.room = round; IT.signs = []; IT.seq = []; IT.late = null; IT.lateDone = false; IT.ghost = null; IT.combo = null; IT.hist = []; IT.fed = false; IT.ord = null; IT.ordDone = false; IT.hold = 0; }
     if (IT.kd) { const e = IT.kd; IT.kd = null; if (!e.dead && !e.finLock && !['air', 'thrown', 'held', 'down'].includes(e.st)) { knockDown(e); e.vx = p.face * 4; } }
     if (IT.seqT > 0 && --IT.seqT === 0) IT.seq = []; if (IT.mark && ++IT.mark.t > 26) IT.mark = null;
     // WET FLOOR SIGN
@@ -22055,6 +22119,14 @@ const FOLK = (() => {
     // LATE NOTE: the first one in the room has no idea
     if (trait('latenote') && fight && !IT.lateDone) { const e = L.find(o => o.st === 'idle' && !o.t.boss); if (e) { IT.lateDone = true; e.lateNo = true; IT.late = { e, t: 0 }; } }
     if (IT.late) { const o = IT.late; if (!o.e.lateNo || o.e.dead || ++o.t > 540) { o.e.lateNo = false; IT.late = null; } }
+    // DOGGY BAG: what you couldn't eat, for when you can
+    if (trait('doggybag') && fight && bagN() > 0 && p.hp < p.maxhp * 0.35 && !p.finMove && p.st !== 'down') { bagN(bagN() - 1); const h = Math.round(18 * (1 + perk('snack'))); p.hp = Math.min(p.maxhp, p.hp + h); p.stam = Math.min(p.maxstam, p.stam + 35); say(p.x, p.y - 72, 'LEFTOVERS +' + h, '#8bc34a', true); burst(p.x, p.y - 30, 10, '#ff9800'); A.pickup(); logEv('doggybag'); }
+    // HOLD MUSIC: your call is important to us
+    { const h = trait('holdmusic') && p.carry && p.carry.kind === 'foe' && L.length > 1 && !first('holdmusic'); if (h && IT.hold < 300) { if (IT.hold++ === 0) { say(p.x, p.y - 80, 'PLEASE HOLD', '#80deea', true); logEv('holdmusic'); } if (IT.hold % 16 === 1) { const n = (IT.hold / 16 | 0) % 8; A.tone([523, 659, 784, 659, 587, 698, 880, 698][n], [523, 659, 784, 659, 587, 698, 880, 698][n], 0.2, 'triangle', 0.05); } } else if (IT.hold > 0) { IT.hold = 0; TR.cd.holdmusic = TRAITS.holdmusic.cd; } }
+    // ORDER NUMBER: that one first
+    if (trait('ordernum') && fight && !IT.ordDone && L.filter(e => !e.t.boss && e.st !== 'enter').length > 1) { IT.ordDone = true; const e = pick(L.filter(e => !e.t.boss && e.st !== 'enter')); IT.ord = { e, n: 10 + (R() * 89 | 0), was: L.slice() }; A.tone(988, 988, 0.12, 'sine', 0.08); A.tone(784, 784, 0.2, 'sine', 0.08, 0.13); say(e.x, e.y - e.h - 20, 'NUMBER ' + IT.ord.n + '!', '#ffd23f', true); }
+    if (IT.ord) { const o = IT.ord; if (o.e.dead) { IT.ord = null; logEv('order-up'); A.tone(988, 988, 0.12, 'sine', 0.09); A.tone(1319, 1319, 0.25, 'sine', 0.09, 0.13); const D = dungeon, w = p.hp < p.maxhp * 0.6 ? 0 : D && R() < 0.6 ? 1 : 2; if (w === 0) { p.hp = Math.min(p.maxhp, p.hp + 15); say(p.x, p.y - 84, 'ORDER UP: +15', '#8bc34a', true); } else if (w === 1) { for (let i = 0; i < 5; i++) pickups.push({ x: cl(o.e.x + rnd(-6, 6), WALL_L + 20, WALL_R - 20), y: cl(o.e.y + rnd(-4, 4), DEPTH_TOP + 6, FLOOR_BOT - 4), t: 0, cash: 1, vx: rnd(-1.6, 1.6), vz: rnd(2, 4), z: 12 }); say(p.x, p.y - 84, 'ORDER UP: $5', '#ffd23f', true); } else { p.super = Math.min(p.maxsuper, p.super + 34); p.stam = p.maxstam; p.gasp = 0; say(p.x, p.y - 84, 'ORDER UP: FULL BREATH', '#4fc3f7', true); } }
+      else if (o.e.leaving || o.was.some(e => e !== o.e && e.dead)) { IT.ord = null; say(o.e.x, o.e.y - o.e.h - 14, 'ORDER CANCELLED', '#9fb4c8'); logEv('order-off'); } }
     // THE OLD WHISTLE: what you just did, once more, by nobody
     if (trait('oldwhistle')) {
       IT.hist.push({ fr: playerFrame(p), x: p.x, y: p.y, z: (p.airY || 0) + (p.baseZ || 0), f: p.face, h: null, sw: p.st === 'attack' }); if (IT.hist.length > 130) IT.hist.shift();
@@ -22064,8 +22136,27 @@ const FOLK = (() => {
       hits.forEach(e => { const d = Math.max(3, Math.round(q.h * 0.6)); burst(e.x, e.y - 28, 6, '#7fe9d8', 2.2); A.light && A.light(1); if (traitBite(e, d, 'whistlehit', '#7fe9d8') && !e.t.boss && !['down', 'air', 'thrown', 'held'].includes(e.st)) { e.setState('hurt', 12); e.vx += q.f * 1.6; } }); } }
   }
   const noteHit = (e, dmg) => { if (trait('oldwhistle') && IT.hist.length) IT.hist[IT.hist.length - 1].h = Math.max(IT.hist[IT.hist.length - 1].h || 0, dmg); };      // (for the ghost: when a hit of yours landed)
-  const idle = e => { if (!e.lateNo) return false; e.cool = Math.max(e.cool, 20); e.hasToken = false; e.mvx = e.mvy = 0; if (classTime % 70 === 0) e.face = -e.face; return true; };      // hasn't noticed you
-  const GOLD = { flower: 'whistle' };
+  const bagN = v => { const o = dungeon || IT; if (v !== undefined) o.doggy = v; return o.doggy || 0; };
+  function keep(k) {                                         // food you don't need right now (from stepPickups): true = it went into the bag
+    const p = player; if (!trait('doggybag') || p.hp < p.maxhp - 6 || bagN() >= 3) return false; bagN(bagN() + 1); k.gone = true; say(k.x, k.y - 22, 'FOR LATER ' + bagN() + '/3', '#ffb74d'); A.pickup(); logEv('doggy-keep'); return true;
+  }
+  function taunt(p) {                                        // THE DRIVE-THRU HEADSET (from tauntPay)
+    if (!trait('headset') || first('headset')) return; TR.cd.headset = TRAITS.headset.cd; say(p.x, p.y - 80, 'PLEASE DRIVE THROUGH!', '#ff5252', true); for (let i = 0; i < 4; i++) ring(p.x, p.y - 26, i & 1 ? '#ffd23f' : '#ff5252', 8 + i * 10, 70 + i * 22); shake = Math.max(shake, 9); jolt(p.x, 1); A.tone(170, 60, 0.4, 'sawtooth', 0.16); A.heavy(1);
+    for (const o of props) if (!o.gone && !o.held && o.heavy < 9 && Math.hypot(o.x - p.x, (o.y - p.y) * 2) < 130) punt(o, sgn(o.x - p.x || 1) * 5, 0, 2.4, 'player'); nearFoes(p.x, p.y, 130).forEach(e => { if (e.t.boss) { e.poise -= 5; bossPip(e, 'HEADSET'); } }); wave(p.x, p.y, 130, { dmg: 14, push: 6, kd: true }); logEv('headset');
+  }
+  function idle(e) {
+    if (IT.hold > 0 && !e.t.boss && player.carry && player.carry.ref !== e) { e.cool = Math.max(e.cool, 20); e.hasToken = false; e.queue = []; e.mvx = e.mvy = 0; e.face = sgn(player.x - e.x) || e.face; return true; }      // on hold
+    if (late1(e)) return true;
+    if (is(e, 'thief') && !e.hasToken && (e.food || 0) < 3) { const k = pickups.filter(edible).sort((a, b) => Math.hypot(a.x - e.x, (a.y - e.y) * 2) - Math.hypot(b.x - e.x, (b.y - e.y) * 2))[0];
+      if (k) { e.cool = Math.max(e.cool, 12); if (Math.abs(k.x - e.x) < 12 && Math.abs(k.y - e.y) < 8) { k.gone = true; e.bite = 1; e.goTo = null; startEMove(e, 'eat'); say(e.x, e.y - e.h - 8, "I'LL JUST HAVE ONE", '#ffd23f'); } else { e.goTo = [k.x, k.y]; steerEnemy(e, player.x - e.x, player.y - e.y, Math.hypot(player.x - e.x, player.y - e.y)); } e.chase = k; return true; }
+      if (e.chase) { e.chase = null; e.goTo = null; } }
+    return false;
+  }
+  function shot(s) {                                         // his words, in the air
+    if (s.kind !== 'word') return false; const x = Math.round(s.x), y = Math.round(s.y) - 8, w = Math.round(s.w.length * 4.2) + 8; FR('#10202e', x - w / 2 - 1, y - 7, w + 2, 13); FR('#ffffff', x - w / 2, y - 6, w, 11); FR('#ffffff', x - 3, y + 5, 4, 3); ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#b3261e'; ctx.fillText(s.w, x, y + 2); ctx.textAlign = 'left'; return true;
+  }
+  const late1 = e => { if (!e.lateNo) return false; e.cool = Math.max(e.cool, 20); e.hasToken = false; e.mvx = e.mvy = 0; if (classTime % 70 === 0) e.face = -e.face; return true; };      // hasn't noticed you
+  const GOLD = { flower: 'whistle', bulkerBoss: 'headset' };
   function bossDone(type, x, y) {                            // the gold one of whoever just went down (from dgCleared)
     const id = GOLD[type], G = SET.golds || (SET.golds = []); if (!id || cardsOff && !S.force || !ITEMS[id] || seenLoot.has(id) || (G.includes(id) && R() > 0.4)) return false;
     if (!G.includes(id)) { G.push(id); saveSet(); } giveLoot(id, x, y); return true;
@@ -22085,10 +22176,13 @@ const FOLK = (() => {
     if (state !== 'play') return;
     for (const e of enemies) { if (e.dead || e.finLock) continue; const y = Math.round(e.y - (e.airY || 0) - Math.max(e.h, headTop(e.sprName)) - 9), x = Math.round(e.x);
       if (is(e, 'correct') && (e.cn || 0) >= 2 && !['stagger', 'down', 'air'].includes(e.st) && DOT[e.cf]) { FR('#16240c', x - 9, y - 6, 19, 12); FR('#4d7a2a', x - 8, y - 5, 17, 10); DOT[e.cf]([x, y]); for (let i = 0; i < 9; i++) FR('#ff3b30', x - 6 + Math.round(i * 1.5), y + 4 - i, 2, 1); }      // what he's ready for: crossed out
+      if (is(e, 'thief') && e.food > 0) for (let i = 0; i < e.food; i++) { const X = x - e.food * 4 + i * 8 + 1; FR('#3a1c00', X - 1, y - 6, 8, 7); FR('#ff9800', X, y - 5, 6, 2); FR('#8bc34a', X, y - 3, 6, 1); FR('#5d4037', X, y - 2, 6, 1); FR('#ff9800', X, y - 1, 6, 1); }      // what he'll drop
+      if (is(e, 'intrpt') && (e.run || 0) > 0 && !['stagger', 'down'].includes(e.st)) for (let i = 0; i < 3; i++) { FR('#10202e', x - 10 + i * 7, y - 5, 6, 6); FR(i < e.run ? '#ff5252' : '#4a5568', x - 9 + i * 7, y - 4, 4, 4); }      // how long he can still keep quiet
+      if (IT.ord && IT.ord.e === e) { FR('#10202e', x - 9, y - 17, 19, 12); FR('#ffd23f', x - 8, y - 16, 17, 10); ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#7a1c00'; ctx.fillText(String(IT.ord.n), x + 0.5, y - 8); ctx.textAlign = 'left'; }
       if (e.lateNo) { FR('#1b1430', x - 6, y - 7, 13, 12); FR('#fff', x - 5, y - 6, 11, 10); FR('#5c6bc0', x - 1, y - 4, 4, 1); FR('#5c6bc0', x + 2, y - 3, 1, 2); FR('#5c6bc0', x, y - 1, 2, 1); FR('#5c6bc0', x, y + 1, 1, 1); } }
     if (IT.mark) { const m = IT.mark, k = Math.min(1, m.t / 7); ctx.save(); ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 3; ctx.globalAlpha = 1 - Math.max(0, m.t - 14) / 12; ctx.beginPath(); ctx.moveTo(m.x - 13, m.y - 13); ctx.lineTo(m.x - 13 + 26 * k, m.y - 13 + 26 * k); if (k === 1) { const j = Math.min(1, (m.t - 7) / 6); ctx.moveTo(m.x + 13, m.y - 13); ctx.lineTo(m.x + 13 - 26 * j, m.y - 13 + 26 * j); } ctx.stroke(); ctx.restore(); }
   }
-  return { S, get IT() { return IT; }, on, is, deal, wait, isDuel, step, result, took, reset, hitK, onHit, noteHit, perfect, combo, stepItems, idle, bossDone, locked, floor, actors, over, fam, spill, WHO, GOLD };
+  return { frame, dying, wordBack, keep, taunt, shot, bagN, breath, food, S, get IT() { return IT; }, on, is, deal, wait, isDuel, step, result, took, reset, hitK, onHit, noteHit, perfect, combo, stepItems, idle, bossDone, locked, floor, actors, over, fam, spill, WHO, GOLD };
 })();
 
 /* ======================= ROOMS THAT FIGHT =======================
@@ -24858,12 +24952,14 @@ function render() {
   if (MIRROR.on()) MIRROR.drawWires(true); WRONG.dark(true); FURN.cue(); TWIST.front(); POWER.dark(); RIVAL.words(); FOLK.over(); drawFinExtra(); drawChunks(); drawGibs(); drawExiting(); drawFX(); drawItemsFX(); drawTraitsFX(); drawChamps(); HELL.blaze(); BLOK.draw(); drawSmears(); drawBossHZ(); HELL.front(); drawRain(true); WRONG.front(); MIRROR.front(); ANGEL.front();
   if (state === 'scene' && scene) drawSceneWorld();
   shots.forEach(s => {
+    if (FOLK.shot(s)) return;
     if (s.kind === 'grease') {                     // a blob of fryer oil
       ctx.fillStyle = '#ffb300'; ctx.beginPath(); ctx.arc(Math.round(s.x), Math.round(s.y), 3, 0, 7); ctx.fill();
       ctx.fillStyle = '#fff59d'; ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 2, 1, 1);
       if (classTime % 2) parts.push({ x: s.x, y: s.y, vx: -s.vx * 0.1, vy: 0.3, g: 0.1, life: 10, col: '#ffb300', s: 1 });
       return;
     }
+    if (s.kind === 'fry') { ctx.save(); ctx.translate(Math.round(s.x), Math.round(s.y)); ctx.rotate(Math.round(s.spin / 0.79) * 0.79); ctx.fillStyle = '#7a4a00'; ctx.fillRect(-6, -2, 12, 4); ctx.fillStyle = '#ffd23f'; ctx.fillRect(-5, -1, 10, 2); ctx.restore(); return; }
     if (s.kind === 'tray') {                       // a spinning plastic tray
       const w = Math.abs(Math.cos(classTime * 0.4)) * 7 + 1;
       ctx.fillStyle = '#c62828'; ctx.fillRect(Math.round(s.x - w), Math.round(s.y) - 1, Math.round(w * 2), 3);
@@ -25724,7 +25820,7 @@ function slotLine(cp) {
 }
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612292139', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612292150', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -26242,7 +26338,7 @@ function boot() {
     wrong: () => WRONG, john: v => { if (v === 'leave' && WRONG.on()) WRONG.leave(false); const W = dungeon && dungeon.wrong; return { on: WRONG.on(), knocks: WRONG.K.n, wait: WRONG.K.wait, grab: !!WRONG.K.grab, room: W && dungeon.cur, left: W && WRONG.left(), open: W && dungeon.rooms[dungeon.cur].cleared, ev: W && W.ev, runs: W && (W.runs || []).length, lose: W && W.lose, tryN: SET.johnTry || 0, beaten: SET.john || 0 }; },
     arcadeBack: () => GAMES4.back(), arcade: (id, n) => { if (id === undefined) return GAMES4.st(); GAMES4.start(id, { title: true }); for (let k = 0; k < (n || 0) && GAMES4.on(); k++) GAMES4.update(); return GAMES4.on(); },
     train: (i, n) => { if (i === 'skip') { const F = TRAIN.st(); if (F) { F.sign = 0; F.i = TRAIN.SCRIPT.length; F.talk = F.card = null; F.fadeTo = 1; } return !!F; } if (i === 'wreck') { for (const s of 'LRBCF') while (TRAIN.harm(s, 1)); return TRAIN.st().bill; } TRAIN.warm(); TRAIN.start({ title: true }); const F = TRAIN.st(); F.fade = 0; F.i = i || 0; for (let k = 0; k < (n || 0) && TRAIN.on(); k++) { F.hp = F.max; TRAIN.update(); } return TRAIN.on(); },
-    dg: () => dungeon ? { train: dungeon.train, floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, items: dungeon.items.slice(), state, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, bg: r.bg, n: r.n, cleared: r.cleared, items: (r.items || []).map(i => ({ kind: i.kind, name: i.name, price: i.price, x: i.x, y: i.y, taken: !!i.taken })) })), room: ROUNDS[round] && ROUNDS[round].room, name: ROUNDS[round] && ROUNDS[round].name } : null,
+    dg: () => dungeon ? { train: dungeon.train, floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, doggy: dungeon.doggy, items: dungeon.items.slice(), state, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, bg: r.bg, n: r.n, cleared: r.cleared, items: (r.items || []).map(i => ({ kind: i.kind, name: i.name, price: i.price, x: i.x, y: i.y, taken: !!i.taken })) })), room: ROUNDS[round] && ROUNDS[round].room, name: ROUNDS[round] && ROUNDS[round].name } : null,
     dgGo: (dir, down) => { if (dungeon) dgGo(dir, down); },
     dgWarp: id => { if (dungeon) dgEnterRoom(id, null); },
     dgCash: n => { if (dungeon) dungeon.cash += n; },
