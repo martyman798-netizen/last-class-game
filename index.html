@@ -168,11 +168,38 @@ const sgn = v => v < 0 ? -1 : 1;
 
 /* ============================== SETTINGS (saved) ============================== */
 const DESKTOP = typeof window !== 'undefined' && !!window.LCDesk;      // the Steam / desktop build (an Electron window)
-function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
-function saveJSON(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
+/* THREE SAVES (the owner: "when we open the game we should be able to pick a save. Up to 3 different, so TOTALLY fresh games can be made or deleted"). A save is a whole game: the run you're on, unlocked instructors, challenges, nights, notes, records,
+   everything he has met or been told. `saveNo` = the open one. Its things live under keys of their own (`OWN`; save 1 = the keys from before there were three, so everybody's old game is save 1). Only what belongs to the phone (`DEVICE`: sound, picture, buttons) is shared.
+   A NEW THING TO REMEMBER: in FEAT or SET it's per save by itself; a new key goes in `OWN`; a new setting goes in `DEVICE` */
+const OWN = ['save', 'me', 'feats', 'mods', 'unlocks', 'endless', 'afterhours', 'ngplus', 'best'].map(k => 'lastclass.' + k), OLD1 = ['lastclass.slots', 'lastclass.run', 'lastclass.cp'];
+const DEVICE = ['music', 'sfx', 'gore', 'goreX', 'shake', 'flash', 'outline', 'crt', 'light', 'perf', 'perfLv', 'perfV', 'fps', 'warn', 'cards', 'haptic', 'cam', 'assist', 'pad', 'padPos', 'padSize', 'padV', 'padTold', 'story', 'night', 'mouse', 'binds'];
+let saveNo = (() => { try { return clamp(+localStorage.getItem('lastclass.slot') || 1, 1, 3); } catch (e) { return 1; } })();
+const keyOf = (k, n) => n > 1 && OWN.includes(k) ? k.replace('lastclass.', 'lastclass.' + n + '.') : k;
+function loadOf(n, k) { try { return JSON.parse(localStorage.getItem(keyOf(k, n)) || 'null'); } catch (e) { return null; } }
+function loadJSON(k) { return loadOf(saveNo, k); }
+function saveJSON(k, v) { k = keyOf(k, saveNo); try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
+const partOf = (o, dev) => { const r = {}; for (const k in o) if (DEVICE.includes(k) === dev) r[k] = o[k]; return r; };
 const SET = Object.assign({ music: 7, sfx: 8, gore: true, shake: true, flash: true, diff: 1 }, loadJSON('lastclass.settings') || {});
-if (SET.padV !== 2) { SET.padPos = 'float'; SET.padV = 2; saveJSON('lastclass.settings', SET); }   // floating controls arrived: everyone starts there once
-const saveSet = () => saveJSON('lastclass.settings', SET);
+if (saveNo > 1 || loadJSON('lastclass.me')) { for (const k in SET) if (!DEVICE.includes(k)) delete SET[k]; Object.assign(SET, { diff: 1 }, loadJSON('lastclass.me') || {}); }      // (no 'me' yet: a game from before the three saves, its things are still among the settings)
+if (SET.padV !== 2) { SET.padPos = 'float'; SET.padV = 2; }   // floating controls arrived: everyone starts there once
+const saveSet = () => { saveJSON('lastclass.settings', partOf(SET, true)); saveJSON('lastclass.me', partOf(SET, false)); };
+saveSet();
+/* open another save: everything this one remembered goes, everything that one remembers comes. Only from the title */
+function openSave(n) {
+  saveNo = n; try { localStorage.setItem('lastclass.slot', String(n)); } catch (e) { /* storage blocked */ }
+  for (const k in SET) if (!DEVICE.includes(k)) delete SET[k]; Object.assign(SET, { diff: 1 }, loadJSON('lastclass.me') || {});
+  FEAT = newFeat(); MODS = loadJSON('lastclass.mods') || {}; UNLOCKS = loadJSON('lastclass.unlocks') || {}; endlessBest = loadJSON('lastclass.endless') || { wave: 0, score: 0 }; best = +loadJSON('lastclass.best') || 0;
+  saveOn = null; seen.clear(); TOASTS.length = 0; ngPlus = false; endlessMode = false; tutorial = null; dgWant = false; eveDone = false; CLS = CLASSES[SET.cls] && classOpen(SET.cls) ? SET.cls : 'bb'; selIdx = CLASS_KEYS.indexOf(CLS); buildSkin();
+}
+function eraseSave(n) { try { OWN.map(k => keyOf(k, n)).concat(n === 1 ? OLD1 : []).forEach(k => localStorage.removeItem(k)); } catch (e) { /* storage blocked */ } if (n === saveNo) openSave(n); }
+/* what a save's card shows (null = empty) */
+function saveInfo(n) {
+  const g = k => loadOf(n, 'lastclass.' + k), me = g('me') || {}, f = g('feats'), sv = g('save'), cp = sv ? sv.cp : n === 1 ? checkpointOld() : null;
+  if (!(cp || f || me.made || me.lessonDone || ['unlocks', 'ngplus', 'endless', 'afterhours', 'best'].some(k => g(k)))) return null;
+  const cls = cp && cp.cls || me.cls, fl = cp && (cp.dg ? cp.dg.floor : cp.stage) || 0;
+  return { cls: CLASSES[cls] ? cls : 'bb', place: fl && DG_FLOORS[fl - 1] ? DG_FLOORS[fl - 1].name : '', night: 1 + (f ? f.nights === undefined ? (f.done || {}).win ? 1 : 0 : f.nights : 0) };
+}
+const anyUsed = () => [1, 2, 3].some(n => saveInfo(n));
 const DIFFS = [
   { n: 'EASY',   hp: 0.75, dmg: 0.6,  tok: -1, note: 'more time to block and jump, softer hits' },
   { n: 'NORMAL', hp: 1,    dmg: 1,    tok: 0,  note: 'a fair fight' },
@@ -7649,7 +7676,7 @@ function wrapText(str, x, y, maxW, lh) {
 }
 let roundStats = null, grades = [], clear = null;
 let best = 0, newBest = false;
-try { best = +localStorage.getItem('lastclass.best') || 0; } catch (e) { best = 0; }
+best = +loadJSON('lastclass.best') || 0;
 
 // mood: wall / window / accent light; music: which track plays
 let ROUNDS = [
@@ -8135,15 +8162,15 @@ function saveCheckpoint() {
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
                               skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 4, bag: bag.map(b => Object.assign({}, b)) });
 }
-/* ONE SAVE (the owner: "a continue button that only appears if a save is ongoing, only 1 at a time"). The run you're on saves itself at every new wave and door; CONTINUE picks it up, NEW GAME replaces it (and asks first).
-   There used to be three slots: the newest one is the save now, the old three stay where they were ('lastclass.slots'), nobody reads them any more */
-let saveOn = null;                                        // is there one? (null = not looked yet: the save itself is big, the title asks every frame)
+/* ONE RUN PER SAVE (the owner: "a continue button that only appears if a save is ongoing, only 1 at a time"). It saves itself at every new wave and door; CONTINUE picks it up, NEW GAME replaces it (and asks first).
+   Before that there were three slots for runs: the newest one was taken over, the old three stay where they were ('lastclass.slots'), nobody reads them any more */
+let saveOn = null;                                        // is there one? (null = not looked yet: the run itself is big, the title asks every frame)
+function checkpointOld() { const sl = loadOf(1, 'lastclass.slots'); let b = null; (Array.isArray(sl) ? sl : [loadOf(1, 'lastclass.run')]).forEach(c => { if (c && (!b || (c.at || 0) > (b.at || 0))) b = c; }); return b; }
 function checkpoint() {
   const s = loadJSON('lastclass.save'); if (s) { saveOn = !!s.cp; return s.cp || null; }
-  const sl = loadJSON('lastclass.slots'); let b = null; (Array.isArray(sl) ? sl : [loadJSON('lastclass.run')]).forEach(c => { if (c && (!b || (c.at || 0) > (b.at || 0))) b = c; });
-  putSave(b); return b;
+  const b = saveNo === 1 ? checkpointOld() : null; if (b) putSave(b); else saveOn = false; return b;
 }
-function putSave(cp) { saveOn = !!cp; saveJSON('lastclass.save', { cp: cp || null }); }
+function putSave(cp) { saveOn = !!cp; if (cp && SET.cls !== cp.cls) { SET.cls = cp.cls; saveSet(); } saveJSON('lastclass.save', { cp: cp || null }); }
 const anySave = () => { if (saveOn === null) checkpoint(); return saveOn; };
 const clearCheckpoint = () => putSave(null);
 function continueRun() {
@@ -8190,7 +8217,7 @@ function saveBest() {
   if (state === 'win') clearCheckpoint();               // a death keeps the save: you can try the round again
   if (score > best) {
     best = score; newBest = true;
-    try { localStorage.setItem('lastclass.best', String(best)); } catch (e) { /* storage can be blocked */ }
+    saveJSON('lastclass.best', best);
   }
 }
 
@@ -12901,18 +12928,23 @@ function drawFloorMap() {
 
 /* ---------- the title menu ----------
    THREE BUTTONS (the owner: "way too many buttons and text. It should just be simple"): CONTINUE (only with a run going on), NEW GAME, OPTIONS. Nothing else goes on it. OPTIONS = settings, extras, update;
-   EXTRAS = every other way to play and what you've collected. titlePage = null, 'options', 'extras', or 'sure' / 'sure+' (a new game would replace the run you're on) */
+   EXTRAS = every other way to play and what you've collected. titlePage = null, 'options', 'extras', or 'sure' / 'sure+' (a new game would replace the run you're on).
+   Before it, when the game opens: 'saves' = pick one of three (`SAVES`; skipped while there is nothing saved at all), 'del' = really delete `SAVES.del`? OPTIONS > SAVES goes back there */
 let titleSel = 0, titlePage = null;
+const SAVES = { L: [], del: 0, asked: false };
+function toSaves(n) { SAVES.L = [1, 2, 3].map(saveInfo); titlePage = 'saves'; titleSel = (n || saveNo) - 1; }
 function titleItems() {
+  if (titlePage === 'saves') return ['SAVE 1', 'SAVE 2', 'SAVE 3'].concat([1, 2, 3].filter(n => SAVES.L[n - 1]).map(n => 'DELETE ' + n));
+  if (titlePage === 'del') return ['DELETE IT', 'KEEP IT'];
   if (titlePage === 'sure' || titlePage === 'sure+') return ['START OVER', 'KEEP MY RUN'];
-  if (titlePage === 'options') return ['SETTINGS', 'EXTRAS'].concat(canUpdate() ? ['CHECK FOR UPDATES'] : [], DESKTOP ? ['QUIT'] : [], ['BACK']);
+  if (titlePage === 'options') return ['SETTINGS', 'SAVES', 'EXTRAS'].concat(canUpdate() ? ['CHECK FOR UPDATES'] : [], DESKTOP ? ['QUIT'] : [], ['BACK']);
   if (titlePage === 'extras') return (loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : []).concat(['AFTER HOURS', 'ENDLESS'], SECT.met() || NIGHTS.IDS.some(NIGHTS.met) ? ['BIG MOMENTS'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'CHALLENGES'], QUEST.any() ? ['THE SHELF'] : [], ['BACK']);
   return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME', 'OPTIONS']);
 }
 function titleTo(page, on) { titlePage = page; titleSel = Math.max(0, titleItems().indexOf(on)); }
-function titleBack() { const p = titlePage; A.tele(); if (p === 'extras') titleTo('options', 'EXTRAS'); else if (p === 'sure+') titleTo('extras', 'NEW GAME+'); else titleTo(null, p === 'sure' ? 'NEW GAME' : 'OPTIONS'); }
+function titleBack() { const p = titlePage; A.tele(); if (p === 'saves') return; if (p === 'del') toSaves(SAVES.del); else if (p === 'extras') titleTo('options', 'EXTRAS'); else if (p === 'sure+') titleTo('extras', 'NEW GAME+'); else titleTo(null, p === 'sure' ? 'NEW GAME' : 'OPTIONS'); }
 function startNew(ng) {
-  clearCheckpoint(); NIGHTS.again();
+  clearCheckpoint(); NIGHTS.again(); SET.made = 1; saveSet();
   ngPlus = ng; titlePage = null; titleSel = 0;
   tutorial = null; endlessMode = false; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); eveDone = false;
   if (!ngPlus && storyOn()) startEve(() => { resetGame(); if (!scene) { state = 'play'; stateT = 0; } });
@@ -12920,8 +12952,11 @@ function startNew(ng) {
 function titleChoose(it) {
   A.init(); A.resume(); A.rank();
   dgWant = false;
-  const pg = titlePage, mode = want => { titlePage = null; titleSel = 0; ngPlus = false; tutorial = null; endlessMode = !want; dgWant = want; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); };
-  if (it === 'BACK' || it === 'KEEP MY RUN') titleBack();
+  const pg = titlePage, mode = want => { SET.made = 1; saveSet(); titlePage = null; titleSel = 0; ngPlus = false; tutorial = null; endlessMode = !want; dgWant = want; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); };
+  if (it === 'BACK' || it === 'KEEP MY RUN' || it === 'KEEP IT') titleBack();
+  else if (pg === 'saves') { const n = +it.slice(-1); if (it.startsWith('DELETE')) { SAVES.del = n; titleTo('del', 'KEEP IT'); return; } if (n !== saveNo) openSave(n); titleTo(null); if (!SAVES.L[n - 1]) startNew(false); }      // (an empty one is a new game, at once)
+  else if (it === 'DELETE IT') { eraseSave(SAVES.del); toSaves(SAVES.del); }
+  else if (it === 'SAVES') toSaves();
   else if (it === 'CONTINUE') { titlePage = null; continueRun(); }
   else if (it === 'NEW GAME' || it === 'NEW GAME+') { const ng = it === 'NEW GAME+'; if (anySave()) titleTo(ng ? 'sure+' : 'sure', 'KEEP MY RUN'); else startNew(ng); }
   else if (it === 'START OVER') startNew(pg === 'sure+');
@@ -12943,6 +12978,7 @@ function updateTitle() {
     SPLASH.t--; if (NIGHTS.K.boss || MIRROR.K.force || WEIGHT.K.force) SPLASH.t = 0; if (tapGo || startPressed()) SPLASH.t = Math.min(SPLASH.t, 12);
     tapGo = false; clearEdges(); menuQ.length = 0; titleIn = 0; return;
   }
+  if (!SAVES.asked) { SAVES.asked = true; if (!titlePage && anyUsed()) toSaves(); }      // the game has just been opened
   titleIn++; if (WEIGHT.K.force && titleIn > 2) { WEIGHT.open(); return; } if (MIRROR.K.force && titleIn > 2) { MIRROR.openPreview(); return; } if (NIGHTS.K.boss && titleIn > 2) { NIGHTS.open(NIGHTS.K.boss); return; }
   if (A.ctx) M.play('title');
   const items = titleItems();
@@ -12950,6 +12986,7 @@ function updateTitle() {
   for (const k of menuQ.splice(0)) {
     if (stateT < 10) continue;
     if (titlePage && ['escape', 'backspace', 'l'].includes(k)) { titleBack(); continue; }
+    if (titlePage === 'saves' && ['w', 'arrowup', 's', 'arrowdown'].includes(k)) { const n = +items[titleSel].slice(-1), to = items.indexOf((k === 'w' || k === 'arrowup' ? 'SAVE ' : 'DELETE ') + n); if (to >= 0 && to !== titleSel) { titleSel = to; A.tele(); } continue; }      // down = its bin
     if (['a', 'arrowleft', 'w', 'arrowup'].includes(k)) { titleSel = (titleSel + items.length - 1) % items.length; A.tele(); }
     else if (['d', 'arrowright', 's', 'arrowdown', 'tab'].includes(k)) { titleSel = (titleSel + 1) % items.length; A.tele(); }
     else if ([' ', 'enter', 'j'].includes(k)) { titleChoose(items[titleSel]); break; }
@@ -12963,12 +13000,13 @@ function updateTitle() {
 const titleRow = i => {                                     // big ones for thumbs; EXTRAS in two columns
   const n = titleItems().length;
   if (titlePage === 'extras') { const per = Math.ceil(n / 2); return { x: 34 + (i < per ? 0 : 142), y: 103 + (i % per) * 31, w: 134, h: 27 }; }
-  if (titlePage === 'options') return { x: 34, y: 104 + i * 35, w: 196, h: 30 };
+  if (titlePage === 'options') return { x: 34, y: 103 + i * 32, w: 196, h: 28 };
+  if (titlePage === 'saves') { if (i < 3) return { x: 21 + i * 149, y: 98, w: 140, h: 152 }; const k = +titleItems()[i].slice(-1) - 1; return { x: 21 + k * 149 + 110, y: 102, w: 26, h: 26 }; }
   return { x: 34, y: (titlePage ? 142 : n > 2 ? 116 : 130) + i * 42, w: 172, h: 34 };
 };
-function titleTap(x, y) {
+function titleTap(x, y) {                                   // (backwards: a bin lies on its card)
   const items = titleItems();
-  for (let i = 0; i < items.length; i++) if (inR(x, y, titleRow(i), 3)) { titleSel = i; titleChoose(items[i]); return; }
+  for (let i = items.length - 1; i >= 0; i--) if (inR(x, y, titleRow(i), 3)) { titleSel = i; titleChoose(items[i]); return; }
 }
 
 /* ---------- settings and controls screens (from the title or the pause menu) ---------- */
@@ -25615,7 +25653,8 @@ const MODS_DEF = [
   { id: 'bighead', n: 'BIG HEADS',  d: 'everyone has a very big head',                   feat: 'fin25' },
   { id: 'glass',   n: 'ONE HIT KO', d: 'you and they go down in one hit (bosses take a few)', feat: 'env10' }
 ];
-let FEAT = Object.assign({ done: {}, st: {}, items: [], won: [] }, loadJSON('lastclass.feats', {}) || {});
+const newFeat = () => Object.assign({ done: {}, st: {}, items: [], won: [] }, loadJSON('lastclass.feats') || {});
+let FEAT = newFeat();
 let MODS = loadJSON('lastclass.mods', {}) || {};
 if (typeof window !== 'undefined' && window.LCSteam) Object.keys(FEAT.done).forEach(id => window.LCSteam.unlock(id));   // anything earned before Steam knew about it
 const featHas = id => !!FEAT.done[id];
@@ -26003,7 +26042,7 @@ function drawBanner() {
 const TITLE_BG = (() => { const im = new Image(); im.onload = () => { im.ok = true; }; if (typeof TITLE_ART !== 'undefined') im.src = TITLE_ART; return im; })();
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612301451', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612301508', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -26043,12 +26082,37 @@ function runUpdate() {
   }).catch(() => { upd = { st: 'offline', t: 0 }; });
 }
 const updText = () => upd.st === 'idle' ? newerBuild ? 'UPDATE NOW' : 'CHECK FOR UPDATES' : { checking: 'CHECKING...', loading: 'UPDATING...', latest: 'UP TO DATE', offline: 'NO CONNECTION', fail: 'COULDN\'T UPDATE', reopen: 'CLOSE THE APP, OPEN IT AGAIN' }[upd.st];
+/* three cards: who you are and where, or a plus */
+function drawSaves() {
+  const items = titleItems();
+  for (let i = 0; i < 3; i++) {
+    const r = titleRow(i), q = SAVES.L[i], bin = items.indexOf('DELETE ' + (i + 1)), sel = i === titleSel, on = sel || titleSel === bin && bin > 2, c = q ? CLASSES[q.cls] : null, col = c ? c.col : '#8a80a8', mx = r.x + r.w / 2, fy = r.y + 114;
+    if (sel) pixGlow(r.x, r.y, r.w, r.h, uiAccent(), 1);
+    plate(r.x, r.y, r.w, r.h, q ? shadeHex(col, 0.2) : 'rgba(22,16,40,.92)', null);
+    ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+    if (q) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = on ? 0.55 : 0.25; ctx.drawImage(glowOf(hx(col)), mx - 62, fy - 92, 124, 112); ctx.restore();
+      ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(mx, fy, 34, 5, 0, 0, 7); ctx.fill();
+      ctx.save(); ctx.translate(mx - 4, fy); ctx.scale(2, 2); drawCharFrame(c.sheet, on && (stateT >> 4) % 2 && FS[c.sheet] && FS[c.sheet].f.idle1 ? 'idle1' : 'idle0', 0, 0, 1, null, 0, null); ctx.restore();
+      ctx.fillStyle = 'rgba(8,5,18,.72)'; ctx.fillRect(r.x, r.y + r.h - 32, r.w, 32);
+      ctx.textAlign = 'center'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#fff'; ctx.fillText(q.place || c.name, mx, r.y + r.h - 19); ctx.fillStyle = col; ctx.fillText('NIGHT ' + q.night, mx, r.y + r.h - 7);
+    } else {
+      ctx.fillStyle = on ? '#ffd23f' : '#6b6388'; ctx.fillRect(mx - 4, r.y + 50, 8, 40); ctx.fillRect(mx - 20, r.y + 66, 40, 8);
+      ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = on ? '#fff' : '#b8aed0'; ctx.fillText('NEW GAME', mx, r.y + r.h - 22);
+    }
+    ctx.restore();
+    ctx.strokeStyle = sel ? '#fff' : '#3d3460'; ctx.lineWidth = sel ? 2 : 1; ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+    ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#fff'; ctx.fillText('SAVE ' + (i + 1), r.x + 9, r.y + 18);
+    if (bin >= 0) { const b = titleRow(bin), h = titleSel === bin, x = b.x + 8, y = b.y + 7; plate(b.x, b.y, b.w, b.h, h ? '#ff5252' : 'rgba(8,5,18,.75)', null); ctx.fillStyle = h ? '#1b1630' : '#e8e0ff'; ctx.fillRect(x - 1, y, 12, 2); ctx.fillRect(x + 3, y - 2, 4, 2); ctx.fillRect(x, y + 3, 10, 10); ctx.fillStyle = h ? '#ff5252' : '#171024'; ctx.fillRect(x + 2, y + 5, 1, 6); ctx.fillRect(x + 5, y + 5, 1, 6); ctx.fillRect(x + 7, y + 5, 1, 6); }
+  }
+  ctx.textAlign = 'left';
+}
 function drawTitle() {
   askForNewerBuild(); upd.t++; if (['latest', 'offline', 'fail'].includes(upd.st) && upd.t > 240) upd = { st: 'idle', t: 0 };
   if (TITLE_BG.ok) { ctx.drawImage(TITLE_BG, 0, 0, LW, LH); }
   else {
     ctx.fillStyle = 'rgba(20,16,34,.55)'; ctx.fillRect(0, 0, LW, LH);
-    CLASS_KEYS.slice(0, 3).forEach((k, i) => {                           // the three coaches, waiting for their class
+    if (titlePage !== 'saves') CLASS_KEYS.slice(0, 3).forEach((k, i) => {                           // the three coaches, waiting for their class
       const set = FS[CLASSES[k].sheet], f = set && ((stateT >> 5) + i) % 2 && set.f.idle1 ? 'idle1' : 'idle0';
       ctx.save(); ctx.translate(334 + i * 54, 244 - (i === 1 ? 4 : 0)); ctx.scale(2, 2);
       drawCharFrame(CLASSES[k].sheet, f, 0, 0, -1, null, 0, null); ctx.restore();
@@ -26063,7 +26127,8 @@ function drawTitle() {
     ctx.globalAlpha = flickerOn(titleIn - 9); bigText('CLASS', 30, 82 + drop + bob, 40, '#ffd23f', { grad: '#fff6c8', shadow: '#6b4a00' }); ctx.globalAlpha = 1;
     const sw = (classTime % 260) - 40;                    // a shine runs across now and then
     if (sw > 0 && sw < 160) { ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff'; ctx.fillRect(20 + sw, 20, 6, 70); ctx.restore(); } }
-
+  if (titlePage === 'saves') { drawSaves(); return; }
+  if (titlePage === 'del') { bigText('DELETE SAVE ' + SAVES.del + '?', 34, 116, 18, '#fff', { grad: '#ffd0ea' }); ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText('everything in it will be gone for good', 34, 132); }
   const main = titlePage !== 'options' && titlePage !== 'extras';
   if (titlePage === 'sure' || titlePage === 'sure+') { bigText('START OVER?', 34, 116, 18, '#fff', { grad: '#ffd0ea' }); ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText('the run you\'re on will be gone', 34, 132); }
   titleItems().forEach((it, i) => {
@@ -26071,7 +26136,7 @@ function drawTitle() {
     const up = it === 'CHECK FOR UPDATES', news = newerBuild && (up || it === 'OPTIONS');
     const big = main || titlePage === 'options' && !(up && updText().length > 18);
     ctx.save(); ctx.translate(ox, 0);
-    const dx = uiButton('title' + it, r, up ? updText() : it, sel, { size: big ? 16 : 8, align: main ? 'center' : null, col: it === 'START OVER' ? '#ff5252' : null });
+    const dx = uiButton('title' + it, r, up ? updText() : it, sel, { size: big ? 16 : 8, align: main ? 'center' : null, col: it === 'START OVER' || it === 'DELETE IT' ? '#ff5252' : null });
     ctx.textAlign = 'right'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = sel ? '#1b1630' : '#ffd23f'; const by = r.y + Math.round(r.h / 2) + 3;
     if (it === 'CHALLENGES') ctx.fillText(FEATS.filter(f => featHas(f.id)).length + '/' + FEATS.length, r.x + r.w - 7 + dx, by);
     else if (it === 'ENDLESS' && endlessBest.wave) ctx.fillText('WAVE ' + endlessBest.wave, r.x + r.w - 7 + dx, by);
@@ -26246,7 +26311,7 @@ function boot() {
     if (state === 'levelup' && lvlCard) { closeTree(); return true; }
     if (paused) { togglePause(); return true; }
     if (state === 'play') { togglePause(); return true; }
-    if (state === 'title' && titlePage) { titleBack(); return true; }
+    if (state === 'title' && titlePage && titlePage !== 'saves') { titleBack(); return true; }
     if (state !== 'title') { state = 'title'; stateT = 0; M.play('title'); return true; }
     return false;
   };
@@ -26403,7 +26468,8 @@ function boot() {
     feats: () => ({ done: Object.keys(FEAT.done), st: FEAT.st, toasts: TOASTS.map(t => t.a), mods: MODS }),
     featGive: id => featDone(id),
     titleItems: () => titleItems(),
-    titleGo: it => { for (const p of [null, 'options', 'extras']) { titlePage = p; const i = titleItems().indexOf(it); if (i >= 0) { titleSel = i; return true; } } titlePage = null; titleSel = 0; return false; },      // open the page this row is on and stand on it (Enter then picks it)
+    saves: () => ({ no: saveNo, L: [1, 2, 3].map(saveInfo) }),
+    titleGo: it => { SAVES.asked = true; for (const p of [null, 'options', 'extras']) { titlePage = p; const i = titleItems().indexOf(it); if (i >= 0) { titleSel = i; return true; } } titlePage = null; titleSel = 0; return false; },      // open the page this row is on and stand on it (Enter then picks it)
     clean: v => { CLEAN_SHOT = !!v; },
     noProps: () => { props.length = 0; },
     addProp: (t, x, y) => { const o = makeProp(t, x, y); props.push(o); return props.length - 1; },
