@@ -2600,7 +2600,7 @@ function drawWreck(w) {
 let HITZ = null;
 const SKINS = new WeakMap(), ROOM_MARKS = [];
 const SKIN_LIVE = new Set(['xbarrel', 'stove', 'tv', 'aquarium', 'tread', 'fryer', 'car', 'propane', 'grill']);       // things that blink or bubble: their picture is made again a few times a second
-const noSkin = o => o.flat || ['limb', 'bag', 'ball', 'sball', 'bell', 'plate', 'roller', 'bikewreck'].includes(o.type) || o.type.startsWith('w_');
+const noSkin = o => o.flat || ['limb', 'bag', 'ball', 'sball', 'bell', 'plate', 'roller', 'bikewreck', 'micp'].includes(o.type) || o.type.startsWith('w_');
 const DENT_MAT = { plant: 'clay', phonebox: 'metal', shelter: 'glass', extinguisher: 'metal', fworks: 'paper', cooler: 'plastic', plyo: 'wood', plyoHi: 'wood' };
 const matOf = o => { const X = XPROPS[o.type]; return (X && X.mat) || (XBREAK[o.type] || [])[0] || PROP_MAT[o.type] || 'wood'; };
 const dentMat = o => DENT_MAT[o.type] || (o.type === 'box' && stageOf(round) !== 4 && stageOf(round) !== 3 && state !== 'title' ? 'wood' : matOf(o));
@@ -5101,7 +5101,7 @@ function drawClassTrait() {
 const HP_K = 3.2, BOSS_HP_K = 1.75;
 /* THE DIFFICULTY CURVE (ptbalance.js plays it: on NORMAL a player who only mashes should lose to the bosses, one who defends should win).
    Per floor: how much more health the regulars and the bosses have, and how much harder everybody hits, because the tree makes you stronger all the way. */
-const CURVE = { hp: [1.2, 1.55, 1.85, 2], boss: [2.7, 2.6, 2.3, 1.65], dmg: [1.3, 1.5, 1.65, 1.75], bdmg: [0.76, 0.73, 0.7, 0.62], tire: [0.72, 1, 1.1, 1.15] };      // (dmg = regulars, bdmg = bosses and what they throw, tire = what your own swings cost you: hands.js)
+const CURVE = { hp: [0.75, 0.82, 0.9, 1], boss: [4.2, 4.2, 3.9, 2.5], dmg: [1.4, 1.65, 1.8, 2], bdmg: [1, 0.97, 0.93, 0.85], tire: [0.72, 1, 1.1, 1.15] };      // (dmg = regulars, bdmg = bosses and what they throw, tire = what your own swings cost you: hands.js)
 const curveAt = k => CURVE[k][clamp((dungeon ? MIRROR.hard(dungeon.floor) : stageOf(round)) - 1, 0, 3)];
 /* BOSSES GROW WITH YOU (the owner: "scaling with the player"), but only with what you've LEARNED: `might()` = how much harder you hit than somebody who just walked in, by your tree (stats, combos, abilities).
    What you FIND on a run (gear, items, absurd abilities) never makes a boss longer (the owner: "while not taking away the lucky buffs"). MIGHT0 = what's usual on each floor; `dungeon.form` only ever helps: a boss
@@ -7306,12 +7306,12 @@ const SPEC_PLUS = {
 /* ---- the pressure: how often, how long, and when they stop to breathe ---- */
 const bossEase = () => SET.diff === 0 ? 1.5 : SET.diff === 2 ? 0.8 : 1;
 function bossRest(e) {                                         // how long before the next combo
-  const k = (e.last ? 0.3 : e.phase === 3 ? 0.42 : e.phase === 2 ? 0.65 : 0.9) * bossEase() * MORTAL.slow(e);      // (people get tired: slower for every part of them that has given out)
+  const k = (e.last ? 0.3 : e.phase === 3 ? 0.42 : e.phase === 2 ? 0.65 : 0.9) * bossEase() * MORTAL.slow(e) * (TEMPO.mine(e) ? 0.8 : 1);      // (people get tired: slower for every part of them that has given out)
   if (e.followed) { e.followed = false; return rnd(26, 40) * bossEase(); }   // two combos in a row: now they need air, and you get a turn
   return rnd(10, 28) * k;
 }
 function bossFollow(e) {                                       // a combo is over: straight into another?
-  if (!e.t.str || e.followed || e.phase < 2 || SPECIAL || player.dead || player.st === 'down' || (e.move && (e.move.special || e.move.roar))) return null;
+  if (!e.t.str || e.followed || e.phase < 2 && !TEMPO.mine(e) || SPECIAL || player.dead || player.st === 'down' || (e.move && (e.move.special || e.move.roar))) return null;
   if (Math.random() > (e.last ? 0.85 : e.phase === 3 ? 0.62 : 0.34) * TEMPER.bossOn(e) / bossEase()) return null;
   const dist = Math.abs(player.x - e.x), q = dist > e.t.gap[1] ? pickMoves(e, e.t.far, false) : pickMoves(e, e.t.near, true);
   if (!q.length) return null; e.followed = true;
@@ -8610,10 +8610,10 @@ function spawnEnemy(type) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const e = new Actor(t.spr, side < 0 ? WALL_L - 44 : WALL_R + 44, rnd(DEPTH_TOP + 4, FLOOR_BOT - 6));
   e.type = type; e.t = t;
-  const curve = endlessMode ? 1 : t.boss ? curveAt('boss') * bossGrow() : ngPlus ? Math.max(1, curveAt('hp')) : curveAt('hp');
+  const curve = endlessMode ? 1 : t.boss ? curveAt('boss') * (type === 'demon' ? 0.64 : t.mid ? 0.88 : 1) * bossGrow() : ngPlus ? Math.max(1, curveAt('hp')) : curveAt('hp');
   e.hp = e.maxhp = Math.round(t.hp * (t.boss ? BOSS_HP_K : HP_K) * DIFF().hp * endlessK() * curve);
   if (type === 'demon') e.hp = e.maxhp = Math.round(e.maxhp * WRONG.mercy());
-  e.xpK = 1 / curve;                                      // (more health isn't more experience)
+  e.xpK = TEMPO.xp(t) / curve;                            // (more health isn't more experience)
   e.limbDmg = {};
   e.missing = new Set(); e.hop = false; e.crawl = false;
   e.poise = t.poise; e.maxpoise = t.poise;
@@ -8627,7 +8627,7 @@ function spawnEnemy(type) {
   if (type === 'yoga') { e.x = 386; e.y = DEPTH_TOP + 8; e.face = -1; }
   if (ngPlus && !e.crowd) e.hp = e.maxhp = Math.round(e.maxhp * 1.5);
   if (modOn('glass') && !e.crowd) e.hp = e.maxhp = t.boss ? Math.ceil(e.maxhp * 0.12) : 1;   // ONE HIT KO
-  GAMES4.rattle(e);
+  GAMES4.rattle(e); TEMPO.came(e);
   if (!seen.has(type)) { seen.add(type); if (!t.mir) newFoeCard(type); }
   NIGHTS.meet(e); return e;
 }
@@ -9023,7 +9023,7 @@ function styleAdd(tag, base) {
   style.hold = 100;
   const r = styleRank();
   if (r > before) {
-    style.flash = 30; A.tone(500 + r * 120, 900 + r * 160, 0.12, 'square', 0.1);
+    style.flash = 30; TEMPO.told(); A.tone(500 + r * 120, 900 + r * 160, 0.12, 'square', 0.1);
     if (r >= 4) say(player.x, player.y - 92, STYLE_RANKS[r].n + '!', STYLE_RANKS[r].c, true);
     style.best = Math.max(style.best, r);
     const st = stageOf(round);
@@ -9041,7 +9041,7 @@ function styleHurt(big) {
 }
 function stepStyle() {
   if (style.flash > 0) style.flash--;
-  if (style.hold > 0) { style.hold--; return; }
+  if (style.hold > 0) { style.hold--; return; } if (TEMPO.rest()) return;
   style.pts = Math.max(0, style.pts - (0.1 + styleRank() * 0.05));     // it drains while you're not doing anything worth watching
 }
 function drawWeaponHUD() {
@@ -9064,7 +9064,7 @@ function drawStyle() {
   ctx.font = 'bold 6px monospace'; ctx.fillStyle = R.c; ctx.fillText(R.n, x, y + 8);
   ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 52, y + 11, 52, 3);
   ctx.fillStyle = R.c; ctx.fillRect(x - 52, y + 11, r === 6 ? 52 : 52 * into, 3);
-  if (r > 0) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText('x' + styleMult().toFixed(2) + ' SCORE', x, y + 21); }
+  if (r > 0) { ctx.font = 'bold 6px monospace'; ctx.fillStyle = '#b8aed0'; ctx.fillText(TEMPO.on() ? 'HANDS +' + Math.round((1 / TEMPO.hands() - 1) * 100) + '%' : 'x' + styleMult().toFixed(2) + ' SCORE', x, y + 21); }
   ctx.textAlign = 'left';
 }
 
@@ -9083,7 +9083,7 @@ function enemyGuard(e, mv) { if (e.lateNo) return false;
   if (!facing || !arms || p.furyT > 0) return false;                       // fury goes straight through
   if (mv.guardBreak || mv.launch || mv.name === 'counter' || mv.name === 'shock' || mv.name === 'airH') return false;
   if (e.st === 'eblock') return true;                                     // already guarding: lights bounce off
-  if (e.st !== 'idle' || Math.random() > guardChance(e)) return false;
+  const gc = guardChance(e), rd = TEMPO.reads(e, mv, gc), sees = rd > gc; if (e.st !== 'idle' && !(e.st === 'hurt' && sees) || Math.random() > rd) return false; if (sees) logEv('read');
   e.setState('eblock', 22); e.blockPunish = true;
   return true;
 }
@@ -9124,7 +9124,7 @@ function playerHit(e, mv) {
               * (e.st === 'air' ? 1 + perk('juggleK') : 1) * (p0.pkT > 0 ? 1 + perk('pkK') : 1) * (p0.wkT > 0 ? 1 + perk('wkK') : 1) * (e.brokenT > 0 ? 1.5 : 1);
   const mom = passives.sub_sprint && classTime - (p0.lastRun || -99) < 30 ? 1.3 : 1;
   const after = (p0.afterT > 0 && passives.afterimage ? 1.4 : 1) * mom; if (after > 1) { p0.afterT = 0; say(e.x, e.y - 60, 'AFTERIMAGE', '#c5e1a5'); logEv('afterimage'); }
-  const mult = WRONG.guard(e) * comboMult() * C().dmg * classK(p0, mv) * classDmg(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1) * itemK(e, mv);
+  const mult = WRONG.guard(e) * comboMult() * C().dmg * classK(p0, mv) * classDmg(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1) * TEMPO.hits() * itemK(e, mv);
   if (!p0.furyT) {                                    // hits fill the fury meter
     p0.fury = Math.min(100, p0.fury + (mv.dmg > 12 ? 7 : 3.6) * (1 + perk('furyK')));
     if (p0.fury >= 100) enterFury(p0);
@@ -9144,7 +9144,7 @@ function playerHit(e, mv) {
   }
   const flexing = e.armorT > 0;
   const punish = !e.crowd && e.punT > classTime && ['idle', 'rec', 'hurt'].includes(e.st);                     // PUNISH: you blocked, dodged or jumped their swing: it's your turn, and it hurts
-  if (punish && !e.punSaid) { e.punSaid = true; p0.stam = Math.min(p0.maxstam, p0.stam + 18); say(e.x, e.y - e.h - 18, 'PUNISH x' + (Math.round((e.punK || 1.6) * 10) / 10), '#7fffd4', true); A.tone(700, 1100, 0.1, 'triangle', 0.08); logEv('punish'); }
+  if (punish && !e.punSaid) { e.punSaid = true; p0.stam = Math.min(p0.maxstam, p0.stam + 18); say(e.x, e.y - e.h - 18, 'PUNISH x' + (Math.round((e.punK || 1.6) * 10) / 10), '#7fffd4', true); A.tone(700, 1100, 0.1, 'triangle', 0.08); logEv('punish'); if (TEMPO.on()) styleAdd('punish', 16); }
   const opening = punish ? e.punK || 1.6 : !e.crowd && (RAGE.dazed(e) ? 1.6 : e.st === 'stagger' || witchT > 0) ? 1.5 : 1;     // a parried, guard-broken or dodged enemy is wide open
   const dmg = Math.round(mv.dmg * mult * (flexing ? 0.25 : 1) * opening);
   if (opening > 1 && (!e.openT || classTime - e.openT > 60)) { e.openT = classTime; say(e.x, e.y - e.h - 18, 'OPENING x1.5', '#4fc3f7'); }
@@ -9325,7 +9325,7 @@ function killEnemy(e) {
   if (e.t.boss && raid) raidEnd();
   if (e.t.boss && !e.dead && !e.crowd && !enemies.some(z => z !== e && z.t.boss && !z.dead)) momBossDown(e);
   if (e.t.police) say(e.x, e.y - 46, pick(['OFFICER DOWN-ISH', 'I NEED A NAP', 'TELL MY SERGEANT...', 'BACKUP...?', 'NOT IN THE TRAINING']), '#90caf9', true);
-  e.dead = true; e.setState('ko'); e.deadT = 0; e.cutT = 0; e.finLock = false;
+  TEMPO.gone(e); e.dead = true; e.setState('ko'); e.deadT = 0; e.cutT = 0; e.finLock = false;
   e.rag = makeRagdoll(e, player.face);
   if (e.lrag && e.lrag.sk) {                       // died on the floor (or in the air, or in your arms): the same body carries on
     if (e.lrag.fly) flyLand(e);
@@ -9489,7 +9489,7 @@ function hitPlayer0(e, mv) {
   if (passives.r_tail && paceWas >= 299) mv = Object.assign({}, mv, { dmg: mv.dmg * 0.7 });
   HANDS.caught(player); { const k = BRAIN.greedy(e, mv); if (k !== 1) mv = Object.assign({}, mv, { dmg: mv.dmg * k }); }
   p.hurtAt = classTime;                                  // (TITAN: the regen only doubles when nothing has hit you for a while)
-  const dmg = Math.max(1, Math.round(mv.frac ? p.maxhp * mv.frac * (1 - perk('tough')) * DIFF().dmg : mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : tutorial || lesson ? 1 : curveAt(e && e.t && !e.t.boss ? 'dmg' : 'bdmg') * MORTAL.fist(e)) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
+  const dmg = Math.max(1, Math.round(mv.frac ? p.maxhp * mv.frac * (1 - perk('tough')) * DIFF().dmg : mv.dmg * (1 - perk('tough')) * (p.st === 'pinned' ? 1.3 : p.st === 'taunt' ? 1.5 : 1) * DIFF().dmg * (endlessMode ? 1 + round * 0.03 : tutorial || lesson ? 1 : curveAt(e && e.t && !e.t.boss ? 'dmg' : 'bdmg') * TEMPO.soft(e) * MORTAL.fist(e)) * (ngPlus ? 1.3 : 1)));   // held still: they hit harder
   // bodybuilder: a heavy swing being wound up or thrown can't be interrupted (red attacks still land)
   if (C().armor && p.st === 'attack' && p.move && p.move.name === 'heavy' && !unblockable) {
     const left = p.move.wind + p.move.act + p.move.rec - p.f;
@@ -9907,7 +9907,7 @@ function updatePlayer() {
     if (!running && Math.abs(iy) > Math.abs(ix) * 1.3) p.view = iy < 0 ? 'back' : 'front';
     else p.view = 'side';
     const wind = T.charging && p.charge > 0 ? 0.45 : 1;      // you shuffle while winding up a heavy
-    const spd = (p.sticky ? 0.6 : 1) * C().speed * (1 + (p.cad || 0) * 0.01) * (1 + perk('speed') + (passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)) * (running ? C().runK * (1 + perk('run')) : 1);
+    const spd = (p.sticky ? 0.6 : 1) * C().speed * TEMPO.feet() * (1 + (p.cad || 0) * 0.01) * (1 + perk('speed') + (passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)) * (running ? C().runK * (1 + perk('run')) : 1);
     let gait = 1;
     if (wind === 1) {                                         // slowest as a foot lands, quickest as the other swings through
       const cyc = strideOf(C().sheet, running ? RUN4 : WALK6), ph = ((p.stepD || 0) % cyc) / cyc;
@@ -10815,8 +10815,8 @@ function pressOn() {
   if (!WIN || lesson || tutorial || player.dead || player.st === 'down' || player.st === 'finish' || state !== 'play') { idleGap = 0; return; }
   const live = enemies.filter(e => !e.dead && !e.crowd && !e.t.boss && e.st !== 'enter' && e.st !== 'climb');
   if (!live.length || live.some(e => e.st === 'tele' || e.st === 'act')) { idleGap = 0; return; }
-  if (++idleGap < (player.st === 'attack' ? 26 : 44) - [0, 10, 12][SET.diff]) return;      // (their wind-ups got about ten ticks longer: the break before it got shorter by as much, not on EASY)
-  let b = null, bd = 210; for (const e of live) if (e.st === 'idle' && !e.goTo && !e.chuck && !e.leaving && e.cool < 900 && e.t.role !== 'dummy' && e.t.role !== 'medic') { const d = Math.hypot(e.x - player.x, (e.y - player.y) * 1.6) - (sgn(e.x - player.x) !== player.face ? 40 : 0); if (d < bd) { bd = d; b = e; } }      // the one behind you first
+  if (++idleGap < ((player.st === 'attack' ? 26 : 44) - [0, 10, 12][SET.diff]) * (TEMPO.on() && !enemies.some(e => e.type === 'demon') ? 0.72 : 1)) return;      // (their wind-ups got about ten ticks longer: the break before it got shorter by as much, not on EASY)
+  let b = null, bd = 210; for (const e of live) if (e.st === 'idle' && !e.goTo && !e.chuck && !e.leaving && e.cool < 900 && !TEMPO.holds(e) && e.t.role !== 'dummy' && e.t.role !== 'medic') { const d = Math.hypot(e.x - player.x, (e.y - player.y) * 1.6) - (sgn(e.x - player.x) !== player.face ? 40 : 0); if (d < bd) { bd = d; b = e; } }      // the one behind you first
   if (b) { b.cool = 0; b.hasToken = true; idleGap = 14; }
 }
 
@@ -10953,7 +10953,7 @@ function steerEnemy(e, dx, dy, dist) {
     });
     const wary = !e.t.boss && e.hp < e.maxhp * 0.3;                 // badly hurt: keeps its distance
     e.waryR = (e.waryR || 0) + ((wary ? 26 : 0) - (e.waryR || 0)) * 0.05;
-    const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR + e.waryR + TEMPER.room(e);
+    const R = e.t.gap[1] + 10 + Math.sin(e.animT * 0.033 + (e.id || 0) * 1.7) * 7 + e.giveR + e.waryR + TEMPER.room(e) + TEMPO.room(e);
     tx = p.x + Math.cos(e.orbit) * R;
     ty = p.y + Math.sin(e.orbit) * R * 0.45 + e.laneBias * 0.3; BRAIN.spot(e, clamp(tx, WALL_L + 10, WALL_R - 10), clamp(ty, DEPTH_TOP + 2, FLOOR_BOT - 2));
   }
@@ -11006,7 +11006,7 @@ function steerEnemy(e, dx, dy, dist) {
 
   const mx = tx - e.x, my = ty - e.y;
   const m = Math.hypot(mx, my * 2);
-  const sp = e.t.speed * TEMPER.pace(e) * (WIN && !e.t.boss && !e.crawl ? 1.28 : 1) * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
+  const sp = e.t.speed * TEMPER.pace(e) * (WIN && !e.t.boss && !e.crawl ? TEMPO.on() && !e.t.husk ? 1.5 : 1.28 : 1) * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
   if (e.feintT > 0) e.x += sgn(p.x - e.x) * (e.feintT > 10 ? 1.7 : -1.3);     // the fake: a sharp step in, then back out
   if (e.sideT > 0) { e.sideT--; e.y = clamp(e.y + e.sideV, DEPTH_TOP + 1, FLOOR_BOT - 1); e.sideV *= 0.9; }   // dodge step out of the lane
   if (m > 4) {
@@ -11232,7 +11232,7 @@ function updateEnemy(e) {
       if (e.f <= 0) { e.setState('idle'); e.cool = rnd(0, 8); e.lrag = null; e.wakeT = 40; e.chainN = 0; }
       break;
     case 'stagger':
-      if (e.f <= 0) { e.setState('idle'); e.cool = rnd(8, 20); }
+      if (e.f <= 0) { e.setState('idle'); e.cool = rnd(8, 20); TEMPO.back(e); }
       break;
     case 'techroll':
       stepTechRoll(e);
@@ -11320,12 +11320,12 @@ function updateEnemy(e) {
       }
       if (mv.dmg && !e.hitDone && !(e.missMv === e.moveName && classTime - e.missT < 170) && !(e.airY > 34 && e.moveName === 'superman') && hitboxHits(e, p, mv.reach, mv.wide)) {
         e.hitDone = true;
-        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); BRAIN.result(e, mv, res); FOLK.result(e, mv, res); if (res === 'block' || res === 'dodge') openUp(e, BRAIN.pays(e, res === 'dodge' ? 1.3 : 1.6)); if (res === 'dodge' && mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, res); NIGHTS.result(e, mv, res);
+        const res = hitPlayer(e, mv); if (e.rg) RAGE.result(e, mv, res); BRAIN.result(e, mv, res); FOLK.result(e, mv, res); if ((res === 'block' || res === 'dodge') && !TEMPO.busy(e)) openUp(e, BRAIN.pays(e, res === 'dodge' ? 1.3 : 1.6)); if (res === 'dodge' && mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, res); NIGHTS.result(e, mv, res);
         if (res === 'parry') { e.hasToken = false; break; }
         if (res === 'hit' && mv.hug && !player.dead) startPinned(e);
       }
       if (e.f <= 0) {
-        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50 || e.missMv === e.moveName)) { BRAIN.result(e, mv, 'dodge'); openUp(e, BRAIN.pays(e, 1.3)); if (mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, 'whiff'); if (WRONG.sickOn(mv)) WRONG.cure(1, 'CLEAN DODGE'); }      // ...or they swung at where you were
+        if (mv.dmg && !mv.shots && !e.hitDone && dist < mv.reach + 60 && (p.airY > 8 || classTime - (p.dodgeAt || -999) < 50 || e.missMv === e.moveName)) { BRAIN.result(e, mv, 'dodge'); if (!TEMPO.busy(e)) openUp(e, BRAIN.pays(e, 1.3)); if (mv.kind !== 'red') BLOK.dodgedBlue(); TEMPER.result(e, 'whiff'); if (WRONG.sickOn(mv)) WRONG.cure(1, 'CLEAN DODGE'); }      // ...or they swung at where you were
         e.missMv = null; if (mv.leap || mv.leapfrog) { if (mv.leap) landThud(e, 1); e.airY = 0; e.lf = null; }
         if (e.moveName === 'flop') {                   // he lands
           shake = 8; ring(e.x, e.y, '#ff8a65', 6, 44); dust(e.x, e.y, 10, 0); A.land(true); quake(e.x, 1);
@@ -11378,7 +11378,7 @@ function updateEnemy(e) {
       const rescue = p.carry && p.carry.kind === 'foe';             // you've got one of them over your head: the rest rush you
       if (rescue && !e.hasToken && e.cool > 10) e.cool = 10;
       if (rescue && !rescueSaid && dist < 200) { rescueSaid = true; say(e.x, e.y - e.h - 8, pick(['PUT HIM DOWN!', 'HEY! DROP HIM!', 'GET OFF HIM!']), '#ff8a65', true); }
-      if (!e.hasToken && e.cool <= 0 && tokensHeld() < attackToken + (player.st === 'pinned' ? 2 : 0) + (rescue ? 1 : 0) && dist < e.t.gap[1] + (rescue ? 90 : e.t.boss ? 40 : 120)
+      if (!e.hasToken && e.cool <= 0 && !TEMPO.holds(e) && tokensHeld() < attackToken + TEMPO.push() + (player.st === 'pinned' ? 2 : 0) + (rescue ? 1 : 0) && dist < e.t.gap[1] + (rescue ? 90 : e.t.boss ? 40 : 120)
           && !(e.hp < e.maxhp * 0.3 && !e.t.boss && Math.random() < 0.6)
           && p.st !== 'down' && !p.dead) {
         e.hasToken = true;
@@ -11392,7 +11392,7 @@ function updateEnemy(e) {
             if (far.length && Math.random() < (e.t.bike ? 0.7 : 0.35)) e.queue = far;
             else e.cool = 7;
           } else {
-            e.queue = TEMPER.trim(e, pickMoves(e, e.t.near, true));
+            e.queue = TEMPO.string(e, TEMPER.trim(e, pickMoves(e, e.t.near, true)));
           }
         }
         if (e.queue.length) {
@@ -12093,6 +12093,7 @@ function dgStoryRound(r, F) {
   const wave = d.wave.slice();
   if (r.type === 'fight') wave.forEach((w, i) => { if (Math.random() < 0.45 && DG_SECT[bg]) wave[i] = pick(DG_SECT[bg]); });      // some of them belong to the room they're in
   if (r.type === 'fight' && F.fresh && wave.length && Math.random() < (DG_SECT[bg] && !DG_SECT[bg].includes(F.fresh) ? 0.2 : 0.5)) wave.splice(1 + ((Math.random() * wave.length) | 0), 0, F.fresh);
+  if (r.type === 'fight' && !cardsOff) TEMPO.more(wave, () => pick(DG_SECT[bg] || F.pool[1]));
   return Object.assign({}, d, { room: bg, wave: r.type === 'fight' ? mixWave(wave, bg, F) : wave, dg: r.type, title: d.night ? d.name : rn, ko: d.ko });
 }
 function dgRoundFor(r, F, f) {
@@ -12103,6 +12104,7 @@ function dgRoundFor(r, F, f) {
     const tier = Math.min(2, Math.floor(Math.random() * 3 * (0.5 + f * 0.2)));
     const n = Math.min(6, 2 + Math.floor(f / 2) + (Math.random() < 0.5 ? 1 : 0) + (tier > 1 ? 1 : 0));
     for (let i = 0; i < n + (bg === 'metro' ? 1 : 0); i++) wave.push(sectPick(bg, () => pick(F.pool[Math.min(2, i < 2 ? tier : tier + (Math.random() < 0.3 ? 1 : 0))])));      // rush hour
+    if (dungeon.story && !cardsOff) TEMPO.more(wave, () => sectPick(bg, () => pick(F.pool[1])));
   }
   wave = mixWave(wave, bg, F); const LD = r.type === 'lead' && LEADS[r.lead]; if (LD) wave = [LD.lead].concat(LD.wave); if (NIGHTS.bed(r)) return Object.assign({ tokens: 2, music: 'boss', mood: 12, stage: F.area, room: bg, dg: r.type }, NIGHTS.ALARM);
   if (r.type === 'boss') wave = [F.boss].concat(f >= 3 ? [pick(F.pool[1])] : []);
@@ -12420,9 +12422,9 @@ function stepDungeon(alive) {
   if (!R || D.trans || lesson || WRONG.busy()) return;
   if (D.next > 0 && R.type === 'boss' && --D.next === 0 && LORE.first(() => {})) return;      // (a page off the boss; you walk out yourself: exits.js)
   if (!R.cleared) {
-    const cap = R.type === 'boss' ? 2 : 3;
+    const cap = TEMPO.cap(R.type === 'boss' ? 2 : 3); TEMPO.step();
     if (GAMES4.dareDue()) return;                        // (first their game, then the fight)
-    if (spawnQ.length) { if (--spawnDelay <= 0 && alive < cap && !FOLK.wait(alive)) { spawnEnemy(spawnQ.shift()); spawnDelay = 34; } }
+    if (spawnQ.length) { if (--spawnDelay <= 0 && alive < cap && !FOLK.wait(alive)) { spawnEnemy(spawnQ.shift()); spawnDelay = TEMPO.gap(34); } }
     else if (!alive && slowMo <= 0 && !TWIST.hold()) dgCleared(R);
     return;
   }
@@ -18212,7 +18214,7 @@ function drawActorBody(a, isP) {
     const top = gy - (ragOn(a) || a.st === 'down' || a.crawl ? a.h : Math.max(a.h, headTop(a.sprName) + 1)) - (a.tm ? 9 : 7);      // over the head, whatever hat is on it
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(a.x - w / 2, top, w, 3);
     ctx.fillStyle = hp > 0.4 ? '#8bc34a' : '#ff5252';
-    ctx.fillRect(a.x - w / 2, top, w * hp, 3); TEMPER.draw(ctx, a, a.x - w / 2, top, w);
+    ctx.fillRect(a.x - w / 2, top, w * hp, 3); TEMPER.draw(ctx, a, a.x - w / 2, top, w); if (a.loud) TEMPO.draw(ctx, a.x, top - 7);
     if (a.liveT > 0) {                                  // going live
       ctx.fillStyle = '#e53935'; ctx.fillRect(Math.round(a.x - 11), top - 9, 22, 7);
       ctx.fillStyle = classTime % 30 < 15 ? '#fff' : '#ffcdd2'; ctx.fillRect(Math.round(a.x - 9), top - 7, 2, 3);
@@ -21344,7 +21346,8 @@ const BLOK = (() => {
     ring(p.x, p.y - 28, '#4fc3f7', 8, 64); for (let i = 0; i < 10; i++) { const a = i * 0.628; parts.push({ x: p.x + p.face * 14, y: p.y - 30, bk: true, streak: true, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 2.6, g: 0, life: 12, col: i & 1 ? '#ffffff' : '#7fd8ff' }); }
     if (!e || !e.setState || !e.t || e.dead) return; if (!e.t.boss) { e.pbT = classTime + 100; return; }
     if (e.brokenT > 0 || e.rg || e.rotT || e.boilT || (mv && mv.rage)) return;
-    const n = Math.round((classTime - (e.pbAt || -999) < 330 ? 40 : 62) * (bossEase() < 1 ? 1.25 : 1)); e.pbAt = classTime; bpats.forEach(P => { if (P.e === e && !P.arena) P.done = true; }); if (e.jpose) e.jpose = null; e.setState('stagger', n); e.pbT = classTime + n; e.queue = []; e.combo = null; e.hasToken = false; e.flash = 10; e.cool = 0; e.airY = Math.max(0, e.airY || 0) > 40 ? e.airY : 0; say(e.x, e.y - 50, 'STUNNED', '#4fc3f7', true); logEv('bossstun');
+    if (TEMPO.deflect(e, mv)) return;      // (in the middle of their string: they keep coming, and it's worth more at the end: tempo.js)
+    const n = Math.round(((classTime - (e.pbAt || -999) < 330 ? 40 : 62) + TEMPO.earned(e)) * (bossEase() < 1 ? 1.25 : 1)); e.pbAt = classTime; bpats.forEach(P => { if (P.e === e && !P.arena) P.done = true; }); if (e.jpose) e.jpose = null; e.setState('stagger', n); e.pbT = classTime + n; e.queue = []; e.combo = null; e.hasToken = false; e.flash = 10; e.cool = 0; e.airY = Math.max(0, e.airY || 0) > 40 ? e.airY : 0; say(e.x, e.y - 50, 'STUNNED', '#4fc3f7', true); logEv('bossstun');
   }
   const stunned = e => e.pbT > classTime && !(e.brokenT > 0) && e.st === 'stagger';
   function sendBack(o) {                                   // o: x, y, z, dmg, col (what it was), draw(x, y, t)?
@@ -21378,7 +21381,7 @@ const BLOK = (() => {
    So hammering is a short burst and then your problem; mixing, blocking and picking the moment has no limit. No enemy got more health and no warning got shorter.
    The tree shows both as bars (`treeBars`) with what the picked node adds. No tree (AFTER HOURS, ENDLESS) = three quarters of the way. Off in test mode unless HANDS.S.force. */
 const HANDS = (() => {
-  const S = { force: false, told: 0, H: null }, B0 = 18, B1 = 10, H0 = 28, H1 = 19, BACK = 0.45, TOP = ['s3', 'aLLH', 'aLHL', 's4', 'aLLLH', 'aLLwL', 's5', 'aLLHH', 'aHLH'];
+  const S = { force: false, told: 0, H: null }, B0 = 17, B1 = 8, H0 = 25, H1 = 18, BACK = 0.45, TOP = ['s3', 'aLLH', 'aLHL', 's4', 'aLLLH', 'aLLwL', 's5', 'aLLHH', 'aHLH'];
   const on = () => S.force || !cardsOff, tired = () => on() && !lesson && !tutorial;
   const ranks = L => L.reduce((v, id) => v + (WEBI[CLS + '.' + id] ? nodeRank(WEBI[CLS + '.' + id]) : 0), 0), ALL = { hands: 18, breath: 24 };
   const count = w => ranks(w === 'hands' ? TOP : [0, 1, 2, 3, 4, 5, 6, 7].map(i => 'st' + i));
@@ -21387,7 +21390,7 @@ const HANDS = (() => {
   function beat(p, mv, kind) {                                 // ticks from the start of this swing to the start of the next
     const h = lv('hands'), big = kind === 'heavy' && !(mv.art && mv.art.simple); let b = big ? H0 + (H1 - H0) * h : B0 + (B1 - B0) * h;
     b *= (1 - perk('quick')) / (C().atk || 1); if (passives.handspd) b *= 0.88; if (CLS === 'cyc' && p.cad > 0) b *= 1 - p.cad * 0.012; if (p.furyT > 0) b *= 0.75; if (p.gasp) b *= 1.7;
-    if (SET.diff === 0) b *= 0.9; return Math.max(mv.wind + 3, Math.round(b));
+    if (SET.diff === 0) b *= 0.9; b *= TEMPO.hands(); return Math.max(mv.wind + 3, Math.round(b));
   }
   function frozen(p) { if (p.beat > 0 && on()) p.beat -= lv('hands') * (p.gasp ? 0 : 1); }      // quick hands don't wait for the hit to sink in: with the whole top row the freeze counts as part of the beat
   const ready = p => !on() || !(p.beat > 0);
@@ -21406,7 +21409,7 @@ const HANDS = (() => {
   /* ---------- the same thing again ---------- */
   function landed(p, mv) {                                     // once per swing that hit somebody
     if (!tired()) { p.fresh = 1; return; } const gap = classTime - (p.landAt || -999); p.landAt = classTime; let f = p.fresh === undefined ? 1 : p.fresh;
-    if (mv.art && !mv.art.simple) { const L = p.lastArts || (p.lastArts = []); f += L.includes(mv.art.id) ? 0.12 : 0.55; L.push(mv.art.id); if (L.length > 2) L.shift(); } else if (mv.name === 'heavy' || mv.name === 'launch' || mv.charged) f += p.lastH > classTime - 90 ? 0 : 0.25; else f -= gap > 70 ? -0.2 : 0.085;
+    if (mv.art && !mv.art.simple) { const L = p.lastArts || (p.lastArts = []); f += L.includes(mv.art.id) ? 0.12 : 0.55; TEMPO.art(!L.includes(mv.art.id)); L.push(mv.art.id); if (L.length > 2) L.shift(); } else if (mv.name === 'heavy' || mv.name === 'launch' || mv.charged) f += p.lastH > classTime - 90 ? 0 : 0.25; else { f -= gap > 70 ? -0.2 : 0.085; if (f < 0.5) TEMPO.stale(); }
     if (mv.name === 'heavy') p.lastH = classTime; const was = p.fresh; p.fresh = clamp(f, 0, 1);
     if (p.fresh < 0.35 && !(was < 0.35)) { logEv('stale'); if ((SET.staleTold || 0) < 4) { SET.staleTold = (SET.staleTold || 0) + 1; saveSet(); FB.msg = { txt: 'SAME HIT AGAIN: MIX IT UP', col: '#ffb74d', big: true, t: 0, life: 200 }; } }
   }
@@ -21434,6 +21437,65 @@ const HANDS = (() => {
       ctx.fillStyle = '#000'; ctx.fillRect(x + 31, Y, W + 2, 7); ctx.fillStyle = '#2a2140'; ctx.fillRect(x + 32, Y + 1, W, 5); ctx.fillStyle = col; ctx.fillRect(x + 32, Y + 1, Math.round(W * v), 5); if (me && nx > v && t % 30 < 20) { ctx.fillStyle = '#fff'; ctx.fillRect(x + 32 + Math.round(W * v), Y + 1, Math.max(2, Math.round(W * (nx - v))), 5); } });
   }
   return { frozen, landed, fresh, worth, fills, renew, caught, S, on, lv, pool, beat, ready, may, swing, cost, regen, back, step, treeBars, row, adds };
+})();
+
+/* ============================== TEMPO ==============================
+   The owner: "The battle felt a little....dull?? Slow, too easy, no need to play tactical really." Measured with ptpace.js: two people at a time, a quarter of every fight nobody swinging, 7 blows (14 if you hammer) to put one regular down, and playing well changed nothing.
+     THE GRADE (D..SSS, top right)  is how fast your hands are now, and how hard they hit: `hands()`, `hits()`. Up: a combo that isn't one of your last two, a perfect block, a punish, a dodge, using the room, a knockout. Down: being hit, hammering. It waits for you between fights.
+     QUICK AND DANGEROUS            fewer blows to put somebody down, theirs hurt more, more of them, and they come in sooner (`CURVE`, `more`, `cap`, `gap`). NOT longer health bars and NOT shorter warnings.
+     THEY READ YOU                  the same plain punch a fifth time: the arms are already up, and one comes back (`reads`). A combo, a heavy or a grab goes through.
+     THE LOUDMOUTH                  now and then one of them stays at the back and shouts the others on: two swing at once, straight away. Put him down first and the rest lose heart for a moment, wide open.
+   Off in test mode unless TEMPO.S.force. */
+const TEMPO = (() => {
+  const S = { force: false, loud: null, room: -1, said: 0 }, on = () => (S.force || !cardsOff) && !lesson && !tutorial, floor = () => dungeon ? MIRROR.hard(dungeon.floor) : stageOf(round);
+  const rank = () => on() ? styleRank() : 0;
+  const hands = () => 1 - 0.075 * rank(), hits = () => 1 + 0.05 * rank(), feet = () => on() && !enemies.some(q => q.type === 'demon') ? 1.06 + 0.02 * rank() : 1;
+  /* ---------- the grade ---------- */
+  function art(fresh) { if (on()) { if (fresh) styleAdd('art' + S.said++, 17); else style.pts = Math.max(0, style.pts - 6); } }      // a named combo landed
+  function stale() { if (on()) style.pts = Math.max(0, style.pts - 9); }
+  function told() { if (!on() || styleRank() < 2 || (SET.tempoTold || 0) > 2) return; SET.tempoTold = (SET.tempoTold || 0) + 1; saveSet(); FB.msg = { txt: 'BETTER GRADE, FASTER HANDS', col: STYLE_RANKS[styleRank()].c, big: true, t: 0, life: 200 }; }
+  const rest = () => on() && !enemies.some(e => !e.dead && !e.crowd);                       // nobody to impress: it doesn't drain
+  /* ---------- more of them ---------- */
+  const cap = n => on() && n === 3 && floor() > 1 ? 4 : n, gap = n => on() ? Math.round(n * 0.45) : n, xp = t => on() && !t.boss && dungeon && dungeon.story ? 0.8 : 1;
+  function more(wave, make) { const n = wave.length >= 6 ? 0 : wave.length >= 5 ? 1 : 2; for (let i = 0; i < n; i++) wave.push(make()); return wave; }
+  /* ---------- they read you ---------- */
+  function reads(e, mv, k) { const p = player; if (!on() || e.t.boss || e.t.role || (mv.art && !mv.art.simple) || p.fresh === undefined || p.fresh > 0.66 || e.br !== undefined && e.tm && e.br < 14) return k; return Math.max(k, p.fresh < 0.4 ? 0.9 : 0.6); }
+  /* ---------- bosses: the whole string, not one block ----------
+     A perfect block in the middle of a string is a DEFLECT: they keep coming, and every one makes the stun at the end longer. No PUNISH before the string is over. When the stars are gone they swing at once: know when to stop.
+     (Before: the first perfect block ended everything, and somebody who could block won every boss fight in 15 seconds without a scratch.) */
+  const soft = e => !(e && e.t && !e.t.boss) && enemies.some(q => q.type === 'demon') ? 0.76 : 1;      // DEMON JOHN was hard enough: he and what he throws stay as they were
+  const mine = e => on() && e && e.t && e.t.boss && !e.t.husk && e.type !== 'demon', busy = e => mine(e) && e.queue && e.queue.length > 0 && !(e.move && e.move.pat);
+  function deflect(e, mv) {
+    if (!busy(e) || e.st !== 'act' || SPECIAL) return false; e.defl = classTime - (e.deflAt || -999) < 160 ? (e.defl || 0) + 1 : 1; e.deflAt = classTime; e.flash = 6; e.sqT = 6; e.vx -= e.face * 1.4; say(e.x, e.y - e.h - 14, 'DEFLECT' + (e.defl > 1 ? ' x' + e.defl : ''), '#7fd8ff', true); A.tone(760 + e.defl * 130, 1100 + e.defl * 160, 0.09, 'triangle', 0.1); logEv('deflect');
+    if (!SET.deflTold) { SET.deflTold = 1; saveSet(); FB.msg = { txt: 'KEEP BLOCKING UNTIL THEY SEE STARS', col: '#7fd8ff', big: true, t: 0, life: 230 }; } return true;
+  }
+  function earned(e) { const n = mine(e) && classTime - (e.deflAt || -999) < 160 ? e.defl || 0 : 0; e.defl = 0; return Math.min(45, n * 15); }
+  function back(e) { if (!mine(e) || e.dead || player.dead || e.brokenT > 0 || e.held || e.finLock || ['down', 'finish', 'pinned'].includes(player.st)) return; e.cool = 5; e.hasToken = true; e.punT = 0; const n = e.t.near.length ? string(e, pickMoves(e, e.t.near, true)) : []; if (n.length && Math.abs(player.x - e.x) < 90) e.queue = n; logEv('comeback'); }
+  function string(e, q) {                                    // one or two more on the end, of the other colour: read it to the end
+    if (!mine(e) || !q.length || q.length > 3 || q.some(n => !EMOVES[n] || EMOVES[n].special || EMOVES[n].pat) || Math.random() > [0.45, 0.6, 0.75][Math.min(2, (e.phase || 1) - 1)]) return q;
+    const red = EMOVES[q[q.length - 1]].kind === 'red', L = [...new Set([].concat(...e.t.near))].filter(n => EMOVES[n] && !EMOVES[n].special && !EMOVES[n].roar && !EMOVES[n].grab && (EMOVES[n].dmg || PATS[EMOVES[n].pat]) && !q.includes(n) && canDo(e, n)), O = L.filter(n => (EMOVES[n].kind === 'red') !== red); const n = pick(O.length ? O : L.length ? L : [q[0]]); return q.concat(n);
+  }
+  /* ---------- the loudmouth ---------- */
+  const alive = () => enemies.filter(o => !o.dead && !o.crowd && !o.leaving && o.st !== 'enter'), fit = e => !e.t.boss && !e.t.elite && !e.champ && !e.t.role && !e.t.duel && !e.t.folk && !e.t.kid && !e.t.husk && !e.t.mir && !e.t.kite && !e.crawl && !e.t.bike;
+  const YELL = ['GET HIM!', 'ALL TOGETHER!', "WHAT ARE YOU WAITING FOR?!", 'BOTH SIDES!', 'NOT ONE AT A TIME!', "HE'S GETTING TIRED!"], LOST = ['uh... now what?', 'WHO DO WE LISTEN TO NOW?', "I didn't even want to come", 'he owes me money!'];
+  function came(e) { if (!on() || !dungeon || S.room === dungeon.floor * 100 + dungeon.cur || !fit(e)) return; const r = dgRoom(); if (!r || r.type !== 'fight' || spawnQ.length < 2 || !alive().length) return; S.room = dungeon.floor * 100 + dungeon.cur; if (Math.random() < 0.6) { e.loud = 1; e.loudT = 150; } }
+  const holds = e => !!e.loud && on() && !e.dead && alive().length > 1;                       // he doesn't fight as long as somebody does it for him
+  const room = e => holds(e) ? 62 : 0;
+  function step() {
+    let L = null; for (const e of enemies) if (e.loud && !e.dead) L = e; S.loud = L; if (!L || !holds(L) || player.dead) return;
+    if (['down', 'air', 'thrown', 'held', 'stagger'].includes(L.st)) { if (!L.shut && L.st !== 'held') { L.shut = classTime; lost(L); } return; } if (L.shut && classTime - L.shut > 420) L.shut = 0;
+    if (L.st !== 'idle' || --L.loudT > 0) return; L.loudT = rnd(230, 330) | 0; say(L.x, L.y - L.h - 14, pick(YELL), '#ffd23f', true); S.push = classTime + 130; ring(L.x, L.y - L.h * 0.7, '#ffd23f', 4, 34); A.from(L.x, () => { for (let i = 0; i < 3; i++) A.osc({ f0: 240 - i * 20, f1: 200 - i * 20, d: 0.09, v: 0.12, type: 'sawtooth', grit: true, at: i * 0.11 }); }); L.sqT = 6; logEv('yell');
+    for (const o of alive()) if (o !== L && !o.hasToken) o.cool = Math.min(o.cool, 6); if (!SET.loudTold) { SET.loudTold = 1; saveSet(); FB.msg = { txt: 'GET THE LOUD ONE FIRST', col: '#ffd23f', big: true, t: 0, life: 230 }; }
+  }
+  const push = () => on() && S.push > classTime && S.loud ? 1 : 0;
+  function lost(L) {                                         // he's quiet: the others look at each other
+    S.push = 0; let n = 0; for (const o of alive()) if (o !== L && !o.t.boss && !o.t.husk && ['idle', 'tele', 'rec', 'hurt', 'eblock'].includes(o.st)) { o.queue = []; o.hasToken = false; o.setState('stagger', 66); o.poise = o.maxpoise; openUp(o, 1.5); n++; if (n === 1) say(o.x, o.y - o.h - 12, pick(LOST), '#cfe3ff', true); }
+    if (n) { FB.msg = { txt: "THEY'VE LOST THEIR NERVE!", col: '#7fffd4', big: true, t: 0, life: 110 }; A.tone(620, 240, 0.3, 'triangle', 0.09); styleAdd('loud', 34); logEv('nerve'); }
+  }
+  function gone(e) { if (e.loud && on() && !e.shut) lost(e); e.loud = 0; }
+  function draw(c, x, y) { FRc(c, '#140c1e', x - 6, y - 5, 12, 9); FRc(c, '#ffd23f', x - 5, y - 2, 4, 3); FRc(c, '#ffd23f', x - 1, y - 3, 3, 5); FRc(c, '#fff3b0', x + 2, y - 4, 3, 7); if (S.push > classTime && (classTime >> 2) & 1) { FRc(c, '#ffd23f', x + 7, y - 4, 2, 1); FRc(c, '#ffd23f', x + 8, y - 1, 3, 1); FRc(c, '#ffd23f', x + 7, y + 2, 2, 1); } }
+  const FRc = (c, col, x, y, w, h) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); };
+  return { S, on, rank, hands, hits, feet, art, stale, told, rest, cap, gap, xp, more, reads, came, holds, room, step, push, gone, draw, deflect, earned, back, string, busy, soft, mine };
 })();
 
 /* ======================= SNAPPIER HANDS =======================
@@ -21891,7 +21953,7 @@ const BRAIN = (() => {
   }
   function spot(e, tx, ty) { if (S.off) return; map(); if (at(tx, ty) >= LIGHT) { e.orbit += (e.orbitV >= 0 ? 1 : -1) * 0.09; e.pauseT = 0; } }      // where they'd like to stand is taken by a table: a bit further round
   function pincer(e) {                                     // e has just started a swing at you
-    if (S.off || e.t.boss || lesson || tutorial || cardsOff && !S.force || !e.move || !e.move.dmg || S.pinT > classTime) return; const f = dungeon ? dungeon.floor : 1, hard = SET.diff === 2 ? 0.15 : SET.diff === 0 ? -0.2 : 0; if (Math.random() > 0.3 + Math.min(3, f - 1) * 0.1 + hard) return;
+    if (S.off || e.t.boss || lesson || tutorial || cardsOff && !S.force || !e.move || !e.move.dmg || S.pinT > classTime) return; const f = dungeon ? dungeon.floor : 1, hard = SET.diff === 2 ? 0.15 : SET.diff === 0 ? -0.2 : 0; if (Math.random() > (TEMPO.on() ? 0.5 : 0.3) + Math.min(3, f - 1) * 0.1 + hard) return;
     const p = player, s = sgn(e.x - p.x); let b = null, bd = 120; for (const o of waiting()) { if (sgn(o.x - p.x) === s) continue; const d = Math.abs(o.x - p.x); if (d < bd) { bd = d; b = o; } } if (!b) return;
     S.pinT = classTime + 130; b.hasToken = true; b.cool = Math.max(8, Math.min(b.cool, 16)); logEv('pincer');
   }
@@ -22991,7 +23053,7 @@ const NIGHTS = (() => {
     noshow: { spr: 'noshow', hp: 320, speed: 0.6, poise: 22, score: 3400, label: 'THE NO-SHOWS', boss: true, mid: true, noGore: true, noSever: true, dmgK: 1, gap: [18, 50], special: 'attend', near: [['sleeve'], ['nsjab', 'nsjab'], ['laundry'], ['sleeve', 'nsheld']], far: [['shirts'], ['sleeve'], ['laundry']], tag: 'ten people signed up. this is what turned up.',
       phases: { friends: [], p2: ['FIVE LEFT', 'the others had a thing'], p3: ['JUST THE ONE', 'please stay'], rage: { near: [['nsjab', 'nsjab', 'sleeve'], ['sleeve', 'sleeve']], far: [['dashO', 'nsjab', 'nsjab'], ['shirts', 'sleeve']] } } },
     empty: { spr: 'empty', hp: 3, speed: 0.8, poise: 1, score: 40, label: 'EMPTY OUTFIT', noGore: true, noSever: true, dmgK: 0.7, gap: [16, 40], near: [['nsjab']], far: [], tag: 'nobody is in there. one good hit and it folds.' },
-    alarm: { spr: 'alarm', hp: 395, speed: 0.84, poise: 22, score: 4200, label: 'THE EARLY BIRD', boss: true, mid: true, dmgK: 1, gap: [14, 40], special: 'alcamp', near: [], far: [], tag: "she's been up since four. she'd like you to know that.",
+    alarm: { spr: 'alarm', hp: 470, speed: 0.84, poise: 22, score: 4200, label: 'THE EARLY BIRD', boss: true, mid: true, dmgK: 1.15, gap: [14, 40], special: 'alcamp', near: [], far: [], tag: "she's been up since four. she'd like you to know that.",
       phases: { friends: ['guest'], p2: ['ALMOST MORNING', 'she can hear the birds already'], p3: ['UP! UP! UP!', 'she is so excited for you'], rage: { near: [], far: [] } } }
   });
   const W = (wind, act, rec, dmg, reach, anim, label, o) => Object.assign({ kind: 'white', wind, act, rec, dmg, reach, anim, label }, o || {}), P = (kind, wind, act, rec, pat, anim, label, o) => Object.assign({ kind, wind, act, rec, pat, anim, label }, o || {});
@@ -26276,7 +26338,7 @@ function drawBanner() {
 const TITLE_BG = (() => { const im = new Image(); im.onload = () => { im.ok = true; }; if (typeof TITLE_ART !== 'undefined') im.src = TITLE_ART; return im; })();
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612301921', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612301951', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
