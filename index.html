@@ -1054,7 +1054,6 @@ cv.addEventListener('pointerdown', e => {
   const x = (e.clientX - r.left) / r.width * LW, y = (e.clientY - r.top) / r.height * LH;
   if (menu) menuTap(x, y);
   else if (paused) pauseTap(x, y);
-  else if (state === 'title' && ((newerBuild && x > UPDATE_BOX.x && y > UPDATE_BOX.y && y < UPDATE_BOX.y + UPDATE_BOX.h) || (canUpdate() && x >= UPD_BTN.x - 4 && y >= UPD_BTN.y - 6))) runUpdate();
   else if (state === 'title') titleTap(x, y);
   else if (state === 'fp') { if (e.pointerType === 'mouse') TRAIN.click(x, y, e.button); }
   else if (state === 'mini') { if (e.pointerType === 'mouse') GAMES4.click(x, y, e.button); }
@@ -6385,7 +6384,6 @@ function stepTaps(p) {                                       // once a tick, bef
   if (!SET.padTold && !cardsOff && !lesson && !tutorial && SET.lessonDone && !(banner && banner.t > 0) && enemies.some(e => !e.dead && !e.crowd)) {   // someone who learned the old way: say it once
     SET.padTold = true; saveSet(); banner = { a: 'NEW: JUST TAP', b: 'tap = punch, hold = heavy, patterns = combos. the list: pause > CONTROLS', t: 330, T: 330 };
   }
-  else if (!SET.dfTold && !cardsOff && !lesson && !tutorial && SET.lessonDone && !scene && dungeon && !(banner && banner.t > 0) && calmNow()) { SET.dfTold = 1; saveSet(); banner = { a: 'NEW: HOW HARD?', b: 'press pause and pick EASY, NORMAL or HARD', t: 330, T: 330 }; }      // (whoever plays on from a save never sees the buttons over the faces)
   TAP.pre = 0; let h = TAP.q[0];
   if (h && h.live && !(buf[h.k] > 0)) { TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }          // used
   else if (h && ++h.age > 45) { if (h.live) buf[h.k] = 0; TAP.q.shift(); h = TAP.q[0]; TAP.gap = TAP.far = false; }
@@ -8126,36 +8124,32 @@ function gradeRound() {
 }
 function fmtTime(s) { s = Math.round(s); return (s / 60 | 0) + ':' + String(s % 60).padStart(2, '0'); }
 
+let noSave = false;
 function saveCheckpoint() {
+  if (noSave) return;
   if (dungeon && (!dungeon.story || dungeon.demo || dungeon.wrong)) return;               // AFTER HOURS runs aren't saved, and nothing is behind the mirror
   if ((round <= 0 && !dungeon) || endlessMode || tutorial || !player) return;
   const dg = dungeon ? { floor: dungeon.floor, cur: dungeon.cur, cash: dungeon.cash, doggy: dungeon.doggy, items: dungeon.items.slice(), t0: dungeon.t0, roomsCleared: dungeon.roomsCleared, train: dungeon.train, beat: dungeon.beat, rode1: dungeon.rode1, rushed: dungeon.rushed, pow: dungeon.pow, john: dungeon.john, wrongAt: dungeon.wrongAt, johnLost: dungeon.johnLost, rotLost: dungeon.rotLost, form: dungeon.form, glassUp: dungeon.glassUp, dared: dungeon.dared, paged: dungeon.paged, mkey: dungeon.mkey, hasKey: dungeon.hasKey, mhint: dungeon.mhint, keyOut: dungeon.keyOut, mdoor: dungeon.mdoor, mir: dungeon.mir, m3at: dungeon.m3at,
                          rounds: dungeon.rounds, rooms: dungeon.rooms.map(r => ({ id: r.id, x: r.x, y: r.y, type: r.type, n: r.n, cleared: r.cleared, seen: r.seen, visited: r.visited, items: r.items, lay: r.lay, bg: r.bg, sec: r.sec, secHp: r.secHp, hid: r.hid, tag: r.tag, lv: r.lv, lead: r.lead, nm: r.nm, tw: r.tw })) } : null;
-  putSlot(curSlot, { round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
+  putSave({ round, dg, stage: dungeon ? dungeon.floor : stageOf(round), cls: CLS, gear: Object.assign({}, gear), score, hp: player.hp,
                               seen: [...seenLoot], styleSSS: style.sssStage, diff: SET.diff, at: Date.now(),
                               skills: [...learned], pas: passives, lvl: level, xp, pts: pendingPicks, ng: ngPlus, web: [...webSet], webv: 4, bag: bag.map(b => Object.assign({}, b)) });
 }
-/* three save slots. The run you're playing saves itself into its slot at every new wave and door;
-   CONTINUE picks up the newest one, LOAD GAME shows all three. */
-let curSlot = 0;
-function slots() {
-  let sl = loadJSON('lastclass.slots');
-  if (!Array.isArray(sl)) {                                   // older saves: the one run becomes slot 1
-    sl = [loadJSON('lastclass.run') || null, null, null];
-    saveJSON('lastclass.slots', sl); saveJSON('lastclass.run', null);
-  }
-  while (sl.length < 3) sl.push(null);
-  return sl;
+/* ONE SAVE (the owner: "a continue button that only appears if a save is ongoing, only 1 at a time"). The run you're on saves itself at every new wave and door; CONTINUE picks it up, NEW GAME replaces it (and asks first).
+   There used to be three slots: the newest one is the save now, the old three stay where they were ('lastclass.slots'), nobody reads them any more */
+let saveOn = null;                                        // is there one? (null = not looked yet: the save itself is big, the title asks every frame)
+function checkpoint() {
+  const s = loadJSON('lastclass.save'); if (s) { saveOn = !!s.cp; return s.cp || null; }
+  const sl = loadJSON('lastclass.slots'); let b = null; (Array.isArray(sl) ? sl : [loadJSON('lastclass.run')]).forEach(c => { if (c && (!b || (c.at || 0) > (b.at || 0))) b = c; });
+  putSave(b); return b;
 }
-function putSlot(i, v) { const sl = slots(); sl[i] = v; saveJSON('lastclass.slots', sl); }
-const newestSlot = () => { let b = -1; slots().forEach((c, i) => { if (c && (b < 0 || (c.at || 0) > (slots()[b].at || 0))) b = i; }); return b; };
-const checkpoint = () => slots()[curSlot] || null;
-const anySave = () => newestSlot() >= 0;
-const clearCheckpoint = () => putSlot(curSlot, null);
+function putSave(cp) { saveOn = !!cp; saveJSON('lastclass.save', { cp: cp || null }); }
+const anySave = () => { if (saveOn === null) checkpoint(); return saveOn; };
+const clearCheckpoint = () => putSave(null);
 function continueRun() {
   const cp = checkpoint();
   if (!cp) return;
-  endlessMode = false; tutorial = null; ngPlus = !!cp.ng; dgWant = false;
+  endlessMode = false; tutorial = null; ngPlus = !!cp.ng; dgWant = false; if (cp.diff >= 0 && cp.diff <= 2) SET.diff = cp.diff;      // (as hard as it was when the run began, whatever was picked for something else since)
   CLS = cp.cls in CLASSES ? cp.cls : CLS;
   dgQuiet = true; resetGame(); dgQuiet = false;
   learned = new Set((cp.skills || []).concat(BASE_SKILLS)); passives = cp.pas || {}; level = cp.lvl || 1; xp = cp.xp || 0; pendingPicks = cp.pts || 0;
@@ -8240,18 +8234,17 @@ function updateSelect() {
   eat(['space', 'enter', 'j', 'k', 'a', 'd', 'arrowleft', 'arrowright']);
   clearEdges();
 }
-/* HOW HARD (the owner: "maybe we can add a difficulty setting so people can choose?"; it was there, eleven rows down in the settings and locked during a run). Three buttons, one tap: over the faces when you pick
-   who teaches, and beside the pause menu. It counts from that moment on */
-const DLV = { sel: i => ({ x: 292 + i * 60, y: 5, w: 57, h: 21 }), pause: i => ({ x: 336, y: 74 + i * 29, w: 116, h: 25 }), col: ['#8bc34a', '#ffd23f', '#ff5252'] };
-function pickDiff(i) { i = clamp(i, 0, 2); if (i !== SET.diff) { SET.diff = i; A.tone([520, 660, 330][i], [780, 880, 200][i], 0.12, 'square', 0.1); } SET.dfTold = 1; saveSet(); }
-function tapDiff(x, y, at) { for (let i = 0; i < 3; i++) if (at === 'sel' ? Math.abs(x - DLV.sel(i).x - 28.5) < 30 && y < 31 : inR(x, y, DLV.pause(i), 2)) { pickDiff(i); return true; } return false; }
-function drawDiff(at) {
-  for (let i = 0; i < 3; i++) { const b = DLV[at](i), on = i === SET.diff, c = DLV.col[i]; if (on) pixGlow(b.x, b.y, b.w, b.h, c, 0.7); ctx.fillStyle = '#000'; ctx.fillRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2); ctx.fillStyle = on ? c : '#221a38'; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.fillStyle = on ? 'rgba(0,0,0,.25)' : shadeHex(c, 0.45); ctx.fillRect(b.x, b.y + b.h - 3, b.w, 3);
-    ctx.textAlign = 'center'; ctx.font = (at === 'pause' ? '16' : '14') + 'px "LC Display"'; ctx.fillStyle = on ? '#171024' : '#d6cdee'; ctx.fillText(DIFFS[i].n, b.x + b.w / 2, b.y + b.h / 2 + 3.5); }
+/* HOW HARD: three buttons, one tap, over the faces when you pick who teaches. LOCKED FOR THE RUN (the owner): nothing during a run changes it, the save remembers it (`cp.diff`, back in continueRun), a new run asks again */
+const DLV = { sel: i => ({ x: 292 + i * 60, y: 5, w: 57, h: 21 }), col: ['#8bc34a', '#ffd23f', '#ff5252'] };
+function pickDiff(i) { i = clamp(i, 0, 2); if (state !== 'select' && !(eve && eve.mirror)) return; if (i !== SET.diff) { SET.diff = i; A.tone([520, 660, 330][i], [780, 880, 200][i], 0.12, 'square', 0.1); } saveSet(); }
+function tapDiff(x, y) { for (let i = 0; i < 3; i++) if (Math.abs(x - DLV.sel(i).x - 28.5) < 30 && y < 31) { pickDiff(i); return true; } return false; }
+function drawDiff() {
+  for (let i = 0; i < 3; i++) { const b = DLV.sel(i), on = i === SET.diff, c = DLV.col[i]; if (on) pixGlow(b.x, b.y, b.w, b.h, c, 0.7); ctx.fillStyle = '#000'; ctx.fillRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2); ctx.fillStyle = on ? c : '#221a38'; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.fillStyle = on ? 'rgba(0,0,0,.25)' : shadeHex(c, 0.45); ctx.fillRect(b.x, b.y + b.h - 3, b.w, 3);
+    ctx.textAlign = 'center'; ctx.font = '14px "LC Display"'; ctx.fillStyle = on ? '#171024' : '#d6cdee'; ctx.fillText(DIFFS[i].n, b.x + b.w / 2, b.y + b.h / 2 + 3.5); }
   ctx.textAlign = 'left';
 }
 function selectTap(x, y) {
-  if (tapDiff(x, y, 'sel')) return;
+  if (tapDiff(x, y)) return;
   if (inR(x, y, startBtn(), 4)) { if (selReady()) chooseClass(); return; }
   for (let i = 0; i < CLASS_KEYS.length; i++) if (inR(x, y, cardRect(i), 2)) { pickSel(i); return; }
 }
@@ -8557,7 +8550,6 @@ function pauseKey(k) {
   if (k === 'w' || k === 'arrowup') { pauseSel = (pauseSel + PAUSE_ITEMS.length - 1) % PAUSE_ITEMS.length; A.tele(); }
   else if (k === 's' || k === 'arrowdown') { pauseSel = (pauseSel + 1) % PAUSE_ITEMS.length; A.tele(); }
   else if (k === ' ' || k === 'enter' || k === 'j') pauseChoose(pauseSel);
-  else if (k === 'a' || k === 'arrowleft') pickDiff(SET.diff - 1); else if (k === 'd' || k === 'arrowright') pickDiff(SET.diff + 1);
   else if (k === 'r') pauseChoose(PAUSE_ITEMS.indexOf('RESTART'));
 }
 function pauseChoose(i) {
@@ -8571,13 +8563,12 @@ function pauseChoose(i) {
   else if (it === 'CONTROLS') openMenu('controls', 'pause');
   else if (it === 'RESTART') { togglePause(); if (tutorial) startTutorial(); else freshRun(false); }
   else if (it === 'STOP PLAYING') { togglePause(); GAMES4.back(); }
-  else if (it === 'QUIT TO TITLE') { togglePause(); TRAIN.quit(); GAMES4.quit(); if (!tutorial && !dungeon) saveBest(); if (dungeon) { dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; } setWalls(0); dgWant = false; endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0;
+  else if (it === 'QUIT TO TITLE') { togglePause(); TRAIN.quit(); GAMES4.quit(); if (!tutorial && !dungeon) saveBest(); if (dungeon) { dungeon = null; ROUNDS = ROUNDS_MAIN; round = 0; } setWalls(0); dgWant = false; endlessMode = false; tutorial = null; flowOff = false; state = 'title'; stateT = 0; M.play('title'); titleSel = 0; titlePage = null;
     player = makePlayer(); enemies = []; shots = []; pickups = []; clearBlood(); layoutProps(); }
 }
 const pauseStep = () => isTouch() ? (PAUSE_ITEMS.length <= 7 ? 20 : PAUSE_ITEMS.length === 8 ? 18 : 16) : PAUSE_ITEMS.length > 7 ? 15 : 17;   // on a phone: as tall as the list allows      // the crawl's MAP (and SKIP LESSON) make the list longer
 const pauseRow = i => ({ x: LW / 2 - 66, y: 62 + i * pauseStep(), w: 132, h: pauseStep() - 3 });
 function pauseTap(x, y) {
-  if (tapDiff(x, y, 'pause')) return;
   for (let i = 0; i < PAUSE_ITEMS.length; i++) {
     const r = pauseRow(i);
     if (x >= r.x - 8 && x <= r.x + r.w + 8 && y >= r.y - 1.5 && y <= r.y + r.h + 1.5) { pauseSel = i; pauseChoose(i); return; }   // (a little generous: thumbs)
@@ -11762,8 +11753,8 @@ const TUT = [
     check: () => tutHas('finisher') }
 ];
 function startTutorial() {
-  endlessMode = false;
-  resetGame();
+  endlessMode = false; noSave = true;                    // (it borrows the first room of a run: that must never land on top of the run you're on)
+  resetGame(); noSave = false;
   enemies = []; spawnQ = []; flowOff = true; banner = null;
   tutorial = { i: -1, t: 0, wait: 30, attack: false };
   state = 'play'; stateT = 0;
@@ -12908,45 +12899,41 @@ function drawFloorMap() {
   if (!touch) { ctx.textAlign = 'right'; ctx.fillStyle = '#8f86c4'; ctx.fillText(GP.active ? 'A: GO THERE' : 'ENTER: GO THERE', LW - 12, 266); } ctx.textAlign = 'left';
 }
 
-/* ---------- the title menu ---------- */
-let titleSel = 0, titlePage = null;        // titlePage: null = the main list, or { kind: 'load' | 'new', sel, sure }
+/* ---------- the title menu ----------
+   THREE BUTTONS (the owner: "way too many buttons and text. It should just be simple"): CONTINUE (only with a run going on), NEW GAME, OPTIONS. Nothing else goes on it. OPTIONS = settings, extras, update;
+   EXTRAS = every other way to play and what you've collected. titlePage = null, 'options', 'extras', or 'sure' / 'sure+' (a new game would replace the run you're on) */
+let titleSel = 0, titlePage = null;
 function titleItems() {
-  if (titlePage) return ['SLOT 1', 'SLOT 2', 'SLOT 3', 'BACK'];
-  return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME'], anySave() ? ['LOAD GAME'] : [], loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : [],
-                                                ['ENDLESS', 'AFTER HOURS'].concat(SECT.met() || NIGHTS.IDS.some(NIGHTS.met) ? ['BIG MOMENTS'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'SETTINGS', 'CONTROLS', 'CHALLENGES'], QUEST.any() ? ['THE SHELF'] : []).concat(DESKTOP ? ['QUIT'] : []));
+  if (titlePage === 'sure' || titlePage === 'sure+') return ['START OVER', 'KEEP MY RUN'];
+  if (titlePage === 'options') return ['SETTINGS', 'EXTRAS'].concat(canUpdate() ? ['CHECK FOR UPDATES'] : [], DESKTOP ? ['QUIT'] : [], ['BACK']);
+  if (titlePage === 'extras') return (loadJSON('lastclass.ngplus') ? ['NEW GAME+'] : []).concat(['AFTER HOURS', 'ENDLESS'], SECT.met() || NIGHTS.IDS.some(NIGHTS.met) ? ['BIG MOMENTS'] : [], GAMES4.met() ? ['THE ARCADE'] : [], ['TRAINING', 'CHALLENGES'], QUEST.any() ? ['THE SHELF'] : [], ['BACK']);
+  return (anySave() ? ['CONTINUE'] : []).concat(['NEW GAME', 'OPTIONS']);
 }
-function startNewIn(i) {
-  curSlot = i; putSlot(i, null); NIGHTS.again();
-  ngPlus = titlePage.ng; titlePage = null; titleSel = 0;
+function titleTo(page, on) { titlePage = page; titleSel = Math.max(0, titleItems().indexOf(on)); }
+function titleBack() { const p = titlePage; A.tele(); if (p === 'extras') titleTo('options', 'EXTRAS'); else if (p === 'sure+') titleTo('extras', 'NEW GAME+'); else titleTo(null, p === 'sure' ? 'NEW GAME' : 'OPTIONS'); }
+function startNew(ng) {
+  clearCheckpoint(); NIGHTS.again();
+  ngPlus = ng; titlePage = null; titleSel = 0;
   tutorial = null; endlessMode = false; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); eveDone = false;
   if (!ngPlus && storyOn()) startEve(() => { resetGame(); if (!scene) { state = 'play'; stateT = 0; } });
 }
 function titleChoose(it) {
   A.init(); A.resume(); A.rank();
   dgWant = false;
-  if (titlePage) {                                           // the slot pages
-    const i = titleItems().indexOf(it), pg = titlePage, cp = slots()[i];
-    if (it === 'BACK') { titlePage = null; titleSel = 0; A.tele(); return; }
-    if (pg.kind === 'load') { if (cp) { curSlot = i; titlePage = null; titleSel = 0; continueRun(); } else A.tele(); return; }
-    if (cp && pg.sure !== i) { pg.sure = i; A.tele(); return; }     // a save there: ask once
-    startNewIn(i); return;
-  }
-  if (it === 'CONTINUE') { curSlot = newestSlot(); continueRun(); }
-  else if (it === 'LOAD GAME') { titlePage = { kind: 'load' }; titleSel = Math.max(0, newestSlot()); }
-  else if (it === 'NEW GAME' || it === 'NEW GAME+') {
-    titlePage = { kind: 'new', ng: it === 'NEW GAME+', sure: -1 };
-    const free = slots().indexOf(null);
-    if (!anySave()) startNewIn(0);                           // nothing saved yet: no need to ask where
-    else titleSel = free >= 0 ? free : 0;
-  }
-  else if (it === 'ENDLESS') { ngPlus = false; tutorial = null; endlessMode = true; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
-  else if (it === 'AFTER HOURS') { ngPlus = false; tutorial = null; endlessMode = false; dgWant = true; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
-  else if (it === 'DEMON JOHN') { ngPlus = false; tutorial = null; endlessMode = false; dgWant = 'john'; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); }
+  const pg = titlePage, mode = want => { titlePage = null; titleSel = 0; ngPlus = false; tutorial = null; endlessMode = !want; dgWant = want; state = 'select'; stateT = 0; selIdx = CLASS_KEYS.indexOf(CLS); };
+  if (it === 'BACK' || it === 'KEEP MY RUN') titleBack();
+  else if (it === 'CONTINUE') { titlePage = null; continueRun(); }
+  else if (it === 'NEW GAME' || it === 'NEW GAME+') { const ng = it === 'NEW GAME+'; if (anySave()) titleTo(ng ? 'sure+' : 'sure', 'KEEP MY RUN'); else startNew(ng); }
+  else if (it === 'START OVER') startNew(pg === 'sure+');
+  else if (it === 'OPTIONS') titleTo('options'); else if (it === 'EXTRAS') titleTo('extras');
+  else if (it === 'CHECK FOR UPDATES') runUpdate();
+  else if (it === 'ENDLESS') mode(false);
+  else if (it === 'AFTER HOURS') mode(true);
+  else if (it === 'DEMON JOHN') mode('john');
   else if (it === 'BIG MOMENTS') SECT.start('menu', { title: true });
   else if (it === 'THE ARCADE') GAMES4.start('menu', { title: true });
-  else if (it === 'TRAINING') startTutorial();
+  else if (it === 'TRAINING') { titlePage = null; startTutorial(); }
   else if (it === 'SETTINGS') openMenu('settings', 'title');
-  else if (it === 'CONTROLS') openMenu('controls', 'title');
   else if (it === 'CHALLENGES') openMenu('feats', 'title');
   else if (it === 'THE SHELF') openMenu('shelf', 'title');
   else if (it === 'QUIT' && DESKTOP) window.LCDesk.quit();
@@ -12962,9 +12949,9 @@ function updateTitle() {
   titleSel = Math.min(titleSel, items.length - 1);
   for (const k of menuQ.splice(0)) {
     if (stateT < 10) continue;
-    if (titlePage && ['escape', 'backspace'].includes(k)) { titlePage = null; titleSel = 0; A.tele(); continue; }
-    if (['a', 'arrowleft', 'w', 'arrowup'].includes(k)) { titleSel = (titleSel + items.length - 1) % items.length; if (titlePage) titlePage.sure = -1; A.tele(); }
-    else if (['d', 'arrowright', 's', 'arrowdown', 'tab'].includes(k)) { titleSel = (titleSel + 1) % items.length; if (titlePage) titlePage.sure = -1; A.tele(); }
+    if (titlePage && ['escape', 'backspace', 'l'].includes(k)) { titleBack(); continue; }
+    if (['a', 'arrowleft', 'w', 'arrowup'].includes(k)) { titleSel = (titleSel + items.length - 1) % items.length; A.tele(); }
+    else if (['d', 'arrowright', 's', 'arrowdown', 'tab'].includes(k)) { titleSel = (titleSel + 1) % items.length; A.tele(); }
     else if ([' ', 'enter', 'j'].includes(k)) { titleChoose(items[titleSel]); break; }
   }
   if (state === 'title' && isTouch() && stateT > 10) {          // touch: swipe the pad to move, tap to choose
@@ -12973,21 +12960,20 @@ function updateTitle() {
   }
   clearEdges(); eat(['space', 'enter', 'j', 'k']);
 }
-const titleRow = i => titlePage ? { x: 34, y: 92 + i * 34 - (i === 3 ? 4 : 0), w: 236, h: i === 3 ? 16 : 28 }
-                                 : titleCols() ? { x: 34 + (i < titlePer() ? 0 : 138), y: 104 + (i % titlePer()) * titleStep(), w: 128, h: titleStep() - 4 }   // a long list (saves, NEW GAME+) goes in two columns
-                                 : { x: 34, y: 104 + i * titleStep(), w: 128, h: titleStep() - 3 };
-// on a phone the rows get as tall as the space allows (thumbs); the last row must end above y 248
-const titleStep = () => { const n = titleCols() ? titlePer() : titleItems().length; return !isTouch() ? 18 : Math.max(18, Math.min(22, Math.floor((248 - 104 - 18) / Math.max(1, n - 1)))); };
-const titlePer = () => Math.ceil(titleItems().length / 2);
-const titleCols = () => !titlePage && titleItems().length > 8;   // eight rows end at y 245; a ninth would run off the screen
+const titleRow = i => {                                     // big ones for thumbs; EXTRAS in two columns
+  const n = titleItems().length;
+  if (titlePage === 'extras') { const per = Math.ceil(n / 2); return { x: 34 + (i < per ? 0 : 142), y: 103 + (i % per) * 31, w: 134, h: 27 }; }
+  if (titlePage === 'options') return { x: 34, y: 104 + i * 35, w: 196, h: 30 };
+  return { x: 34, y: (titlePage ? 142 : n > 2 ? 116 : 130) + i * 42, w: 172, h: 34 };
+};
 function titleTap(x, y) {
   const items = titleItems();
-  for (let i = 0; i < items.length; i++) { const r = titleRow(i); if (x >= r.x - (titleCols() ? 4 : 10) && x <= r.x + r.w + (titleCols() ? 4 : 40) && y >= r.y - 1.5 && y <= r.y + r.h + 1.5) { titleSel = i; titleChoose(items[i]); return; } }   // (a little generous: thumbs)
+  for (let i = 0; i < items.length; i++) if (inR(x, y, titleRow(i), 3)) { titleSel = i; titleChoose(items[i]); return; }
 }
 
 /* ---------- settings and controls screens (from the title or the pause menu) ---------- */
 let menu = null;
-const SET_ITEMS = ['MUSIC', 'SOUND FX', 'BLOOD', 'SCREEN SHAKE', 'FLASHES', 'DIFFICULTY', 'ATTACK WARNINGS', 'STORY SCENES', 'ENEMY CARDS', 'VIBRATION', 'CAMERA', 'PERFORMANCE', 'FPS COUNTER', 'AIM ASSIST', 'ATTACK PAD', 'LIGHTING', 'OUTLINES', 'CRT FILTER', 'PAD POSITION', 'PAD SIZE', 'FULLSCREEN', 'CONTROLS', 'BACK'];
+const SET_ITEMS = ['MUSIC', 'SOUND FX', 'BLOOD', 'SCREEN SHAKE', 'FLASHES', 'ATTACK WARNINGS', 'STORY SCENES', 'ENEMY CARDS', 'VIBRATION', 'CAMERA', 'PERFORMANCE', 'FPS COUNTER', 'AIM ASSIST', 'ATTACK PAD', 'LIGHTING', 'OUTLINES', 'CRT FILTER', 'PAD POSITION', 'PAD SIZE', 'FULLSCREEN', 'CONTROLS', 'BACK'];
 function openMenu(kind, from) { menu = { kind, from, sel: 0 }; A.tele(); ['space', 'enter', 'j', 'k', 'l'].forEach(k => { buf[k] = 0; }); }
 function closeMenu() { if (menu && (menu.kind === 'controls' || menu.kind === 'keys') && menu.back) { menu = menu.back; return; } menu = null; saveSet(); A.tele(); }
 function setAdjust(it, d) {
@@ -13010,9 +12996,6 @@ function setAdjust(it, d) {
   else if (it === 'STORY SCENES') SET.story = SET.story === false;
   else if (it === 'PAD POSITION') { const o = ['float', 'mid', 'low'], i = Math.max(0, o.indexOf(SET.padPos || 'float')); SET.padPos = o[(i + (d < 0 ? 2 : 1)) % 3]; fit(); }
   else if (it === 'PAD SIZE') { const o = ['s', 'm', 'l'], i = o.indexOf(SET.padSize || 'm'); SET.padSize = o[(i + (d < 0 ? 2 : 1)) % 3]; fit(); }
-  else if (it === 'DIFFICULTY') {
-    SET.diff = d ? clamp(SET.diff + d, 0, 2) : (SET.diff + 1) % 3; SET.dfTold = 1;
-  }
   else if (it === 'FULLSCREEN') {
     if (DESKTOP) window.LCDesk.toggleFullscreen();
     else try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) {}
@@ -13039,7 +13022,7 @@ function menuKey(k) {
     else setAdjust(it, it === 'MUSIC' || it === 'SOUND FX' ? (SET[it === 'MUSIC' ? 'music' : 'sfx'] >= 10 ? -10 : 1) : 0);
   }
 }
-const setRow = i => ({ x: i < 12 ? LW / 2 - 226 : LW / 2 + 6, y: 39 + (i % 12) * 17, w: 220, h: 14.5 });   // two columns of twelve
+const setRow = i => ({ x: i < 11 ? LW / 2 - 226 : LW / 2 + 6, y: 40 + (i % 11) * 18.5, w: 220, h: 15.5 });   // two columns of eleven
 function menuTap(x, y) {
   if (menu.kind === 'feats') { featsTap(x, y); return; } if (menu.kind === 'shelf') { QUEST.shelfTap(x, y); return; } if (menu.kind === 'log') { LORE.logTap(x, y); return; }
   if (menu.kind === 'controls') { closeMenu(); return; }
@@ -13091,7 +13074,6 @@ function drawMenu() {
     else if (it === 'STORY SCENES') val = on(SET.story !== false);
     else if (it === 'PAD POSITION') val = SET.padPos === 'low' ? 'LOW' : SET.padPos === 'mid' ? 'MIDDLE' : 'FLOATING';
     else if (it === 'PAD SIZE') val = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' }[SET.padSize || 'm'];
-    else if (it === 'DIFFICULTY') val = '< ' + DIFF().n + ' >';
     else if (it === 'FULLSCREEN') val = on(DESKTOP ? window.LCDesk.isFullscreen() : !!document.fullscreenElement);
     else if (it === 'CONTROLS') val = '>';
     ctx.fillStyle = sel ? '#1b1630' : '#ffd23f'; if (val) ctx.fillText(val, r.x + r.w - 8, r.y + 10);
@@ -13099,7 +13081,7 @@ function drawMenu() {
   });
   ctx.textAlign = 'center'; ctx.font = '7px monospace'; ctx.fillStyle = '#6b6388';
   const it = SET_ITEMS[menu.sel];
-  ctx.fillText(it === 'ATTACK PAD' ? (padTap() ? 'tap = punch, hold = heavy, patterns = combos. the whole list is under CONTROLS' : 'the old way: swipe = punch, tap = heavy. TAP COMBOS has more attacks (phone only)') : it === 'PERFORMANCE' ? ((SET.perf || 'auto') === 'auto' ? 'AUTO: starts sharp and steps down by itself if your phone struggles' : PERF_LV[perfLv()].d) : it === 'FPS COUNTER' ? 'how many pictures a second you are getting, bottom left (60 is smooth)' : it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'DIFFICULTY' ? DIFF().note : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
+  ctx.fillText(it === 'ATTACK PAD' ? (padTap() ? 'tap = punch, hold = heavy, patterns = combos. the whole list is under CONTROLS' : 'the old way: swipe = punch, tap = heavy. TAP COMBOS has more attacks (phone only)') : it === 'PERFORMANCE' ? ((SET.perf || 'auto') === 'auto' ? 'AUTO: starts sharp and steps down by itself if your phone struggles' : PERF_LV[perfLv()].d) : it === 'FPS COUNTER' ? 'how many pictures a second you are getting, bottom left (60 is smooth)' : it === 'CAMERA' ? 'CLOSE: the fight up close, following you (it pulls out when they spread). WIDE: the whole room' : it === 'AIM ASSIST' ? 'your hits drift into the lane of whoever you swing at, and turn to face them' : it === 'OUTLINES' ? 'a dark edge around every fighter, so they stand out from busy floors' : it === 'CRT FILTER' ? 'old-TV scanlines over everything' : it === 'BLOOD' ? (goreX ? 'EXTRA: blood, and cartoon innards on finishers. not for everyone' : 'ON: blood. EXTRA adds cartoon innards on finishers. OFF: none') : it === 'LIGHTING' ? 'light shafts and shading. AUTO turns them down if your phone struggles' : it === 'ATTACK WARNINGS' ? (SET.warn === 'subtle' ? 'the old look: a ring at their feet' : 'the floor shows where each hit lands, filling up to the moment it does') : it === 'FLASHES' ? 'tones down the white flashes on big hits' : it === 'STORY SCENES' ? 'off: no cut-scenes, straight to the fighting' : it === 'PAD POSITION' ? 'floating: touch anywhere on a side and the stick appears there' : it === 'PAD SIZE' ? 'phone: how big the stick and buttons are' : it === 'VIBRATION' ? 'phone buzz / controller rumble on hits, parries and finishers' : isTouch() ? 'tap a row - left half lowers, right half raises' :
                GP.active ? 'up/down choose   left/right change   A select   B back' : 'arrows choose   left/right change   enter select   esc back', LW / 2, LH - 7);
   ctx.textAlign = 'left';
 }
@@ -17570,7 +17552,7 @@ function drawPick() {
   if (mir) ctx.drawImage(storyArt('pickback', LW, LH, g => { g.imageSmoothingEnabled = false; g.fillStyle = '#1a1026'; g.fillRect(0, 0, LW, LH); const im = bedroomArt('sun'), z = Math.max(LW / im.width, LH / im.height); g.drawImage(im, 0, LH - im.height * z, im.width * z, im.height * z); g.fillStyle = 'rgba(12,7,26,.72)'; g.fillRect(0, 0, LW, LH); }), 0, 0, LW, LH);      // the bedroom, dark, painted once: drawing it live cost as much as the rest of the screen
   else { const g = ctx.createLinearGradient(0, 0, 0, LH); g.addColorStop(0, '#1b1430'); g.addColorStop(1, '#0a0716'); ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH); ctx.fillStyle = c.col; ctx.globalAlpha = 0.05; for (let i = 0; i < 7; i++) { const x = mod(i * 90 + t * 0.4, LW + 120) - 80; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 34, 0); ctx.lineTo(x - 26, LH); ctx.lineTo(x - 60, LH); ctx.fill(); } ctx.globalAlpha = 1; }
   ctx.textAlign = 'left'; bigText('WHO IS TEACHING TODAY?', 14, 23, 18, '#ffd23f', { grad: '#fff6c8' });
-  drawDiff('sel'); if (stateT > 40 && !SET.dfTold) { SET.dfTold = 1; saveSet(); }
+  drawDiff();
   // ---- the glass, and him in it
   ctx.fillStyle = '#000'; ctx.fillRect(P.x - 7, P.y - 4, P.w + 14, P.h + 10);
   if (mir) { ctx.fillStyle = '#6b4530'; ctx.fillRect(P.x - 6, P.y - 3, P.w + 12, P.h + 8); ctx.fillStyle = '#b5824f'; ctx.fillRect(P.x - 6, P.y - 3, P.w + 12, 2); ctx.fillRect(P.x - 6, P.y - 3, 2, P.h + 8); ctx.fillStyle = '#8d5f3c'; ctx.fillRect(P.x - 3, P.y - 1, P.w + 6, P.h + 4); }
@@ -17640,7 +17622,7 @@ const CREDITS = [
   ['things falling over', 2], ['Planck.js by Ali Shakiba, from Box2D by Erin Catto', 3], ['MIT License', 3], ['', 0],
   ['fonts', 2], ['Tiny5 by the Tiny5 Project Authors', 3], ['Silkscreen by Jason Kottke', 3], ['Jersey 10 by Sarah Cadigan-Fried', 3], ['SIL Open Font License', 3], ['', 0],
   ['thank you for coming to class', 1], ['', 0],
-  ['NEW GAME+ is open on the title screen', 2], ['', 0], ['THE END', 0]
+  ['NEW GAME+ is open now, under OPTIONS > EXTRAS', 2], ['', 0], ['THE END', 0]
 ];
 function updateCredits() {
   credits.t++;
@@ -25458,7 +25440,7 @@ function drawPause() {
     if (it === 'RESTART' && !GP.active && !isTouch()) lab = 'RESTART  [R]';
     uiButton('pause' + it, pauseRow(i), lab, i === pauseSel, { align: 'center', size: 8 });
   });
-  windowFrame(328, 44, 132, 132, null); ctx.textAlign = 'center'; bigText('HOW HARD?', 394, 65, 16, '#ffd23f', { grad: '#fff6c8' }); drawDiff('pause'); ctx.textAlign = 'center'; ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText(['more time to block', 'a fair fight', 'quick and brutal'][SET.diff], 394, 169); ctx.textAlign = 'center';
+  if (!tutorial) { const n = DIFF().n, w = 58; plate(LW / 2 - w / 2, fy - 14, w, 12, '#171024', null); ctx.textAlign = 'center'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = DLV.col[SET.diff] || '#ffd23f'; ctx.fillText(n, LW / 2, fy - 5); }      // how hard this run is (only to read)
   if (state === 'fp' || state === 'mini') return;
   ctx.textAlign = 'center'; ctx.font = 'bold 6px monospace';
   const wn = SLOTS.filter(sl => gear[sl]).map(sl => ITEMS[gear[sl]].name), worn = wn.length ? wn.join(',  ') : 'nothing yet: find gear in the rooms';
@@ -26019,15 +26001,9 @@ function drawBanner() {
 /* the title: a background (NutG's picture once it's in, the gym until then), the name
    top left, and a plain list under it. Everything else lives in CONTROLS. */
 const TITLE_BG = (() => { const im = new Image(); im.onload = () => { im.ok = true; }; if (typeof TITLE_ART !== 'undefined') im.src = TITLE_ART; return im; })();
-function slotLine(cp) {
-  if (!cp) return ['- empty -', ''];
-  const c = CLASSES[cp.cls], r = ROUNDS[cp.round] || {}, d = new Date(cp.at || 0);
-  const when = (Date.now() - (cp.at || 0) < 864e5 ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString());
-  return [(c ? c.name : '?') + '   LV ' + (cp.lvl || 1) + (cp.ng ? '  NG+' : ''), 'wave ' + (cp.round + 1) + (r.name ? ' - ' + r.name.toLowerCase() : '') + '   ' + when];
-}
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612300949', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612301451', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
@@ -26045,11 +26021,9 @@ const buildLabel = b => {                                // the stamp is UTC; sh
   const p2 = n => String(n).padStart(2, '0');
   return 'v ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
 };
-const UPDATE_BOX = { x: LW - 186, y: LH - 54, w: 176, h: 30 };
-/* CHECK FOR UPDATES: a button in the title's bottom-right corner (with the version on it). In the app it asks the
+/* CHECK FOR UPDATES: a row in the title's OPTIONS (with the version on it; a green dot on OPTIONS when there is something newer). In the app it asks the
    app to fetch the new game right now and reload (window.LCApp, from app 1.3); in a browser it reloads the newest
    page; an older app without the bridge is told to close and reopen. */
-const UPD_BTN = { x: LW - 120, y: LH - 19, w: 114, h: 15 };
 let upd = { st: 'idle', t: 0 };
 let fakeApp = false;                                   // tests only
 const inApp = () => fakeApp || location.host === 'appassets.androidplatform.net';
@@ -26068,27 +26042,15 @@ function runUpdate() {
     upd = { st: 'reopen', t: 0 };                                                                                               // an app without the bridge
   }).catch(() => { upd = { st: 'offline', t: 0 }; });
 }
-function drawUpdateBtn() {
-  if (!canUpdate()) return;
-  upd.t++; if (['latest', 'offline', 'fail'].includes(upd.st) && upd.t > 240) upd = { st: 'idle', t: 0 };
-  const b = UPD_BTN, busy = upd.st === 'checking' || upd.st === 'loading';
-  const txt = { idle: 'CHECK FOR UPDATES', checking: 'CHECKING...', loading: 'UPDATING...', latest: 'UP TO DATE', offline: 'NO CONNECTION', fail: 'COULDN\'T UPDATE', reopen: 'NEW ONE READY' }[upd.st];
-  ctx.fillStyle = upd.st === 'latest' ? 'rgba(40,90,30,.85)' : upd.st === 'reopen' ? 'rgba(100,70,10,.9)' : 'rgba(13,10,24,.8)'; ctx.fillRect(b.x, b.y, b.w, b.h);
-  ctx.strokeStyle = upd.st === 'latest' ? '#8bc34a' : '#6b6388'; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
-  ctx.save(); ctx.translate(b.x + 9, b.y + 7.5); ctx.rotate(busy ? classTime * 0.2 : 0);                 // the circular arrow
-  ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, 0, 3.5, 0.4, 5.6); ctx.stroke(); ctx.fillStyle = '#ffd23f'; ctx.fillRect(2, -4, 3, 2); ctx.restore();
-  ctx.font = 'bold 6px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(txt, b.x + 17, b.y + 7);
-  ctx.font = '5px monospace'; ctx.fillStyle = '#8a80a8'; ctx.fillText(buildLabel(BUILD), b.x + 17, b.y + 13);
-  if (upd.st === 'reopen') { ctx.font = 'bold 6px monospace'; ctx.textAlign = 'right'; ctx.fillStyle = '#ffd23f'; ctx.fillText('close the app fully, then open it again', LW - 8, b.y - 4); ctx.textAlign = 'left'; }
-}
+const updText = () => upd.st === 'idle' ? newerBuild ? 'UPDATE NOW' : 'CHECK FOR UPDATES' : { checking: 'CHECKING...', loading: 'UPDATING...', latest: 'UP TO DATE', offline: 'NO CONNECTION', fail: 'COULDN\'T UPDATE', reopen: 'CLOSE THE APP, OPEN IT AGAIN' }[upd.st];
 function drawTitle() {
-  askForNewerBuild();
+  askForNewerBuild(); upd.t++; if (['latest', 'offline', 'fail'].includes(upd.st) && upd.t > 240) upd = { st: 'idle', t: 0 };
   if (TITLE_BG.ok) { ctx.drawImage(TITLE_BG, 0, 0, LW, LH); }
   else {
     ctx.fillStyle = 'rgba(20,16,34,.55)'; ctx.fillRect(0, 0, LW, LH);
-    CLASS_KEYS.forEach((k, i) => {                                       // the three coaches, waiting for their class
+    CLASS_KEYS.slice(0, 3).forEach((k, i) => {                           // the three coaches, waiting for their class
       const set = FS[CLASSES[k].sheet], f = set && ((stateT >> 5) + i) % 2 && set.f.idle1 ? 'idle1' : 'idle0';
-      ctx.save(); ctx.translate(318 + i * 52, 244 - (i === 1 ? 4 : 0)); ctx.scale(2, 2);
+      ctx.save(); ctx.translate(334 + i * 54, 244 - (i === 1 ? 4 : 0)); ctx.scale(2, 2);
       drawCharFrame(CLASSES[k].sheet, f, 0, 0, -1, null, 0, null); ctx.restore();
     });
   }
@@ -26101,57 +26063,22 @@ function drawTitle() {
     ctx.globalAlpha = flickerOn(titleIn - 9); bigText('CLASS', 30, 82 + drop + bob, 40, '#ffd23f', { grad: '#fff6c8', shadow: '#6b4a00' }); ctx.globalAlpha = 1;
     const sw = (classTime % 260) - 40;                    // a shine runs across now and then
     if (sw > 0 && sw < 160) { ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff'; ctx.fillRect(20 + sw, 20, 6, 70); ctx.restore(); } }
-  ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#e8e0ff'; if (!titlePage) ctx.fillText('you booked them. now survive them.', 34, 96);
 
-  const items = titleItems();
-  if (titlePage) {
-    ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#ffd23f';
-    ctx.fillText(titlePage.kind === 'load' ? 'LOAD GAME' : titlePage.ng ? 'NEW GAME+ : PICK A SLOT' : 'NEW GAME : PICK A SLOT', 34, 84 + 0);
-  }
-  items.forEach((it, i) => {
-    const r = titleRow(i), sel = i === titleSel;
-    if (titlePage && i < 3) {
-      const cp = slots()[i], [l1, l2] = slotLine(cp), sure = titlePage.sure === i;
-      plate(r.x, r.y, r.w, r.h, sel ? (sure ? '#e53935' : uiAccent()) : 'rgba(22,16,40,.9)', sel ? '#fff' : '#3d3460');
-      ctx.font = 'bold 8px monospace'; ctx.fillStyle = sel ? '#1b1630' : '#fff';
-      ctx.fillText(it, r.x + 6, r.y + 11);
-      ctx.fillText(sure ? 'OVERWRITE? PRESS AGAIN' : l1, r.x + 56, r.y + 11);
-      ctx.font = '7px monospace'; ctx.fillStyle = sel ? '#3a2a1a' : cp ? '#b8aed0' : '#6b6388';
-      ctx.fillText(sure ? 'this save will be gone' : l2, r.x + 56, r.y + 22);
-      return;
-    }
-    const slide = Math.max(0, Math.min(1, (titleIn - 6 - i * 3) / 10)), ox = Math.round((1 - slide) * (1 - slide) * -150);   // rows slide in, one after another
+  const main = titlePage !== 'options' && titlePage !== 'extras';
+  if (titlePage === 'sure' || titlePage === 'sure+') { bigText('START OVER?', 34, 116, 18, '#fff', { grad: '#ffd0ea' }); ctx.font = DESC_F; ctx.fillStyle = '#fff'; ctx.fillText('the run you\'re on will be gone', 34, 132); }
+  titleItems().forEach((it, i) => {
+    const r = titleRow(i), sel = i === titleSel, slide = titlePage ? 1 : Math.max(0, Math.min(1, (titleIn - 6 - i * 3) / 10)), ox = Math.round((1 - slide) * (1 - slide) * -190);   // rows slide in, one after another
+    const up = it === 'CHECK FOR UPDATES', news = newerBuild && (up || it === 'OPTIONS');
+    const big = main || titlePage === 'options' && !(up && updText().length > 18);
     ctx.save(); ctx.translate(ox, 0);
-    const dx = uiButton('title' + it, r, it, sel);
-    ctx.restore();
-    ctx.font = '6px monospace';                                        // a small note beside some rows
-    let note = null, col = '#8bc34a';
-    if (it === 'CONTINUE') { const cp = slots()[newestSlot()]; if (cp) note = slotLine(cp)[1].split('   ')[0]; }
-    else if (it === 'ENDLESS' && endlessBest.wave) { note = 'best: wave ' + endlessBest.wave; col = '#ff6b35'; }
-    else if (it === 'TRAINING' && !SET.tutDone) { note = 'new here? start here'; col = '#ffd23f'; }
-    else if (it === 'CHALLENGES') { note = FEATS.filter(f => featHas(f.id)).length + '/' + FEATS.length + (MODS_DEF.some(m => modOn(m.id)) ? '   MODS ON' : ''); col = '#ffd23f'; }
-    if (note && slide >= 1 && titleCols()) {                          // two columns: the note goes inside the row, on the right
-      if (it === 'TRAINING') note = 'start here';
-      ctx.font = 'bold 8px monospace'; const lw = ctx.measureText(it).width; ctx.font = '6px monospace';
-      while (note.length > 3 && ctx.measureText(note).width > r.w - lw - 18) note = note.slice(0, -2) + '.';
-      ctx.fillStyle = sel ? '#1b1630' : col; ctx.textAlign = 'right'; ctx.fillText(note, r.x + r.w - 5 + dx, r.y + 10); ctx.textAlign = 'left';
-    }
-    else if (note && slide >= 1) { ctx.fillStyle = col; ctx.fillText(note, r.x + r.w + 10 + dx, r.y + 10); }
+    const dx = uiButton('title' + it, r, up ? updText() : it, sel, { size: big ? 16 : 8, align: main ? 'center' : null, col: it === 'START OVER' ? '#ff5252' : null });
+    ctx.textAlign = 'right'; ctx.font = 'bold 8px monospace'; ctx.fillStyle = sel ? '#1b1630' : '#ffd23f'; const by = r.y + Math.round(r.h / 2) + 3;
+    if (it === 'CHALLENGES') ctx.fillText(FEATS.filter(f => featHas(f.id)).length + '/' + FEATS.length, r.x + r.w - 7 + dx, by);
+    else if (it === 'ENDLESS' && endlessBest.wave) ctx.fillText('WAVE ' + endlessBest.wave, r.x + r.w - 7 + dx, by);
+    else if (up && upd.st === 'latest') { ctx.font = '6px monospace'; ctx.fillStyle = sel ? '#1b1630' : '#9d94bd'; ctx.fillText(buildLabel(BUILD), r.x + r.w - 6 + dx, by); }
+    if (news && (classTime >> 5) % 4) { ctx.fillStyle = '#000'; ctx.fillRect(r.x + r.w - 9 + dx, r.y - 3, 10, 10); ctx.fillStyle = '#8bc34a'; ctx.fillRect(r.x + r.w - 8 + dx, r.y - 2, 8, 8); }      // something newer is out
+    ctx.textAlign = 'left'; ctx.restore();
   });
-  ctx.font = '6px monospace'; ctx.fillStyle = '#6b6388';
-  ctx.fillText(isTouch() && !GP.active ? 'tap to choose' : titlePage ? 'up/down choose   enter select   esc back' : 'up/down choose   enter select', 34, LH - 10);
-  ctx.font = 'bold 7px monospace'; ctx.fillStyle = '#ffd23f'; ctx.textAlign = 'right';
-  if (best > 0 && !titlePage) ctx.fillText('BEST ' + String(best).padStart(6, '0'), LW - 12, 16);
-  ctx.textAlign = 'left';
-  drawUpdateBtn();
-  if (newerBuild && upd.st !== 'reopen') {                                     // there's a newer game out there
-    const b = UPDATE_BOX, on = (stateT >> 4) % 2;
-    ctx.fillStyle = on ? '#8bc34a' : '#689f38'; ctx.fillRect(b.x, b.y, b.w, b.h);
-    ctx.fillStyle = '#10200a'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
-    ctx.fillText('NEW VERSION READY!', b.x + b.w / 2, b.y + 11);
-    ctx.font = '6px monospace'; ctx.fillText('tap here to update', b.x + b.w / 2, b.y + 22);
-    ctx.textAlign = 'left';
-  }
 }
 
 /* the end of a run: him on the left, big, in a spotlight (flat on the floor, or showing off), the numbers on the
@@ -26319,7 +26246,7 @@ function boot() {
     if (state === 'levelup' && lvlCard) { closeTree(); return true; }
     if (paused) { togglePause(); return true; }
     if (state === 'play') { togglePause(); return true; }
-    if (state === 'title' && titlePage) { titlePage = null; titleSel = 0; return true; }
+    if (state === 'title' && titlePage) { titleBack(); return true; }
     if (state !== 'title') { state = 'title'; stateT = 0; M.play('title'); return true; }
     return false;
   };
@@ -26476,6 +26403,7 @@ function boot() {
     feats: () => ({ done: Object.keys(FEAT.done), st: FEAT.st, toasts: TOASTS.map(t => t.a), mods: MODS }),
     featGive: id => featDone(id),
     titleItems: () => titleItems(),
+    titleGo: it => { for (const p of [null, 'options', 'extras']) { titlePage = p; const i = titleItems().indexOf(it); if (i >= 0) { titleSel = i; return true; } } titlePage = null; titleSel = 0; return false; },      // open the page this row is on and stand on it (Enter then picks it)
     clean: v => { CLEAN_SHOT = !!v; },
     noProps: () => { props.length = 0; },
     addProp: (t, x, y) => { const o = makeProp(t, x, y); props.push(o); return props.length - 1; },
@@ -26601,7 +26529,7 @@ function boot() {
     lessonNext: () => { if (lesson && lesson.i >= 0) lesson.force = true; },
     fcam: () => ({ z: +FCAM.z.toFixed(3), x: Math.round(FCAM.x), y: Math.round(FCAM.y), on: FCAM.on, hold: FCAM.hold }),
     modSet: (id, v) => { MODS[id] = v; },
-    toTitle: () => { if (paused) togglePause(); endlessMode = false; tutorial = null; state = 'title'; stateT = 30; titleSel = 0; },
+    toTitle: () => { if (paused) togglePause(); endlessMode = false; tutorial = null; state = 'title'; stateT = 30; titleSel = 0; titlePage = null; },
     logEv: k => logEv(k),
     secret: () => { const o = props.find(q => q.secret); return { stage: stageOf(round), found: FEAT.secrets || [], total: secretTotal(), prop: o ? { x: o.x, y: o.y, type: o.type } : null, drop: pickups.filter(k => k.secret).length }; },
     breakSecret: () => { const o = props.find(q => q.secret); if (o) damageProp(o, 999, 1); },
@@ -26624,7 +26552,7 @@ function boot() {
     setCls: k => { CLS = k; },
     openTreeTab: t => { pendingPicks = Math.max(pendingPicks, 1); openTree(); if (ngPlus && t && !lvlCard.page) treePage(); },
     xp: n => gainXP(n),
-    oldSave: (lvl, skills) => putSlot(curSlot, { round: 2, cls: CLS, gear: {}, score: 100, hp: 100, seen: [], diff: SET.diff, at: Date.now(), skills, pas: { protein: 1 }, lvl, xp: 0, pts: 0, ng: false }),
+    oldSave: (lvl, skills) => putSave({ round: 2, cls: CLS, gear: {}, score: 100, hp: 100, seen: [], diff: SET.diff, at: Date.now(), skills, pas: { protein: 1 }, lvl, xp: 0, pts: 0, ng: false }),
     loadSlot: () => { continueRun(); },
     foeState: () => { const e = enemies.find(e => !e.dead && !e.crowd); return e ? { st: e.st, x: Math.round(e.x), y: Math.round(e.y), lrag: !!e.lrag, ang: e.lrag && e.lrag.sk ? +e.lrag.sk.ang.toFixed(2) : null, front: e.lrag && e.lrag.gu ? e.lrag.gu.front : null, f: e.f } : null; },
     killNear: v => { const e = enemies.find(e => !e.dead && !e.crowd); if (!e) return; e.x = player.x + player.face * 30; e.y = player.y; e.hp = 0; killEnemy(e); if (e.rag) { e.rag.vx = player.face * v; e.rag.vz = 4; e.rag.rotV = player.face * 0.25; e.rag.flail = 0.6; } },
@@ -26637,7 +26565,7 @@ function boot() {
     farFoe: dx => { const e = enemies.find(e => !e.dead && !e.crowd); if (e) { e.x = clamp(player.x + (player.x < (WALL_L + WALL_R) / 2 ? dx : -dx), WALL_L + 10, WALL_R - 10); e.y = player.y + 12; e.setState('stagger', 200); } },
     stunFoe: () => { const e = enemies.find(e => !e.dead && !e.crowd); if (e) { e.x = player.x + player.face * 22; e.y = player.y; e.setState('stagger', 120); } return !!e; },
     gait: () => ({ x: player.x, y: player.y, fr: playerFrame(player), off: player.gaitOff, st: player.st, d: player.stepD, cyc: strideOf(C().sheet, WALK6), run: strideOf(C().sheet, ['run0', 'run1', 'run2', 'run3']) }),
-    save: () => { saveCheckpoint(); return curSlot; },
+    save: () => { saveCheckpoint(); return 0; },
     trait: () => ({ zen: player.zenT, cad: player.cad, peace: player.peaceT, hp: player.hp, max: player.maxhp, barks: enemies.filter(e => e.bark).map(e => e.type + ': ' + e.bark.txt) }),
     hitFoe: n => { const e = enemies.find(e => !e.dead && !e.crowd); for (let i = 0; i < n; i++) addCombo(); return !!e; },
     barkNow: (kind) => { barkCool = 0; const e = enemies.find(e => !e.dead && !e.crowd); if (e) bark(e, kind || 'in', 1); return e && e.bark && e.bark.txt; },
