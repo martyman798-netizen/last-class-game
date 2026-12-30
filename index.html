@@ -4205,12 +4205,13 @@ function stepLive(e) {
     } else m.fid = null;
     if (!stand && !bike && e.gaitCyc) {                                             // walking: the body goes over each foot, shoulders against the hips
       const g = (e.stepD || 0) / e.gaitCyc * Math.PI * 2, run = clamp(Math.hypot(e.mvx || 0, e.mvy || 0), 0.3, 1.4);
-      if (wbase) { gt = gaitOf(e); let low = 0; for (let n = 0; n < 2; n++) { const o = gaitFoot(e, m, n, gt, GF[n]); m.gx[n] = o.x; m.gz[n] = o.z; m.ga[n] = o.a; if (o.on) low = Math.max(low, m.legL - Math.sqrt(Math.max(1, m.legL * m.legL - o.x * o.x))); }
-        const kc = clamp(m.legL / 18, 0.3, 1), mir = Math.cos(g), hold = /H\d$/.test(fr0) ? 0.4 : 1; crW = (low * 0.95 + 0.5) / kc; want += gt.l + Math.sin(g * 2) * 0.03; awW = mir * 0.42 * gt.sw * hold * Math.min(1, run + 0.2); twW = -mir * 0.8 * gt.tw; elA = -0.22 - Math.max(0, -mir) * 0.5 * hold; elB = -0.22 - Math.max(0, mir) * 0.5 * hold; look = -Math.sin(g * 2) * 0.05; pxW = -mir * 0.8; sbW = mir * 0.03; scW = 0.04; }
+      if (wbase) { gt = HURT.gait(e, gaitOf(e)); let low = 0; for (let n = 0; n < 2; n++) { const o = gaitFoot(e, m, n, gt, GF[n]); m.gx[n] = o.x; m.gz[n] = o.z; m.ga[n] = o.a; if (o.on) low = Math.max(low, m.legL - Math.sqrt(Math.max(1, m.legL * m.legL - o.x * o.x))); }
+        const kc = clamp(m.legL / 18, 0.3, 1), mir = Math.cos(g), hold = /H\d$/.test(fr0) ? 0.4 : 1; crW = (low * 0.95 + 0.5) / kc; want += gt.l + Math.sin(g * 2) * 0.03; awW = mir * 0.42 * gt.sw * hold * Math.min(1, run + 0.2); twW = -mir * 0.8 * gt.tw; elA = -0.22 - Math.max(0, -mir) * 0.5 * hold; elB = -0.22 - Math.max(0, mir) * 0.5 * hold; look = -Math.sin(g * 2) * 0.05; pxW = -mir * 0.8; if (gt.limp) { want += Math.max(0, mir) * 0.13; crW += Math.max(0, mir) * 2.4; } sbW = mir * 0.03; scW = 0.04; }
       else { crW = (0.5 - 0.5 * Math.cos(g * 2)) * 2.4 * Math.min(1, run + 0.3); want += Math.sin(g) * 0.06; armA = Math.sin(g) * 0.3 * Math.min(1, run + 0.2); elA = -0.3 - Math.max(0, Math.sin(g)) * 0.35; elB = -0.3 - Math.max(0, -Math.sin(g)) * 0.35; look = -Math.cos(g * 2) * 0.03; }
     }
     if (bike) { want += Math.sin(t * 0.11 + m.ph) * 0.045; look += Math.sin(t * 0.06 + m.ph) * 0.12; }
     if (tired) { want += 0.13; crW += 2; look += 0.16; wsx += Math.sin(t * 0.13 + m.ph) * 0.026; armA -= 0.12; elA *= 0.3; elB *= 0.3; }                // worn out: bent over, blowing hard
+    const po = HURT.pose(e, t, stand, HURT.PO); want += po.lean; crW += po.cr; look += po.look; HURT.arms(m, po, !e.hasToken);
     if (e.hasToken) want += 0.05;                                                 // about to come at you
   }
   if (tele) { const kk = lvEase(Math.min(1, k * 1.3)); elA = elB = -0.65 * kk; crW = (big ? 4.2 : 2.4) * kk; pxW = -(big ? 2.4 : 1.4) * kk; if (last3) { elA = elB = -0.2; crW *= 0.5; } }      // loaded: knees bent, fists cocked
@@ -4219,7 +4220,7 @@ function stepLive(e) {
   else if (e.st === 'stagger') { crW = 3.4 + Math.sin(t * 0.19 + m.ph) * 2; pxW = Math.sin(t * 0.11 + m.ph) * 3; elA = 0.25; elB = 0.35; look = Math.sin(t * 0.13 + m.ph) * 0.3; armA = Math.sin(t * 0.15) * 0.2; }     // jelly legs
   else if (e.st === 'hurt') { crW = 2; elA = -0.5; elB = -0.35; }
   else if (e.st === 'eblock') { crW = 2.6; elA = elB = -0.45; }
-  if (!calm) m.fid = null;
+  if (!calm) { m.fid = null; if (m.hang || m.hold) HURT.arms(m, HURT.PO, false); }
   // ---- the back: arches into a wind-up, whips through the blow, sinks when they're tired, and breathes; the shoulders turn with it
   if (tele) { const kk = lvEase(Math.min(1, k * 1.25)); sbW = 0.07 * kk; scW = (big ? -0.3 : -0.2) * kk; twW = -1.5 * kk; if (last3) { scW = 0.05; twW = 0.4; } }
   else if (act) { const deep = mv.dmg || mv.shots ? 1 : 0.4; sbW = 0.05 * deep; scW = (big ? 0.24 : 0.17) * deep; twW = 1.7 * deep; if (mv.flex || mv.special) { scW = -0.14; sbW = Math.sin(t * 0.5) * 0.06; twW = Math.sin(t * 0.5); } }
@@ -4248,6 +4249,7 @@ function stepLive(e) {
   m.pv = (m.pv + (pxW - m.px) * 0.16) * 0.7; m.px = clamp(m.px + m.pv, -8, 7); m.cv = (m.cv + (crW - m.cr) * (act ? 0.3 : 0.17)) * 0.7; m.cr = clamp(m.cr + m.cv, -1.5, 9);
   m.sv = (m.sv + (wsx - m.sx) * 0.3) * 0.62; m.sx = clamp(m.sx + m.sv, -0.12, 0.16);
   const jolt1 = m.cv - cr0, sf = softOf(e); m.jgv = (m.jgv - m.jg * 0.16 + jolt1 * 0.035 * sf + Math.abs(m.pv) * 0.006 * sf) * 0.86; m.jg = clamp(m.jg + m.jgv, -0.2, 0.26); m.hy = clamp(m.hy * 0.6 - m.cv * 0.5, -2.4, 2.4); m.hsv = (m.hsv - m.hs * 0.2 + jolt1 * 0.012) * 0.8; m.hs = clamp(m.hs + m.hsv, -0.12, 0.14);      // belly, cheeks, chin: everything soft comes after
+  HURT.live(e, m, jolt1, dl, clamp(m.pv * 0.5 + m.lxv * 0.5, -3, 3) - (m.axP || 0)); m.axP = clamp(m.pv * 0.5 + m.lxv * 0.5, -3, 3);
   m.lxv = (m.lxv + (wlx - m.lx) * 0.25) * 0.6; m.lx = clamp(m.lx + m.lxv, -7, 9);
   stepFeetLive(e, m, f, N, walk && !stand);
   m.fr = fr; m.face = f; m.st = e.st;
@@ -4290,9 +4292,9 @@ function hitPlace(mv) {
   return q || (mv.name === 'l2' || mv.name === 'dash' ? 'gut' : /^air/.test(mv.name || '') ? 'head' : 'head');
 }
 function liveHit(e, mv, dmg, dir) {
-  const m = e.mo; if (!m || LIVE_OFF) return; m.hp = e.hp; if (m.demon) { JOHN.hurt(e, hitPlace(mv), dir, clamp(0.55 + dmg / 34, 0.6, 1.5)); return; }
+  HURT.took(e, mv, dmg); const m = e.mo; if (!m || LIVE_OFF) return; m.hp = e.hp; if (m.demon) { JOHN.hurt(e, hitPlace(mv), dir, clamp(0.55 + dmg / 34, 0.6, 1.5)); return; }
   const s = dir * (e.face || 1), big = (mv.dmg || 0) > 12, p = clamp(0.55 + dmg / 34, 0.6, 1.5) / Math.pow(massOf(e), 0.22) * (LV_FLAT[e.sprName] || 1), at = hitPlace(mv), wob = rnd(-1, 1);
-  m.blow = big ? 26 : 14; m.fid = null; m.lastHit = at;
+  m.blow = big ? 26 : 14; m.fid = null; m.lastHit = at; HURT.hit(e, at, p);
   if (at === 'head') { m.hd += s * 0.26 * p; m.hv += s * 0.17 * p; m.lean += s * 0.07 * p; m.lv += s * 0.075 * p; m.px += s * 0.8 * p; m.pv += s * 0.5 * p; m.cv += 0.6 * p; m.scv += s * 0.13 * p; m.twv += (wob > 0 ? 1 : -1) * 0.7 * p; m.hsv += 0.05 * p; }
   else if (at === 'chin') { m.scv -= 0.15 * p; m.sbv -= 0.05 * p; m.hsv -= 0.06 * p; m.hd -= Math.abs(0.34 * p); m.hv -= 0.14 * p; m.lean -= 0.1 * p; m.lv -= 0.08 * p; m.cr -= 1.5 * p; m.cv -= 0.8 * p; m.sv -= 0.03; }
   else if (at === 'gut') { m.sbv += 0.14 * p; m.scv += 0.17 * p; m.jgv -= 0.07 * p; m.px += s * 2.6 * p; m.pv += s * 1.9 * p; m.lean -= s * 0.13 * p; m.lv -= s * 0.08 * p; m.hd -= s * 0.1 * p; m.hv -= s * 0.09 * p; m.cv += 1.5 * p; m.sv += 0.03 * p; m.ev -= 0.3 * p; m.ev2 -= 0.3 * p; }
@@ -4450,14 +4452,14 @@ function drawLive(e, name, x, y, mode) {
   const sp = e.t && e.t.bike || rough && !m.blow ? null : spineCut(bx, at.li.body, N), ns = sp ? sp.length : 0, tilt = lvQ(m.lean) + (sp ? m.sb + m.sc : 0);
   mTurn(LVK[0], LVB, hx, hy, lvQ(sp ? m.lean * 0.42 : m.lean), 1, 1); LVK[0][4] += LVB[2] * up + LVB[0] * hipX; LVK[0][5] += LVB[3] * up + LVB[1] * hipX;
   for (let j = 0; j < ns; j++) mTurn(LVK[j + 1], LVK[j], hx, dy + sp[j] * S, lvF(m.lean * 0.58 / ns + (ns === 1 ? m.sb + m.sc : j === 0 ? m.sb : j === ns - 1 ? m.sc : 0)), 1, 1);
-  if (sp) for (let j = 0; j <= ns; j++) { const f = j === ns ? 1 + m.br - Math.abs(m.tw) * 0.05 : j <= 1 ? 1 + m.jg * (j ? 1 : 0.6) : 1; if (Math.abs(f - 1) > 0.008) mTurn(LVD[j], LVK[j], hx, dy + (sp[j] || sp[ns - 1]) * S, 0, f, 1); else LVD[j].set(LVK[j]); }
+  if (sp) for (let j = 0; j <= ns; j++) { const f = j === ns ? 1 + m.br - Math.abs(m.tw) * 0.05 : j <= 1 ? 1 + m.jg * (j ? 1 : 0.6) : 1; if (HURT.belly(LVD[j], LVK[j], m, e, j, ns, hx, dy + (sp[j] || sp[ns - 1]) * S, (bx[at.li.body * 4 + 2] - bx[at.li.body * 4]) * S * 0.5)) continue; if (Math.abs(f - 1) > 0.008) mTurn(LVD[j], LVK[j], hx, dy + (sp[j] || sp[ns - 1]) * S, 0, f, 1); else LVD[j].set(LVK[j]); }
   LVU.set(LVK[ns]); const top = i => { if (!sp || i > 3) return LVK[ns]; let k = 0; while (k < ns && N[i][1] < sp[k] + 0.5) k++; return LVK[k]; };
   const limb = (o, i, r) => { const q = N[i]; if (!q) { o.set(i === 2 || i === 3 ? LVB : LVU); return; } const P = i === 2 || i === 3 ? LVB : top(i);
     const X = dx + q[0] * S, Y = dy + q[1] * S, k = i === 4 && BIGHEAD ? 1.7 : 1;
     if (i === str && stretch !== 1) { const A = q[2] / 100; mTurn(o, P, X, Y, r + A, stretch, 1 / Math.sqrt(stretch)); LVT.set(o); mTurn(o, LVT, X, Y, -A, 1, 1); }
     else if (r || k !== 1 || i === 4 && m.hs) mTurn(o, P, X, Y, r, k * (i === 4 ? 1 + m.hs * 0.6 : 1), k * (i === 4 ? 1 - m.hs : 1)); else o.set(P);
     if (i < 2) { const u = m.tw * (i ? -1.5 : 1.5), w = -m.br * 22; o[4] += P[0] * u + P[2] * w; o[5] += P[1] * u + P[3] * w; } else if (i === 4) { const u = m.tw * 0.8, w = m.hy; o[4] += P[0] * u + P[2] * w; o[5] += P[1] * u + P[3] * w; } };
-  for (let i = 0; i < 5; i++) limb(LVM[i], i, i === str && aim ? lvQ(m.of[i] - tilt * 0.75) : i === 4 ? lvQ(m.hd - (sp ? (m.sb + m.sc) * 0.7 : 0)) : i < 2 ? lvQ(m.of[i] + m.ar * (i ? 0.8 : 1) + (i ? -m.aw : m.aw)) : lvQ(m.of[i] - m.lean * 0.12 * (i === 2 ? 1 : -1)));
+  for (let i = 0; i < 5; i++) limb(LVM[i], i, i === str && aim ? lvQ(m.of[i] - tilt * 0.75) : i === 4 ? lvQ(m.hd - (sp ? (m.sb + m.sc) * 0.7 : 0)) : i < 2 ? lvQ(HURT.arm(m, i, N, m.of[i] + m.ar * (i ? 0.8 : 1) + (i ? -m.aw : m.aw), tilt)) : lvQ(m.of[i] - m.lean * 0.12 * (i === 2 ? 1 : -1)));
   const ox = dx - AT_PAD * S, oy = dy - AT_PAD * S;
   // knees, ankles, elbows, wrists: the legs reach from the moving hips to feet that stay put, the forearms trail behind
   LVC[0] = LVC[1] = LVC[2] = LVC[3] = null; const long = LONGARM.test(e.sprName);
@@ -4465,7 +4467,7 @@ function drawLive(e, name, x, y, mode) {
     if (!N[i] || (miss && miss.has(LV_LIMBS[i]))) continue; const li = at.li[LV_LIMBS[i]], C = limbCut(bx, li, N, i, long); if (i === str && aim) { if (C && m.strT > 4 && i < 2) { bendChain(LVS[i], C, -0.24 * (m.strT - 4), 0.2, dx, dy); LVC[i] = C; } continue; }
     if (!C) { if (i > 1) { LVM[i][4] += LVB[2] * up + LVB[0] * hipX; LVM[i][5] += LVB[3] * up + LVB[1] * hipX; } continue; }
     const q = N[i], X = dx + q[0] * S, Y = dy + q[1] * S, nh = C[9] ? 2 : 1;
-    if (i < 2) { const b = lvQ((i ? m.el2 : m.el) / nh), w = lvQ(i ? m.wr2 : m.wr); if ((Math.abs(b) > 0.05 || Math.abs(w) > 0.09) && !(e.t.stiff)) { bendChain(LVS[i], C, b, w, dx, dy); LVC[i] = C; } continue; }
+    if (i < 2) { const b = lvQ(HURT.elbow(m, i, i ? m.el2 : m.el) / nh), w = lvQ(i ? m.wr2 : m.wr); if ((Math.abs(b) > 0.05 || Math.abs(w) > 0.09) && !(e.t.stiff)) { bendChain(LVS[i], C, b, w, dx, dy); LVC[i] = C; } continue; }
     const n = i - 2, vX = (C[4] - q[0]) * S, vY = (C[5] - q[1]) * S, r0 = m.of[i] - m.lean * 0.12 * (i === 2 ? 1 : -1), c0 = Math.cos(r0), s0 = Math.sin(r0), air = (e.airY || 0) > 3, g = GF[n];
     let fx = vX * c0 - vY * s0 + m.fo[n], fy = vX * s0 + vY * c0 - m.fl[n], fa = 0; if (wk > 0) { fx = lin(fx, m.gx[n] + (n ? -1 : 1), wk); fy = lin(fy, vY - m.gz[n], wk); fa = m.ga[n] * wk; }
     const tx = fx - hipX, ty = fy - up, L = Math.hypot(vX, vY), D = air ? L * 0.86 : Math.hypot(tx, ty), k = Math.min(1, D / L), A0 = Math.atan2(vY, vX), r = Math.atan2(ty, tx) - A0, st2 = D > L ? Math.min(1.18, D / L) : 1;      // (too far: the leg stretches a touch)
@@ -4475,9 +4477,9 @@ function drawLive(e, name, x, y, mode) {
     const foot = air ? 0.35 : clamp(-(r - ofs + h * nh) * 0.85 + fa, -1.1, 1.1); h = lvF(h); if (h > 0.06 || Math.abs(foot) > 0.09) { bendChain(LVS[i], C, h, lvF(foot), dx, dy); LVC[i] = C; }      // (the sole stays flat on the floor)
   }
   if (M.hooks && DC === ctx && Math.abs(x - e.x) < 60) { const HK = M.hooks[name] || M.hooks.idle0; if (HK) livePins(HK, m, T, dx, dy, sp); }
-  const put = (im, k, t) => { DC.setTransform(t[0], t[1], t[2], t[3], t[4], t[5]); atBlit(at, im, fi, at.li[k], ox, oy); };
+  const put = (im, k, t) => { DC.setTransform(t[0], t[1], t[2], t[3], t[4], t[5]); atBlit(at, im, fi, at.li[k], ox, oy); }, hk = rough || BIGHEAD || (miss && miss.has('head')) ? 0 : HURT.head(e, m, bx, at.li.head, dx, dy, LVM[4]);
   const all = im => { for (const k of DRAW_ORDER) { if (at.li[k] === undefined || (miss && miss.has(k))) continue; const i = LV_I[k];
-    if (k === 'body') { if (sp) atSpine(at, im, fi, at.li.body, ox, oy, sp, LVD); else put(im, k, LVK[0]); continue; } const C = i > 3 ? null : LVC[i]; if (C) atBend(at, im, fi, at.li[k], ox, oy, C, LVS[i]); else put(im, k, LVM[i]); } };
+    if (k === 'body') { if (sp) atSpine(at, im, fi, at.li.body, ox, oy, sp, LVD); else put(im, k, LVK[0]); continue; } if (i === 4 && hk) { HURT.headDraw(hk, at, im, fi, at.li.head, ox, oy); continue; } const C = i > 3 ? null : LVC[i]; if (C) atBend(at, im, fi, at.li[k], ox, oy, C, LVS[i]); else put(im, k, LVM[i]); } };
   const ink = INKME && (!mode || mode === 'red' || mode === 'white'), ga = DC.globalAlpha;
   // the smear: where the striking limb just was
   if (!mode && m.strT > 2 && str >= 0 && INKME && Math.abs(m.pa[str] - m.of[str]) > 0.12 && !(miss && miss.has(LV_LIMBS[str]))) {
@@ -4491,6 +4493,7 @@ function drawLive(e, name, x, y, mode) {
     if (flat && !miss) { const u = LVK[ns >> 1]; DC.setTransform(u[0], u[1], u[2], u[3], u[4], u[5]); drawNeonRims(set.f[name], e.face, dx, dy, M.w * S, M.h * S); }
   }
   all(atl(at, mode ? bodyKey(mode) : INKME ? bodyKey() : 'p'));
+  if (!mode || mode === 'red') HURT.draw(e, name, N, dx, dy, (k, y) => { if (k !== 'body') return LVM[LV_I[k]]; if (!sp) return LVK[0]; let j = 0; while (j < ns && y < sp[j]) j++; return LVD[j]; });
   if (m.bk > 0 && m.bk < 7 && (!mode || mode === 'red') && N[8] && N[8].length && !(miss && miss.has('head'))) {          // they blink
     const t = LVM[4], E = N[8]; DC.setTransform(t[0], t[1], t[2], t[3], t[4], t[5]); for (let q = 0; q < E.length; q += 5) { const w = (E[q + 2] - E[q]) * S, h = (E[q + 3] - E[q + 1]) * S; DC.fillStyle = E[q + 4]; DC.fillRect(dx + E[q] * S, dy + E[q + 1] * S, w, m.bk < 2 || m.bk > 5 ? h / 2 : h); if (h > S && m.bk > 1 && m.bk < 6) { DC.fillStyle = '#1c1020'; DC.fillRect(dx + E[q] * S, dy + E[q + 3] * S - S, w, S); } }
   }
@@ -4531,7 +4534,13 @@ function skelAtlas(e, mode, sk, rig) {
     if (k === 'body') { if (e.fold) foldBody(at, im, fi, rig, e, sk, put); else if (sp) atSpine(at, im, fi, at.li.body, -(rig.tcx + AT_PAD) * S, -(rig.tcy + AT_PAD) * S, sp, LVK); else put(im, k, e.x, e.y - sk.cz, sk.ang, rig.tcx, rig.tcy); continue; }
     for (let i = 0; i < rig.limbs.length; i++) { const l = rig.limbs[i], q = sk.L[i]; if (l.k === k && q.X !== null) { const rot = q.th - (f === 1 ? l.a0 : Math.PI - l.a0); if (!bend(im, k, LV_I[k], q.X, q.Y, rot, l.px, l.py)) put(im, k, q.X, q.Y, rot, l.px, l.py); break; } } } };
   if (INKME && (!mode || mode === 'red' || mode === 'white') && !BIGHEAD) all(atl(at, 'k'));
-  all(atl(at, mode ? bodyKey(mode) : e.dead && e.deadT > 16 && !CALM.S.off && !e.drag && player.st !== 'finish' ? 'd' : 'p')); DC.setTransform(T); return true;
+  all(atl(at, mode ? bodyKey(mode) : e.dead && e.deadT > 16 && !CALM.S.off && !e.drag && player.st !== 'finish' ? 'd' : 'p'));
+  if (e.hz && (!mode || mode === 'red') && !e.fold && !(e.dead && e.deadT > 200)) {          // (the marks stay on them on the floor)
+    const D = [-rig.tcx * S, -rig.tcy * S]; const G = HURT.geo(FS[e.sprName], rig.fname, N, e.sprName), M = k => { if (k === 'body') { mat(LVT, e.x, e.y - sk.cz, sk.ang); LVT2.set(LVT); LVT2[4] += LVT[0] * D[0] + LVT[2] * D[1]; LVT2[5] += LVT[1] * D[0] + LVT[3] * D[1]; return LVT2; }
+      for (let i = 0; i < rig.limbs.length; i++) { const l = rig.limbs[i], q = sk.L[i]; if (l.k !== k || q.X === null) continue; mat(LVT, q.X, q.Y, q.th - (f === 1 ? l.a0 : Math.PI - l.a0)); LVT2.set(LVT); LVT2[4] -= (LVT[0] * l.px + LVT[2] * l.py) * S; LVT2[5] -= (LVT[1] * l.px + LVT[3] * l.py) * S; return LVT2; } LVT2.fill(0); return LVT2; };
+    if (G) HURT.draw(e, rig.fname, N, 0, 0, M, true);
+  }
+  DC.setTransform(T); return true;
 }
 
 // where a limb joins the body, in world space, for the frame being shown
@@ -4759,7 +4768,7 @@ function playerFrame(p) {
 }
 
 function drawPlayerFrame(p, x, y, mode) {
-  drawCharFrame(state === 'title' || state === 'select' ? 'instructor' : playerSheet(), playerFrame(p), x, y, p.face, mode, 0);
+  drawCharFrame(state === 'title' || state === 'select' ? 'instructor' : playerSheet(), playerFrame(p), x, y, p.face, mode, 0); HURT.mine(p, x, y, mode);
 }
 
 /* ====================== DISMEMBERMENT ======================
@@ -9073,7 +9082,7 @@ function guardChance(e) {
   if (e.crowd) return 0;                    // in a hurry, not on guard
   if (e.t.elite) g += 0.12;
   if (e.t.boss) g += 0.1;
-  return Math.min(0.62, g + TEMPER.guard(e));
+  return Math.min(0.62, g + TEMPER.guard(e)) * HURT.guard(e);
 }
 // returns true if they blocked it
 function enemyGuard(e, mv) { if (e.lateNo) return false;
@@ -9124,7 +9133,7 @@ function playerHit(e, mv) {
               * (e.st === 'air' ? 1 + perk('juggleK') : 1) * (p0.pkT > 0 ? 1 + perk('pkK') : 1) * (p0.wkT > 0 ? 1 + perk('wkK') : 1) * (e.brokenT > 0 ? 1.5 : 1);
   const mom = passives.sub_sprint && classTime - (p0.lastRun || -99) < 30 ? 1.3 : 1;
   const after = (p0.afterT > 0 && passives.afterimage ? 1.4 : 1) * mom; if (after > 1) { p0.afterT = 0; say(e.x, e.y - 60, 'AFTERIMAGE', '#c5e1a5'); logEv('afterimage'); }
-  const mult = WRONG.guard(e) * comboMult() * C().dmg * classK(p0, mv) * classDmg(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1) * TEMPO.hits() * itemK(e, mv);
+  const mult = WRONG.guard(e) * comboMult() * C().dmg * classK(p0, mv) * classDmg(p0, mv) * (1 + perk('dmg')) * rage * fury * kick * gearK * after * (absurd('stylengine') ? 1 + styleRank() * 0.15 : 1) * TEMPO.hits() * HURT.myHits() * itemK(e, mv);
   if (!p0.furyT) {                                    // hits fill the fury meter
     p0.fury = Math.min(100, p0.fury + (mv.dmg > 12 ? 7 : 3.6) * (1 + perk('furyK')));
     if (p0.fury >= 100) enterFury(p0);
@@ -9399,7 +9408,7 @@ function tauntPay(p) {
   if (near.length >= 3) featDone('showoff'); FOLK.taunt(p);
 }
 // in the Wrong Gym a hit does less, but it leaves THE SICKNESS behind (wrong.js)
-function hitPlayer(e, mv) { if (e && e.bust && e.bust.arm) mv = Object.assign({}, mv, { dmg: mv.dmg * MORTAL.soft(e) }); const r = hitPlayerW(e, mv); if (r === 'hit') FOLK.hurt(); return r; }
+function hitPlayer(e, mv) { if (e && e.bust && e.bust.arm) mv = Object.assign({}, mv, { dmg: mv.dmg * MORTAL.soft(e) }); const sf = HURT.soft(e), h0 = player.hp; if (sf < 1) mv = Object.assign({}, mv, { dmg: mv.dmg * sf }); const r = hitPlayerW(e, mv); if (r === 'hit') { FOLK.hurt(); HURT.me(mv, h0 - player.hp); } return r; }
 function hitPlayerW(e, mv) { FEEL.S.me = 1; if (!WRONG.sickOn(mv)) return hitPlayer0(e, mv); const r = hitPlayer0(e, Object.assign({}, mv, { dmg: mv.dmg * WRONG.SICK.dmg, frac: (mv.frac || 0) * WRONG.SICK.dmg })); WRONG.infect(r, mv); return r; }
 function hitPlayer0(e, mv) {
   const p = player;
@@ -9638,7 +9647,7 @@ function updatePlayer() {
       }
     });
   }
-  if (p.st !== 'block') p.stam = Math.min(p.maxstam, p.stam + HANDS.regen(p, regen));
+  if (p.st !== 'block') p.stam = Math.min(p.maxstam, p.stam + HANDS.regen(p, regen) * HURT.myBreath());
   else p.stam = Math.min(p.maxstam, p.stam + 0.06);
 
   /* ---------- input ---------- */
@@ -9907,7 +9916,7 @@ function updatePlayer() {
     if (!running && Math.abs(iy) > Math.abs(ix) * 1.3) p.view = iy < 0 ? 'back' : 'front';
     else p.view = 'side';
     const wind = T.charging && p.charge > 0 ? 0.45 : 1;      // you shuffle while winding up a heavy
-    const spd = (p.sticky ? 0.6 : 1) * C().speed * TEMPO.feet() * (1 + (p.cad || 0) * 0.01) * (1 + perk('speed') + (passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)) * (running ? C().runK * (1 + perk('run')) : 1);
+    const spd = (p.sticky ? 0.6 : 1) * C().speed * TEMPO.feet() * HURT.mySpeed() * (1 + (p.cad || 0) * 0.01) * (1 + perk('speed') + (passives.r_lap && p.hp < p.maxhp * 0.35 ? 0.15 : 0)) * (running ? C().runK * (1 + perk('run')) : 1);
     let gait = 1;
     if (wind === 1) {                                         // slowest as a foot lands, quickest as the other swings through
       const cyc = strideOf(C().sheet, running ? RUN4 : WALK6), ph = ((p.stepD || 0) % cyc) / cyc;
@@ -11006,7 +11015,7 @@ function steerEnemy(e, dx, dy, dist) {
 
   const mx = tx - e.x, my = ty - e.y;
   const m = Math.hypot(mx, my * 2);
-  const sp = e.t.speed * TEMPER.pace(e) * (WIN && !e.t.boss && !e.crawl ? TEMPO.on() && !e.t.husk ? 1.5 : 1.28 : 1) * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
+  const sp = e.t.speed * TEMPER.pace(e) * HURT.speed(e) * (WIN && !e.t.boss && !e.crawl ? TEMPO.on() && !e.t.husk ? 1.5 : 1.28 : 1) * (e.hasToken ? (e.t.boss ? 1.5 : 1.9) : 1.08) * (e.crawl ? 0.32 : e.hop ? 0.58 : 1) * (e.hobbleT > 0 ? 0.55 : 1) * (e.hypeT > 0 ? 1.3 : 1) * (e.t.kite && !e.hasToken ? 1.25 : 1);
   if (e.feintT > 0) e.x += sgn(p.x - e.x) * (e.feintT > 10 ? 1.7 : -1.3);     // the fake: a sharp step in, then back out
   if (e.sideT > 0) { e.sideT--; e.y = clamp(e.y + e.sideV, DEPTH_TOP + 1, FLOOR_BOT - 1); e.sideV *= 0.9; }   // dodge step out of the lane
   if (m > 4) {
@@ -11343,7 +11352,7 @@ function updateEnemy(e) {
         if (more === 'rest') break;
         if (more) e.queue = more;
         if (e.queue.length) startEMove(e, e.queue.shift());
-        else { e.setState('idle'); e.hasToken = false; e.cool = e.t.boss ? bossRest(e) : WIN ? rnd(6, 18) : rnd(10, 28); if (e.punT > classTime) e.cool = Math.max(e.cool, 30); e.vx -= e.face * 2.2; e.pauseT = 0; TEMPER.after(e); }   // swing done: back out of range
+        else { e.setState('idle'); e.hasToken = false; e.cool = e.t.boss ? bossRest(e) : (WIN ? rnd(6, 18) : rnd(10, 28)) * HURT.rest(e); if (e.punT > classTime) e.cool = Math.max(e.cool, 30); e.vx -= e.face * 2.2; e.pauseT = 0; TEMPER.after(e); }   // swing done: back out of range
       }
       break;
     }
@@ -11597,7 +11606,7 @@ function update() {
   }
 
   if ((!(witchT > 0) || classTime % 3 === 0) && !FEEL.frozen()) stepShots();
-  stepPickups(); stepParts(); stepFX(); stepItems(); stepTraits(); stepChamps(); stepMotion(); stepDepth(); stepFeet(player, true); enemies.forEach(e => { if (massOf(e) < 2.2) stepFeet(e, false); }); if (!FEEL.frozen()) stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
+  stepPickups(); stepParts(); stepFX(); stepItems(); stepTraits(); stepChamps(); HURT.step(); stepMotion(); stepDepth(); stepFeet(player, true); enemies.forEach(e => { if (massOf(e) < 2.2) stepFeet(e, false); }); if (!FEEL.frozen()) stepBossHZ(); stepArts(); stepBlood(); stepGibs(); stepProps(); stepLoot(); stepWreck(); stepRaid(); stepAbsurd(); stepWarm(); stepLowHP(); stepHUD(); stepFeats();
   FEEL.rest();
   // a level up never stops a fight: the tree waits until nobody is left standing, then opens
   calmT = enemies.some(e => !e.dead && !e.crowd && !e.leaving) ? 0 : calmT + 1;
@@ -21498,6 +21507,145 @@ const TEMPO = (() => {
   return { S, on, rank, hands, hits, feet, art, stale, told, rest, cap, gap, xp, more, reads, came, holds, room, step, push, gone, draw, deflect, earned, back, string, busy, soft, mine };
 })();
 
+/* ============================== FLESH ==============================
+   The owner: "visibly hurt enemies ... make them and me weaker too so it feels more realistic", and: "by physics i mean like the fat guy in the burger shop having jiggle animations on his stomach, stuff like that applied to different characters".
+     WHERE YOU HIT THEM SHOWS   `took` adds up what each place got (head, gut, leg, arm) as a share of their health. Head: a black eye, then it swells shut and the nose bleeds, then a bump. Gut / arm / leg: torn clothes, bruises.
+     AND IT COUNTS              (regulars; bosses have MORTAL) leg = limps, slower; arm = hangs, hits softer; gut = holds it, longer breaks; head = woozy, blocks less.
+     FACES                      brows down when they swing, eyes squeezed shut when it hurts, wide and sweating when they're nearly done: no need to look at the bar.
+     HIM TOO                    his face and shirt follow his health and clean up when he's healed. A heavy one he didn't block can leave ONE sore spot (`p.inj`: leg, arm, ribs) until the room is clear or he heals.
+     JIGGLE                     `JIG` = what's soft on whom: b belly, top = tall hats / hair (floppy, in slices), back = hair behind, low = beards, jowls, jaws. Springs in `live`, drawn as slices of the same sheet (no pictures of their own).
+   Marks are worked out once per frame from that frame's own pixels (`geo`), so they never float beside a face. Blood off = no blood. Never on the kid; the police only get bruises. Nothing on husks and DEMON JOHN (they're beyond that). */
+const HURT = (() => {
+  const S = { force: false, off: false }, on = () => (S.force || !cardsOff) && !lesson && !tutorial, base = n => n.replace(/^(z|m[123])_/, '');
+  const LV = { head: [0.1, 0.28, 0.5], gut: [0.18, 0.4], leg: [0.12, 0.26], arm: [0.12, 0.26] }, TOLD = { leg: 'SORE LEG: SLOWER', arm: 'SORE ARM: HITS SOFTER', gut: 'WINDED: LONGER BREAKS', head: 'WOOZY: BLOCKS LESS' };
+  const can = e => e && e.t && !e.t.kid && !e.t.husk && !e.crowd && e.type !== 'demon' && e.type !== 'empty' && e.t.role !== 'dummy' && !e.t.bike, blood = e => gore && !e.t.noGore && !e.t.kid;
+  const lv = (e, k) => { const z = e.hz; if (!z) return 0; const b = e.bust && e.bust[k] ? 2 : 0, L = LV[k]; let n = 0; while (n < L.length && z[k] >= L[n]) n++; return Math.max(b, n); };
+  function took(e, mv, dmg) {
+    if (!can(e) || !e.maxhp) return; let at = hitPlace(mv); if (at === 'chin') at = 'head'; const z = e.hz || (e.hz = { head: 0, gut: 0, leg: 0, arm: 0, s: (e.id || 0) % 3 }), big = (mv.dmg || 0) > 12;
+    if (at === 'head' && Math.random() < (big ? 0.3 : 0.16)) at = 'arm'; const a = lv(e, at), kk = e.t.boss ? 1.6 : 1; z[at] += dmg / e.maxhp * kk; const b = lv(e, at); if (b > a && b === 2 && on() && !e.t.boss && e.hp > 0) weak(e, at);
+  }
+  function weak(e, at) { logEv('sore-' + at); const T = SET.sore || (SET.sore = {}); if ((T[at] || 0) >= 2 || FB.msg && FB.msg.life) return; T[at] = (T[at] || 0) + 1; saveSet(); FB.msg = { txt: TOLD[at], col: '#ffb3a0', big: true, t: 0, life: 130 }; }
+  const reg = e => on() && e.hz && !e.t.boss, speed = e => reg(e) ? [1, 0.88, 0.66][lv(e, 'leg')] : 1, soft = e => e && e.hz && reg(e) && lv(e, 'arm') > 1 ? 0.72 : 1, rest = e => reg(e) && lv(e, 'gut') > 1 ? 1.7 : 1, guard = e => reg(e) && lv(e, 'head') > 1 ? 0.45 : 1;
+  /* ---------- how they stand ---------- */
+  function pose(e, t, stand, o) {                                // o = { lean, cr, el, el2, look, hang } on top of whatever they were doing
+    o.lean = o.cr = o.look = o.hang = o.hold = 0; if (!e.hz) return o; const g = lv(e, 'gut'), l = lv(e, 'leg'), a = lv(e, 'arm'), h = lv(e, 'head');
+    if (g > 1 && !e.kit) { o.hold = 1; o.lean += 0.09; o.cr += 0.8; } if (a > 1) o.hang = 1; if (l > 1 && stand) { o.cr += 1.6 + Math.sin(t * 0.05) * 0.4; o.lean += 0.05; } if (h > 1 && stand) { o.look += Math.sin(t * 0.045) * 0.16; o.lean += Math.sin(t * 0.045 + 0.8) * 0.04; } return o;
+  }
+  const PO = {}, LIMP = new Map();
+  function arms(m, o, calm) { m.hang = (m.hang || 0) + ((calm && o.hang ? 1 : 0) - (m.hang || 0)) * 0.16; m.hold = (m.hold || 0) + ((calm && o.hold ? 1 : 0) - (m.hold || 0)) * 0.16; if (m.hang < 0.02) m.hang = 0; if (m.hold < 0.02) m.hold = 0; }
+  function arm(m, i, N, r, tilt) { if (i === 1 && m.hang) return lin(r, wrapA(1.62 - N[1][2] / 100) - tilt + m.ar * 0.7, m.hang); if (i === 0 && m.hold) return lin(r, wrapA(1.75 - N[0][2] / 100) - tilt * 0.6, m.hold); return r; }
+  const elbow = (m, i, r) => i === 0 && m.hold ? lin(r, -1.35, m.hold) : i === 1 && m.hang ? lin(r, 0.1, m.hang) : r;
+  function gait(e, G) { if (!e.hz || lv(e, 'leg') < 2) return G; let q = LIMP.get(G); if (!q) LIMP.set(G, q = Object.assign({}, G, { st: G.st * 0.62, h: G.h * 0.5, l: G.l + 0.1, limp: 1 })); return q; }
+  /* ---------- jiggle ---------- */
+  const JIG = {
+    bulker: { b: 1.25 }, cook: { b: 0.9, top: [0.42, 0.2], k: 1 }, chef: { b: 0.8, top: [0.68, 0.34], k: 0.8 }, cop: { b: 1.05 }, inspec: { b: 1.15, low: 0.62, lk: 0.5 }, driller: { b: 1.1 }, guest: { b: 1.1, back: 0.3, k: 1 }, busker: { b: 0.6, low: 0.5, lk: 0.9 },
+    mascot: { b: 0.5, top: [0.3], k: 0.55, low: 0.68, lk: 0.6 }, thief: { b: 0.9, low: 0.5, lk: 0.55 }, intrpt: { b: 0.4, low: 0.62, lk: 0.7 }, feedbk: { b: 0.95, top: [0.26], k: 0.9 }, zombie: { b: 0.55 }, alarm: { b: 0.7 }, neigh: { b: 0.7 }, jamalr: { top: [0.42, 0.2], k: 0.55 }, jamal: null,
+    blonde: { b: 0.35, back: 0.52, k: 0.8 }, shades: { back: 0.42, k: 0.9 }, influ: { back: 0.36, k: 0.9 }, cheer: { back: 0.4, k: 1.1 }, late: { back: 0.42, k: 0.8 }, dino: { b: 0.7, back: 0.3, k: 0.7 }, croc: { b: 0.6, back: 0.3, k: 0.7 }, flower: { b: 0.2 }, commut: { low: 0.58, lk: 0.5 },
+    manager: { b: 0.3, top: [0.3], k: 0.4 }, pete: { b: 0.45 }, bouncer: { b: 0.45 }, before: { b: 0.3 }, sales: { b: 0.3 }, lifeg: { b: 0.3 }, cashier: { b: 0.25, top: [0.3], k: 0.5 }, soldier: { b: 0.5 } };
+  const jig = e => { const c = FS[e.sprName]; if (!c) return null; if (c.jig === undefined) c.jig = /^(z|t)_/.test(e.sprName) ? null : JIG[base(e.sprName)] || null; return c.jig; };
+  function live(e, m, jolt, dl, ax) {                            // once a tick: everything soft comes after, and rings on for a moment
+    const j = jig(e); if (!j) return; if (m.bw === undefined) { m.bw = m.bwv = m.bs = m.bsv = m.tr = m.trv = m.lr = m.lrv = 0; m.hp0 = m.lean + m.hd; }
+    const w = m.lean + m.hd, dw = clamp(w - m.hp0, -0.3, 0.3), b = j.b || 0; m.hp0 = w; const foot = m.wk > 0.5 && e.gaitCyc ? Math.floor((e.stepD || 0) / e.gaitCyc * 2) : 0, step = foot !== m.ftN; m.ftN = foot;
+    if (b) { m.bwv = (m.bwv - m.bw * 0.13 + jolt * 0.07 * b + (step ? 0.06 * b : 0) + Math.abs(ax) * 0.012 * b) * 0.915; m.bw = clamp(m.bw + m.bwv, -0.1, 0.3); m.jgv += (step ? 0.04 : 0) * b - ax * 0.014 * b; m.jgv *= 1.075;
+      m.bsv = (m.bsv - m.bs * 0.11 - ax * 0.55 * b - dw * 9 * b + (step ? (foot & 1 ? 0.85 : -0.6) * b : 0)) * 0.91; m.bs = clamp(m.bs + m.bsv, -5, 5); if (Math.abs(m.bs) + Math.abs(m.bsv) < 0.2) m.bs = m.bsv = 0; }                      // (and from side to side)
+    m.trv = (m.trv - m.tr * 0.12 - dw * 0.9 - ax * 0.05 + (step ? 0.03 : 0)) * 0.9; m.tr = clamp(m.tr + m.trv, -0.5, 0.5); m.lrv = (m.lrv - m.lr * 0.16 - dw * 0.7 + jolt * 0.03 + (step ? 0.03 : 0)) * 0.88; m.lr = clamp(m.lr + m.lrv, -0.35, 0.35);
+    if (Math.abs(m.bw) + Math.abs(m.bwv) < 0.012) m.bw = m.bwv = 0; if (Math.abs(m.tr) + Math.abs(m.trv) < 0.02) m.tr = m.trv = 0; if (Math.abs(m.lr) + Math.abs(m.lrv) < 0.02) m.lr = m.lrv = 0;
+  }
+  function hit(e, at, p) { const m = e.mo, j = m && jig(e); if (!j || m.bw === undefined) return; if (at === 'gut') { m.bwv += 0.13 * p * (j.b || 0); m.jgv -= 0.15 * p * (j.b || 0); m.bsv -= 2.2 * p * (j.b || 0); } else { m.trv += (at === 'chin' ? -0.2 : 0.16) * p; m.lrv += 0.14 * p; m.bwv += 0.03 * p * (j.b || 0); } }
+  const LVH = [F6(), F6(), F6(), F6()], CUT = []; let nh = 0, backX = 0;
+  function head(e, m, bx, li, dx, dy, M) {                       // the slices of a head: 0 = none, 1 = rows (CUT), 2 = the hair behind (backX)
+    const j = jig(e); nh = 0; if (!j || !bx || m.bw === undefined || !(j.top || j.back || j.low)) return 0; const S_ = SCALE, x0 = bx[li * 4], y0 = bx[li * 4 + 1], x1 = bx[li * 4 + 2], y1 = bx[li * 4 + 3], w = x1 - x0, h = y1 - y0; if (h < 6 || w < 4) return 0; const r = lvF(m.tr * (j.k || 0)), l = lvF(m.lr * (j.lk || 0));
+    if (j.back) { if (!r) return 0; backX = Math.round(x0 + w * j.back); mTurn(LVH[0], M, dx + (backX + 0.5) * S_, dy + (y0 + h * 0.3) * S_, r, 1, 1 + Math.abs(r) * 0.12); LVH[1].set(M); return 2; }
+    if (!r && !l) return 0; CUT.length = 0; const cx = dx + (x0 + w * 0.5) * S_; let i = 0; LVH[0].set(M);
+    if (j.low) { const y = Math.round(y0 + h * j.low); CUT.push(y); mTurn(LVH[0], M, cx, dy + y * S_, l, 1 + Math.abs(l) * 0.15, 1 + l * 0.45); i = 1; LVH[1].set(M); }
+    if (j.top) for (const f of j.top) { const y = Math.round(y0 + h * f); CUT.push(y); mTurn(LVH[i + 1], LVH[i], cx, dy + y * S_, r * (i ? 0.9 : 0.7), 1, 1 - Math.abs(r) * 0.1); i++; } nh = i; return 1;
+  }
+  function headDraw(kind, at, im, fi, li, ox, oy) {
+    if (kind === 1) { atSpine(at, im, fi, li, ox, oy, CUT, LVH); return; }
+    const bx = at.box[fi / at.nb], S_ = SCALE, c = fi + li, cx = (c % at.cols) * at.cw, cy = ((c / at.cols) | 0) * at.ch, P = AT_PAD, X0 = bx[li * 4], X1 = bx[li * 4 + 2] + 2 * P, y = bx[li * 4 + 1], h = bx[li * 4 + 3] + 2 * P - y, q = backX + P;
+    for (let i = 0; i < 2; i++) { const a = i ? q - 1 : X0, b = i ? X1 : q + 1, m = LVH[i]; if (b <= a) continue; DC.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); DC.drawImage(im, cx + a, cy + y, b - a, h, ox + a * S_, oy + y * S_, (b - a) * S_, h * S_); }
+  }
+  function belly(o, K, m, e, i, n, x, y, half) {                 // slice i of the torso (0 = hips): sags from its top edge, bulges to the front
+    const j = jig(e), b = j ? j.b || 0 : 0; if (!b || m.bw === undefined) return false; const w = n === 1 ? (i ? 0 : 1) : i === 0 ? 0.55 : i === 1 ? 1 : i === 2 && n > 2 ? 0.7 : 0; if (!w) return false;
+    const fx = 1 + m.jg * w + Math.max(0, m.bw) * 0.25 * w, fy = i === (n > 1 ? 1 : 0) ? 1 + Math.max(-0.06, m.bw * 1.2) : 1, sh = Math.round(m.bs * w * 2) / 2; if (Math.abs(fx - 1) < 0.008 && Math.abs(fy - 1) < 0.01 && !sh) return false; mTurn(o, K, x - half * 0.45, y, 0, fx, fy); if (sh) { o[4] += K[0] * sh; o[5] += K[1] * sh; } return true;
+  }
+  /* ---------- the marks ---------- */
+  const mix = (r, g, b, c, k) => 'rgb(' + Math.round(r + (c[0] - r) * k) + ',' + Math.round(g + (c[1] - g) * k) + ',' + Math.round(b + (c[2] - b) * k) + ')', BR = [74, 18, 104], RD = [190, 20, 44], INK = '#140c1e';
+  const FACE = { cook: [0.72, 0.63], chef: [0.7, 0.9], cashier: [0.6, 0.72], shades: [0.78, 0.42], soldier: [0.7, 0.62], intrpt: [0.72, 0.12], swat: null, bouncer: [0.7, 0.45], lifeg: [0.72, 0.4], thief: [0.66, 0.42], zombie: [0.6, 0.5], jamal: null, jamalr: null };
+  const box = (set, N, k) => { const i = lvLi(set.meta, k) * 4, b = N[7]; return b && b[i + 2] > b[i] ? [b[i], b[i + 1], b[i + 2], b[i + 3]] : null; };
+  function geo(set, name, N, spr) {                              // one frame: the shape and colours of its head and body, and where the face is
+    const G = set.hg || (set.hg = {}); if (G[name] !== undefined) return G[name]; const fr = set.f[name], W = set.meta.w, H = set.meta.h, hb = box(set, N, 'head'), bb = box(set, N, 'body'); if (!fr || !hb) return (G[name] = null);
+    const px = framePx(fr, W, H, 'head'), at = (p, x, y) => { x |= 0; y |= 0; const i = (y * W + x) * 4; return x >= 0 && y >= 0 && x < W && y < H && p[i + 3] > 200 ? i : -1; }; let ex, ey, eyes = null;
+    if (N[8] && N[8].length) { eyes = N[8]; ex = (eyes[0] + eyes[2]) / 2; ey = (eyes[1] + eyes[3]) / 2; } else if (set.meta.joints.idle0 && set.meta.joints.idle0[8] && set.meta.joints.idle0[8].length && box(set, set.meta.joints.idle0, 'head')) {           // the same head somewhere else: find the eye again
+      const N0 = set.meta.joints.idle0, E0 = N0[8], b0 = box(set, N0, 'head'), p0 = framePx(set.f.idle0, W, H, 'head').slice(), q = framePx(fr, W, H, 'head'), x0 = E0[0] - 1, y0 = E0[1] - 1, x1 = E0[E0.length - 3] + 1, y1 = E0[E0.length - 2] + 1; let bd = 1e9, bx = 0, by = 0;
+      const gx = hb[2] - b0[2], gy = hb[1] - b0[1]; for (let v = -4; v <= 4; v++) for (let u = -4; u <= 4; u++) { let d = (Math.abs(u) + Math.abs(v)) * 0.1; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * W + x) * 4, xx = x + gx + u, yy = y + gy + v, j = xx < 0 || yy < 0 || xx >= W || yy >= H ? -1 : (yy * W + xx) * 4; if (j < 0 || Math.abs(p0[i] - q[j]) + Math.abs(p0[i + 1] - q[j + 1]) + Math.abs(p0[i + 2] - q[j + 2]) + Math.abs(p0[i + 3] - q[j + 3]) > 60) d++; } if (d < bd) { bd = d; bx = gx + u; by = gy + v; } }
+      if (bd < (x1 - x0) * (y1 - y0) * 0.3) eyes = E0.map((v, i) => i % 5 === 4 ? v : i % 5 & 1 ? v + by : v + bx); ex = (E0[0] + E0[2]) / 2 + bx; ey = (E0[1] + E0[3]) / 2 + by; }
+    else { const f = FACE[base(spr)]; if (f === null) return (G[name] = null); const q = f || [0.68, 0.45]; ex = hb[0] + (hb[2] - hb[0]) * q[0]; ey = hb[1] + (hb[3] - hb[1]) * q[1]; }
+    const cnt = {}; for (let y = 0; y < 5; y++) for (let x = -2; x < 5; x++) { const i = at(px, ex + x, ey + y); if (i < 0) continue; const k = px[i] + ',' + px[i + 1] + ',' + px[i + 2]; if (px[i] + px[i + 1] + px[i + 2] < 120 || px[i] + px[i + 1] + px[i + 2] > 700) continue; cnt[k] = (cnt[k] || 0) + 1; } const sk = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    return (G[name] = { px, at, W, H, hb, bb, ex, ey, eyes, sk: sk ? sk.split(',').map(Number) : [255, 160, 120], bp: null, fr, big: hb[3] - hb[1] > 15, runs: {} });
+  }
+  const far = (p, i, s) => Math.abs(p[i] - s[0]) + Math.abs(p[i + 1] - s[1]) + Math.abs(p[i + 2] - s[2]);
+  function headRuns(G, l, gore) {                                // [x, y, w, h, colour] in art pixels
+    const k = 'h' + l + (gore ? 1 : 0); if (G.runs[k]) return G.runs[k]; const o = [], { px, at, ex, ey, hb } = G, R = (G.big ? 2.9 : 1.9) + (l > 1 ? 0.5 : 0), E = G.eyes, inE = (x, y) => E && x >= E[0] && x < E[2] && y >= E[1] && y < E[3];
+    for (let y = Math.floor(ey - R); y <= ey + R; y++) for (let x = Math.floor(ex - R); x <= ex + R; x++) { const d = Math.hypot(x + 0.5 - ex, (y + 0.5 - ey - 0.4) * 1.15), i = at(px, x, y); if (d > R || i < 0 || (inE(x, y) && l < 2) || !inE(x, y) && far(px, i, G.sk) > 190) continue; if (d > R - 0.8 && (x + y) & 1) continue; o.push([x, y, 1, 1, mix(px[i], px[i + 1], px[i + 2], d > R * 0.65 ? [150, 40, 110] : BR, d > R * 0.65 ? 0.42 : 0.62)]); }
+    if (l > 1 && E) { const w = E[2] - E[0]; o.push([E[0], E[1], w, E[3] - E[1], mix(G.sk[0], G.sk[1], G.sk[2], [150, 30, 110], 0.5)]); o.push([E[0], E[3] - 1, w, 1, INK]); }                         // (swollen shut)
+    if (l > 1 && gore) { const y0 = Math.round(ey + (G.big ? 3 : 2)); let x = hb[2]; while (x > hb[0] && at(px, x, y0) < 0) x--; x -= G.big ? 2 : 1; for (let q = 0; q < (l > 2 ? 5 : 3) + (G.big ? 1 : 0); q++) if (at(px, x, y0 + q) >= 0) o.push([x, y0 + q, G.big && q < 2 ? 2 : 1, 1, q ? '#c2122a' : '#e8283c']); }
+    if (l > 2) { const X = Math.round(hb[0] + (hb[2] - hb[0]) * 0.46), sk = G.sk; let y = hb[1]; while (y < hb[3] && at(px, X + 1, y) < 0) y++; const t = y < hb[3] ? at(px, X + 1, y + 1) : -1, bald = t >= 0 && Math.abs(px[t] - sk[0]) + Math.abs(px[t + 1] - sk[1]) + Math.abs(px[t + 2] - sk[2]) < 80;
+      if (bald) o.push([X, y - 3, 3, 1, INK], [X - 1, y - 2, 5, 2, INK], [X, y - 2, 3, 3, mix(sk[0], sk[1], sk[2], [255, 60, 90], 0.45)], [X + 1, y - 2, 1, 1, '#ffe0e0']);                       // a bump, right on top
+      const bx = Math.round(ex - R - 1), n = G.big ? 6 : 4, top = Math.round(ey - R - (G.big ? 2 : 1)); for (let q = 0; q < n; q++) { const i = at(px, bx, top + q); if (i >= 0 && far(px, i, sk) < 110) o.push([bx, top + q, 1, 1, gore ? (q ? '#b01024' : '#e8283c') : mix(px[i], px[i + 1], px[i + 2], BR, 0.5)]); }                                                      // and a cut that runs
+      const c = Math.round(ey + R + 1); for (const [a, b] of [[0, 0], [-1, 0], [0, 1]]) { const i = at(px, Math.round(ex - 1) + a, c + b); if (i >= 0 && Math.abs(px[i] - sk[0]) + Math.abs(px[i + 1] - sk[1]) + Math.abs(px[i + 2] - sk[2]) < 90) o.push([Math.round(ex - 1) + a, c + b, 1, 1, mix(sk[0], sk[1], sk[2], BR, 0.45)]); } }
+    return (G.runs[k] = o);
+  }
+  const TEAR = [[[0, 0], [1, 0], [2, 0], [3, 0], [1, 1], [2, 1]], [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2], [3, 2]], [[0, 0], [0, 1], [1, 1], [0, 2], [1, 2], [0, 3]]], SPOT = [[0.68, 0.32], [0.4, 0.6], [0.7, 0.72], [0.3, 0.25]];
+  function bodyRuns(G, l, s, gore) {
+    const k = 'b' + l + s + (gore ? 1 : 0); if (G.runs[k]) return G.runs[k]; const o = []; if (!G.bb) return (G.runs[k] = o); if (!G.bp) G.bp = framePx(G.fr, G.W, G.H, 'body').slice(); const { at, bb, sk } = G, P = G.bp, done = new Set();
+    for (let n = 0; n < l; n++) { const q = SPOT[(s + n) % 4], X = Math.round(bb[0] + (bb[2] - bb[0]) * q[0]) - 1, Y = Math.round(bb[1] + (bb[3] - bb[1]) * q[1]), T = TEAR[(s + n) % 3];
+      for (const [x, y] of T) { const i = at(P, X + x, Y + y); if (i < 0) continue; const skin = Math.abs(P[i] - sk[0]) + Math.abs(P[i + 1] - sk[1]) + Math.abs(P[i + 2] - sk[2]) < 90; done.add((X + x) + ',' + (Y + y)); o.push([X + x, Y + y, 1, 1, skin ? mix(P[i], P[i + 1], P[i + 2], BR, 0.5) : gore && x === 1 && y === 1 ? mix(sk[0], sk[1], sk[2], RD, 0.7) : mix(sk[0], sk[1], sk[2], BR, 0.12)]); }
+      for (const [x, y] of T) for (const [a, b] of [[0, -1], [-1, 0]]) { const u = X + x + a, v = Y + y + b, i = at(P, u, v); if (i < 0 || done.has(u + ',' + v)) continue; done.add(u + ',' + v); o.push([u, v, 1, 1, mix(P[i], P[i + 1], P[i + 2], [10, 6, 20], 0.55)]); } }
+    return (G.runs[k] = o);
+  }
+  function limbRuns(G, set, N, k, l, gore) {                     // the upper half of an arm or a leg
+    const id = k + l + (gore ? 1 : 0); if (G.runs[id]) return G.runs[id]; const o = [], b = box(set, N, k); if (!b) return (G.runs[id] = o); const p = framePx(G.fr, G.W, G.H, k), i4 = LV_I[k], q = N[i4]; if (!q) return (G.runs[id] = o);
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, x = Math.round(q[0] + (cx - q[0]) * 0.7), y = Math.round(q[1] + (cy - q[1]) * 0.7); for (const [a, c] of l > 1 ? [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2]] : [[0, 0], [1, 1], [0, 1]]) { const i = G.at(p, x + a, y + c); if (i >= 0) o.push([x + a, y + c, 1, 1, gore && a === 0 && c === 1 ? '#c2122a' : mix(p[i], p[i + 1], p[i + 2], k[0] === 'a' ? BR : G.sk, 0.6)]); }
+    return (G.runs[id] = o);
+  }
+  const put = (L, m, dx, dy) => { if (!L.length) return; DC.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); const s = SCALE; for (const r of L) { DC.fillStyle = r[4]; DC.fillRect(dx + r[0] * s, dy + r[1] * s, r[2] * s, r[3] * s); } };
+  function brows(e, G, m, dx, dy, N, set) {                              // what they feel, in three pixels
+    if (G === LITE) { LITE.eyes = N[8]; LITE.hb = null; } const E = G.eyes; if (!E || e.t.husk || e.t.mir || e.dead) return; const s = SCALE, st = e.st, w = E[2] - E[0], hurt = ['hurt', 'air', 'thrown', 'held', 'down'].includes(st) || e.mo && e.mo.blow > 6, mad = !hurt && (st === 'tele' || st === 'act' || e.hasToken), low = !hurt && !mad && !e.t.boss && e.hp < e.maxhp * 0.32; if (!hurt && !mad && !low) return;
+    DC.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); const R = (c, x, y, a, b) => { DC.fillStyle = c; DC.fillRect(dx + x * s, dy + y * s, a * s, b * s); };
+    for (let i = 0; i < E.length; i += 5) { const x = E[i], y = E[i + 1], x1 = E[i + 2], y1 = E[i + 3], a = x1 - x; if (hurt) { R(E[i + 4], x, y, a, y1 - y); R(INK, x, y + ((y1 - y) >> 1), a, 1); if (a > 2) { R(INK, x, y, 1, 1); R(INK, x, y1 - 1, 1, 1); } } else if (mad) { R(INK, x - 1, y - 2, Math.max(1, a >> 1) + 1, 1); R(INK, x + (a >> 1), y - 1, a - (a >> 1) + 1, 1); } else { R(INK, x - 1, y - 1, Math.max(1, a >> 1) + 1, 1); R(INK, x + (a >> 1), y - 3, a - (a >> 1) + 1, 1); } }
+    if (low) { if (!G.hb) G.hb = box(set, N, 'head'); const k = (classTime + (e.id || 0) * 17) % 50; if (k < 26) R('#8fe3ff', Math.round(G.hb[0] + (G.hb[2] - G.hb[0]) * 0.36), G.hb[1] + 3 + (k >> 2), 1, 2); }                                // cold sweat
+  }
+  // M(part, y) = the matrix of that part where row y is
+  function draw(e, name, N, dx, dy, M, rag) {
+    if (S.off || !can(e) || !N) return; const set = FS[e.sprName], z = e.hz; if (!z && (rag || !N[8] || !N[8].length)) return; const miss = e.missing, G = z ? geo(set, name, N, e.sprName) : LITE; if (!G) return; const gr = blood(e), hd = !(miss && miss.has('head'));
+    if (z) { const b = !G.bb ? 0 : Math.min((G.bb[2] - G.bb[0]) * (G.bb[3] - G.bb[1]) < 110 ? 1 : 3, lv(e, 'gut') + (e.hp < e.maxhp * 0.4 ? 1 : 0)), a = lv(e, 'arm'), l = lv(e, 'leg'), h = lv(e, 'head'); if (b) for (const r of bodyRuns(G, b, z.s, gr)) put1(r, M('body', r[1]), dx, dy); if (l && !(miss && miss.has('legN'))) put(limbRuns(G, set, N, 'legN', l, gr), M('legN'), dx, dy); if (hd && h) put(headRuns(G, h, gr), M('head'), dx, dy); if (a && !(miss && miss.has('armN'))) put(limbRuns(G, set, N, 'armN', a, gr), M('armN'), dx, dy); }
+    if (hd && !(z && lv(e, 'head') > 1 && G.eyes && G.eyes.length < 6)) brows(e, G, M('head'), dx, dy, N, set);
+  }
+  const LITE = { eyes: null, hb: null }; let LM = null; const put1 = (r, m, dx, dy) => { if (m !== LM) { DC.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); } DC.fillStyle = r[4]; DC.fillRect(dx + r[0] * SCALE, dy + r[1] * SCALE, r[2] * SCALE, r[3] * SCALE); };
+  /* ---------- him ---------- */
+  const INJ = { leg: ['SORE LEG: YOU WALK SLOWER', '#ffb3a0'], arm: ['SORE ARM: YOU HIT SOFTER', '#ffb3a0'], ribs: ['SORE RIBS: LESS BREATH', '#ffb3a0'] }, inj = k => on() && player.inj === k;
+  function me(mv, lost) {                                      // something got through
+    const p = player; if (!on() || p.inj || p.dead || lost < p.maxhp * 0.13 || Math.random() > 0.55) return; const k = mv && (mv.kind === 'red' && Math.random() < 0.6 || mv.low) ? 'leg' : pick(['arm', 'ribs', 'leg']); p.inj = k; p.injT = classTime; logEv('inj-' + k); FB.msg = { txt: INJ[k][0], col: INJ[k][1], big: true, t: 0, life: 190 }; A.crunch(0.5);
+  }
+  function mend(why) { const p = player; if (!p.inj) return; p.inj = null; logEv('mended'); if (on()) { FB.msg = { txt: 'GOOD AS NEW', col: '#8dff9a', t: 0, life: 90 }; ring(p.x, p.y - 26, '#8dff9a', 4, 30); A.tone(660, 990, 0.12, 'sine', 0.07); } }
+  function step() { const p = player; if (!p) return; if (p._hh === undefined || p.hp < p._hh) p._hh = p.hp; if (p.inj) { if (p.hp > p._hh + p.maxhp * 0.12) mend(); else if (!enemies.some(e => !e.dead && !e.crowd) && !spawnQ.length && classTime - p.injT > 60 && ++p.injC > 40) mend(); else if (enemies.some(e => !e.dead && !e.crowd)) p.injC = 0; if (p.injC === undefined) p.injC = 0; } if (p.hp > p._hh) p._hh += Math.max(0.2, (p.hp - p._hh) * 0.02); }
+  const mySpeed = () => inj('leg') ? 0.86 : 1, myHits = () => inj('arm') ? 0.88 : 1, myBreath = () => inj('ribs') ? 0.72 : 1;
+  const MINE = new WeakMap();
+  function mine(p, x, y, mode) {                               // his face and his shirt follow his health
+    if (S.off || mode || state === 'title' || state === 'select' || p.maxhp <= 0) return; const k = p.hp / p.maxhp, l = k > 0.68 ? 0 : k > 0.42 ? 1 : k > 0.2 ? 2 : 3; if (!l) return; const sh = C().sheet, bs = FS[sh], name = playerFrame(p), fr = bs && bs.f[name]; if (!fr) return;
+    let G = MINE.get(fr); if (G === undefined) { const W = bs.meta.w, H = bs.meta.h, px = framePx(fr, W, H).slice(); const g = frameGeom(px, W, H, name, bs.meta.geo && bs.meta.geo[name]); G = g ? { px, W, H, g, runs: {} } : null; MINE.set(fr, G); } if (!G) return;
+    const id = l + (gore ? 'g' : ''); let L = G.runs[id];
+    if (!L) { L = G.runs[id] = []; const { px, W, H, g } = G, at = (u, v) => u >= 0 && v >= 0 && u < W && v < H && px[(v * W + u) * 4 + 3] > 200 ? (v * W + u) * 4 : -1, add = (u, v, c, q) => { const i = at(u, v); if (i >= 0) L.push([u, v, 1, 1, typeof c === 'string' ? c : mix(px[i], px[i + 1], px[i + 2], c, q)]); }, X = g.side ? g.hx1 : g.cx, T = g.T;
+      add(X - 1, T + 3, BR, 0.6); add(X - 2, T + 3, BR, 0.4); if (l > 1) { add(X - 1, T + 2, BR, 0.5); if (gore) { add(X, T + 4, '#d01830'); add(X - 1, T + 5, '#b01024'); } add(g.bx0 + 1, T + 9, [255, 176, 130], 0.8); add(g.bx0 + 2, T + 10, [20, 10, 30], 0.5); add(g.bx0 + 1, T + 10, [255, 176, 130], 0.6); } if (l > 2) { add(X - 3, T + 2, '#ff5468'); add(X - 3, T + 3, BR, 0.5); if (gore) { add(X, T + 5, '#d01830'); add(g.bx0 + 2, T + 9, '#c2122a'); add(g.bx0 + 3, T + 8, '#b01024'); } add(g.bx0 + 3, T + 11, [255, 176, 130], 0.7); add(g.bx0 + 2, T + 12, [20, 10, 30], 0.5); } }
+    const T0 = DC.getTransform(), s = SCALE, A0 = bs.meta.anchor, f = p.face || 1, dx = -Math.round((A0[0] + 0.5) * s), dy = -(A0[1] + 1) * s; DC.transform(f, 0, 0, 1, Math.round(x), Math.round(y)); for (const r of L) { DC.fillStyle = r[4]; DC.fillRect(dx + r[0] * s, dy + r[1] * s, s, s); } DC.setTransform(T0);
+  }
+  function icon(c, x, y) {                                     // which one is sore: next to his health
+    const k = on() && player.inj; if (!k) return; const F = (q, a, b, w, h) => { c.fillStyle = q; c.fillRect(x + a, y + b, w, h); }; F('#140c1e', 0, 0, 11, 11); F(classTime % 40 < 24 ? '#ff5468' : '#a02838', 0, 0, 11, 1); F('#ffd0b8', 4, 2, 3, 2); F(k === 'ribs' ? '#ff5468' : '#ffd0b8', 4, 4, 3, 3); F(k === 'arm' ? '#ff5468' : '#ffd0b8', 7, 4, 1, 3); F('#ffd0b8', 3, 4, 1, 3); F('#ffd0b8', 4, 7, 1, 3); F(k === 'leg' ? '#ff5468' : '#ffd0b8', 6, 7, 1, 3);
+  }
+  return { S, on, lv, took, arms, arm, elbow, speed, soft, rest, guard, pose, PO, gait, JIG, jig, live, hit, head, headDraw, belly, geo, draw, me, mend, step, mySpeed, myHits, myBreath, mine, icon };
+})();
+
 /* ======================= SNAPPIER HANDS =======================
    Three things, all about how the game answers your thumbs:
    1. A HIT ONLY STOPS THE TWO IN IT. `hitStop` used to freeze the whole room on every punch (a fifth of a fight stood still). Now a freeze that starts with a
@@ -26239,7 +26387,7 @@ function drawStatusPanel() {
   // health
   const r = p.hp / p.maxhp, low = r < 0.28;
   const hc = HUD.heal > 0 && HUD.heal % 4 < 2 ? '#a5ff7a' : low ? (classTime % 20 < 10 ? '#ff2b2b' : '#ff6b6b') : '#ff5252';
-  hudBar(bx, y + 12, bw, 8, r, hc, { ghost: HUD.ghost, ticks: 25 / p.maxhp }); WRONG.sickBar(bx, y + 12, bw, 8);
+  hudBar(bx, y + 12, bw, 8, r, hc, { ghost: HUD.ghost, ticks: 25 / p.maxhp }); WRONG.sickBar(bx, y + 12, bw, 8); HURT.icon(ctx, x + HUD_W + 3, y + 10);
   // stamina + finisher pips
   const sr = p.stam / p.maxstam;
   if (HUD.stamPop > 0) HUD.stamPop--;
@@ -26338,7 +26486,7 @@ function drawBanner() {
 const TITLE_BG = (() => { const im = new Image(); im.onload = () => { im.ok = true; }; if (typeof TITLE_ART !== 'undefined') im.src = TITLE_ART; return im; })();
 /* which version is this? release_live stamps the number in; the title shows it, and asks the
    public site whether there's a newer one (the app only updates when it fully starts) */
-const BUILD = '202612301951', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
+const BUILD = '202612302009', LIVE_URL = 'https://martyman798-netizen.github.io/last-class-game/';
 let newerBuild = null, buildAsked = 0;
 function askForNewerBuild() {
   if (DESKTOP) return;                                   // Steam updates the desktop build itself
